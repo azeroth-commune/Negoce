@@ -12,6 +12,7 @@
 -- Les courriers ne sont lus que boîte aux lettres ouverte ; chaque courrier n'est compté qu'une fois.
 local _, ns = ...
 local G = GameDataAPI
+local lib = LibStub("LibCommune-1.0") -- fenêtres, tableaux, montants, noms d'objets
 
 local MAX = 5000
 local DURATION_FACTOR = { 0.5, 1, 2 } -- 12 h, 24 h, 48 h, par rapport au dépôt de 24 h
@@ -226,7 +227,7 @@ local KIND = { achat_marchand = "Achat marchand", vente_marchand = "Vente marcha
   achat_hv = "Achat HV", vente_hv = "Vente HV", retour_hv = "Retour HV" }
 local function date(t) return t and t > 0 and _G.date("%d/%m %H:%M", t) or "–" end
 local function itemName(e) return e.id and (C_Item.GetItemNameByID(e.id) or e.name) or e.name or "" end
-local function itemText(_, e) return e.id and G.itemLabel(e.id) or (e.name or "?") end
+local function itemText(_, e) return e.id and lib.NomObjet(e.id, GameDataItems.items) or (e.name or "?") end
 local function itemIcon(e) return e.id and C_Item.GetItemIconByID(e.id) or 134400 end
 local function count(v) return (v and v > 0) and tostring(v) or "|cff666666–|r" end
 local function avg(total, n) if n and n > 0 then return total / n end end
@@ -235,15 +236,15 @@ local BY_ITEM = {
   { key = "item", title = "Objet", w = 170, asc = true, get = itemName, fmt = itemText, icon = itemIcon },
   { key = "bought", title = "Acheté", w = 46, align = "RIGHT", get = function(s) return s.bought end, fmt = count },
   { key = "buyAvg", title = "Prix moy.", w = 60, align = "RIGHT", get = function(s) return avg(s.spent, s.bought) end,
-    fmt = G.moneyShort, tip = "Prix d'achat moyen à l'unité." },
+    fmt = lib.ArgentCourt, tip = "Prix d'achat moyen à l'unité." },
   { key = "sold", title = "Vendu", w = 46, align = "RIGHT", get = function(s) return s.sold end, fmt = count },
   { key = "sellAvg", title = "Prix moy.", w = 60, align = "RIGHT", get = function(s) return avg(s.earned, s.sold) end,
-    fmt = G.moneyShort, tip = "Encaissé en moyenne par unité vendue (part de l'HV déduite, dépôt rendu compris)." },
-  { key = "deposits", title = "Dépôts", w = 56, align = "RIGHT", get = function(s) return s.deposits end, fmt = G.moneyShort,
+    fmt = lib.ArgentCourt, tip = "Encaissé en moyenne par unité vendue (part de l'HV déduite, dépôt rendu compris)." },
+  { key = "deposits", title = "Dépôts", w = 56, align = "RIGHT", get = function(s) return s.deposits end, fmt = lib.ArgentCourt,
     tip = "Dépôts versés à la mise en vente (rendus si l'objet se vend)." },
   { key = "onSale", title = "En vente", w = 50, align = "RIGHT", get = function(s) return s.onSale end, fmt = count,
     tip = "Estimation : mis en vente − revenus − vendus." },
-  { key = "money", title = "Bilan", w = 70, align = "RIGHT", get = function(s) return s.money end, fmt = G.moneySigned,
+  { key = "money", title = "Bilan", w = 70, align = "RIGHT", get = function(s) return s.money end, fmt = lib.ArgentSigne,
     tip = "Tout ce qui est entré moins tout ce qui est sorti pour cet objet." },
   { key = "yield", title = "Rend.", w = 46, align = "RIGHT", get = function(s) return s.spent > 0 and s.money / s.spent or nil end,
     fmt = function(v) return v and ((v >= 0 and "|cff59cc73" or "|cffe64d4d") .. ("%+d %%|r"):format(math.floor(v * 100 + 0.5))) or "–" end,
@@ -260,8 +261,8 @@ local OPS = {
   { key = "item", title = "Objet", w = 170, asc = true, get = itemName, fmt = itemText, icon = itemIcon },
   { key = "qty", title = "Qté", w = 40, align = "RIGHT", get = function(e) return e.qty end },
   { key = "unit", title = "Prix/u", w = 60, align = "RIGHT",
-    get = function(e) return (e.qty or 0) > 0 and math.abs(e.money or 0) / e.qty or nil end, fmt = G.moneyShort },
-  { key = "money", title = "Montant", w = 70, align = "RIGHT", get = function(e) return e.money end, fmt = G.moneySigned },
+    get = function(e) return (e.qty or 0) > 0 and math.abs(e.money or 0) / e.qty or nil end, fmt = lib.ArgentCourt },
+  { key = "money", title = "Montant", w = 70, align = "RIGHT", get = function(e) return e.money end, fmt = lib.ArgentSigne },
   { key = "src", title = "", w = 60, get = function(e) return e.kind == "vente_hv" and (e.mail and "facture" or "estimé") or nil end,
     fmt = function(v) return v and ("|cff999999" .. v .. "|r") or "" end,
     tip = "Vente HV : « estimé » tant que la facture du courrier n'a pas confirmé le montant." },
@@ -274,7 +275,7 @@ local function refresh()
   local since, entries = days and (time() - days * 86400) or 0, {}
   for _, e in ipairs(NegoceDB.ledger or {}) do if e.t >= since then entries[#entries + 1] = e end end
   frame.status:SetText(("Bilan sur %s : %s — %d objet(s), %d opération(s)"):format(PERIODS[frame.period][2],
-    G.moneySigned(total), #list, #entries))
+    lib.ArgentSigne(total), #list, #entries))
   byItem:SetShown(frame.view == 1)
   ops:SetShown(frame.view == 2)
   if frame.view == 1 then byItem:SetData(list) else ops:SetData(entries) end
@@ -283,7 +284,7 @@ local function refresh()
 end
 
 local function build()
-  frame = G.newWindow("NegoceLedgerFrame", "Journal", 600, 460)
+  frame = lib.Fenetre("NegoceLedgerFrame", "Journal", 600, 460)
   frame.period, frame.view = 2, 1
   frame.periodButtons, frame.viewButtons = {}, {}
   for i, p in ipairs(PERIODS) do
@@ -303,8 +304,8 @@ local function build()
     frame.viewButtons[i] = b
   end
   local w1, w2
-  byItem, w1 = G.newTable(frame, BY_ITEM, { store = NegoceDB.sort, name = "journal_objets", sort = "money", top = 70 })
-  ops, w2 = G.newTable(frame, OPS, { store = NegoceDB.sort, name = "journal_ops", sort = "t", top = 70 })
+  byItem, w1 = lib.Tableau(frame, BY_ITEM, { store = NegoceDB.sort, name = "journal_objets", sort = "money", top = 70 })
+  ops, w2 = lib.Tableau(frame, OPS, { store = NegoceDB.sort, name = "journal_ops", sort = "t", top = 70 })
   frame:SetWidth(math.max(w1, w2) + 50)
   frame.status = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   frame.status:SetPoint("BOTTOMLEFT", 14, 10)
