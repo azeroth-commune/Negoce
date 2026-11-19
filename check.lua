@@ -1,5 +1,5 @@
 -- Vérification hors jeu (non chargée par le TOC) : luajit Negoce/check.lua, depuis le dossier qui contient les add-ons.
--- Simule juste ce qu'il faut de l'API WoW ; GameData (dépôt voisin) est chargé avant, comme dans le jeu.
+-- Simule juste ce qu'il faut de l'API WoW ; LibCommune et GameData (dépôts voisins) sont chargés avant, comme dans le jeu.
 local noop = function() end
 CreateFrame = function() return { RegisterEvent = noop, SetScript = noop } end
 SlashCmdList, StaticPopupDialogs, UISpecialFrames = {}, {}, {}
@@ -15,6 +15,8 @@ end
 Enum = { BagIndex = {} }
 C_Container, C_AuctionHouse, C_Item, C_Map = {}, {}, {}, {}
 
+-- La lib commune (dépôt voisin, chargée avant comme dans le jeu) : fenêtres, tableaux, montants, noms d'objets.
+for f in io.open("LibCommune/LibCommune.toc"):read("*a"):gmatch("([%w_]+%.lua)") do assert(loadfile("LibCommune/" .. f))() end
 local gd = {}
 assert(loadfile("GameData/GameData.lua"))("GameData", gd)
 assert(loadfile("GameData/Commerce.lua"))("GameData", gd)

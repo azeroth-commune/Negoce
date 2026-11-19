@@ -24,6 +24,7 @@
 --                 B : 4 scans sur 12 h, écart < 50 % ; C sinon (à prendre avec des pincettes)
 local _, ns = ...
 local G = GameDataAPI
+local lib = LibStub("LibCommune-1.0") -- fenêtres, tableaux, montants, noms d'objets
 
 local AH_CUT, MIN_MARGIN, WINDOW_DAYS, SHARE, MAX_STOCK_DAYS = 0.05, 0.15, 2, 0.5, 5
 -- Dépôt d'une annonce de 24 h : un pourcentage du prix de revente au marchand (20 % mesuré sur Forever le 18/11/2026,
@@ -472,21 +473,21 @@ local function gain(e) return e.netTravel or e.profit end
 
 local COLUMNS = {
   { key = "item", title = "Objet", w = 150, asc = true, get = function(e) return C_Item.GetItemNameByID(e.id) or "" end,
-    fmt = function(_, e) return G.itemLabel(e.id) end, icon = function(e) return C_Item.GetItemIconByID(e.id) end },
+    fmt = function(_, e) return lib.NomObjet(e.id, GameDataItems.items) end, icon = function(e) return C_Item.GetItemIconByID(e.id) end },
   { key = "grade", title = "Note", w = 32, get = function(e) return GRADE_RANK[e.grade] end,
     fmt = function(_, e) return ("|cff%s%s|r"):format(GRADE_COLOR[e.grade], e.grade) end,
     tip = "A fiable, B correct, C peu de données sur le marché." },
   { key = "qty", title = "Qté", w = 40, align = "RIGHT", get = function(e) return e.qty end,
     tip = "Quantité prudente : la moitié de ce qui part en 2 jours, ramenée à ton or et à tes sacs." },
-  { key = "cost", title = "Mise", w = 62, align = "RIGHT", get = function(e) return e.cost end, fmt = G.moneyShort,
+  { key = "cost", title = "Mise", w = 62, align = "RIGHT", get = function(e) return e.cost end, fmt = lib.ArgentCourt,
     tip = "Ce que coûte l'achat chez le marchand." },
-  { key = "safe", title = "Revente", w = 58, align = "RIGHT", get = function(e) return e.safe end, fmt = G.moneyShort,
+  { key = "safe", title = "Revente", w = 58, align = "RIGHT", get = function(e) return e.safe end, fmt = lib.ArgentCourt,
     tip = "Prix de vente conseillé à l'unité : celui où le marché est resté 3 fois sur 4." },
-  { key = "net", title = "Net/u", w = 52, align = "RIGHT", get = function(e) return e.net end, fmt = G.moneyShort,
+  { key = "net", title = "Net/u", w = 52, align = "RIGHT", get = function(e) return e.net end, fmt = lib.ArgentCourt,
     tip = "Gagné par unité, part de l'HV et dépôt déduits." },
   { key = "margin", title = "Marge", w = 42, align = "RIGHT", get = function(e) return e.margin end,
     fmt = function(v) return v and ("%d %%"):format(math.floor(v * 100)) or "–" end },
-  { key = "gain", title = "Gain", w = 62, align = "RIGHT", get = gain, fmt = G.moneyShort,
+  { key = "gain", title = "Gain", w = 62, align = "RIGHT", get = gain, fmt = lib.ArgentCourt,
     tip = "Gain total sur la quantité, vols déduits." },
   { key = "trip", title = "Trajet", w = 44, align = "RIGHT", get = function(e) return e.travel and e.travel.seconds end,
     fmt = function(v) return v and ("%d min"):format(math.max(1, math.floor(v / 60 + 0.5))) or "–" end,
@@ -495,9 +496,9 @@ local COLUMNS = {
     fmt = function(v, e)
       if not v then return "–" end
       if e.travel.flights == 0 then return "|cff999999à pied|r" end
-      return (e.travel.guessed and "~" or "") .. G.moneyShort(v)
+      return (e.travel.guessed and "~" or "") .. lib.ArgentCourt(v)
     end, tip = "Prix des griffons aller-retour (~ = estimé : ouvre la carte d'un maître de vol pour le vrai prix)." },
-  { key = "perHour", title = "Gain/h", w = 66, align = "RIGHT", get = function(e) return e.perHour end, fmt = G.moneyShort,
+  { key = "perHour", title = "Gain/h", w = 66, align = "RIGHT", get = function(e) return e.perHour end, fmt = lib.ArgentCourt,
     tip = "Gain divisé par le temps du trajet (+2 min d'achat et de mise en vente)." },
   { key = "sellDays", title = "Écoul.", w = 42, align = "RIGHT", get = function(e) return e.sellDays end,
     fmt = function(v) return v and ("%.1f j"):format(v) or "–" end, tip = "Temps estimé pour tout vendre." },
@@ -529,16 +530,16 @@ end
 local function tooltip(e, tt)
   tt:SetItemByID(e.id)
   tt:AddLine(" ")
-  tt:AddDoubleLine("Achat chez " .. (e.where or "?"), G.money(e.unit) .. (e.base and " (prix de base)" or ""), 1, 1, 1, 1, 1, 1)
-  if e.qty then tt:AddDoubleLine(("Acheter %d"):format(e.qty), G.money(e.cost), 1, 1, 1, 1, 1, 1) end
+  tt:AddDoubleLine("Achat chez " .. (e.where or "?"), lib.Argent(e.unit) .. (e.base and " (prix de base)" or ""), 1, 1, 1, 1, 1, 1)
+  if e.qty then tt:AddDoubleLine(("Acheter %d"):format(e.qty), lib.Argent(e.cost), 1, 1, 1, 1, 1, 1) end
   if e.capped then tt:AddLine("Quantité limitée par ton or.", 0.9, 0.6, 0.3) end
   if e.spaceCapped then tt:AddLine("Quantité limitée par la place dans tes sacs.", 0.9, 0.6, 0.3) end
-  tt:AddDoubleLine("Revendre à", G.money(e.safe), 1, 1, 1, 1, 1, 1)
-  tt:AddDoubleLine("Part de l'HV / dépôt", G.money(e.cut) .. " / " .. G.money(e.deposit or 0), 1, 1, 1, 1, 1, 1)
+  tt:AddDoubleLine("Revendre à", lib.Argent(e.safe), 1, 1, 1, 1, 1, 1)
+  tt:AddDoubleLine("Part de l'HV / dépôt", lib.Argent(e.cut) .. " / " .. lib.Argent(e.deposit or 0), 1, 1, 1, 1, 1, 1)
   if e.perDay then tt:AddDoubleLine("Part par jour / stock en vente", ("~%d / %.1f j"):format(e.perDay, e.stockDays or 0), 1, 1, 1, 1, 1, 1) end
   if e.travel then
     tt:AddDoubleLine("Vols", e.travel.flights == 0 and "aucun" or (("%d (%s%s)"):format(e.travel.flights,
-      e.travel.guessed and "~" or "", G.money(e.travel.flightCost))), 1, 1, 1, 1, 1, 1)
+      e.travel.guessed and "~" or "", lib.Argent(e.travel.flightCost))), 1, 1, 1, 1, 1, 1)
   end
   if not e.qty then tt:AddLine("Quantité : il faut au moins 2 scans de l'HV.", 0.6, 0.6, 0.6) end
   if chosenNpc(e) then tt:AddLine("Clic droit : ce marchand n'existe pas sur Forever", 0.6, 0.6, 0.6) end
@@ -552,8 +553,8 @@ function refresh()
     C_Timer.After(1.5, refresh)
   end
   local reserve = NegoceDB.flip_reserve or 0
-  frame.status:SetText(("À dépenser : %s%s — %d affaire(s) à ta portée — %s%s"):format(G.money(money),
-    reserve > 0 and (" (fond de roulement de " .. G.money(reserve) .. " gardé)") or "", #list,
+  frame.status:SetText(("À dépenser : %s%s — %d affaire(s) à ta portée — %s%s"):format(lib.Argent(money),
+    reserve > 0 and (" (fond de roulement de " .. lib.Argent(reserve) .. " gardé)") or "", #list,
     m and ("HV du " .. m.scanned) or "HV jamais scanné",
     ahdb and ", historique AuctionDB" or (" — |cffe6994dAuctionDB absent : %d objet(s) attendent un 2e scan de l'HV|r"):format(waiting)))
   -- Filtre des notes (cases A / B / C), gardé dans NegoceDB.flip_grades.
@@ -564,13 +565,13 @@ function refresh()
 end
 
 local function build()
-  frame = G.newWindow("NegoceFlipFrame", "Mécréant", 620, 520)
+  frame = lib.Fenetre("NegoceFlipFrame", "Mécréant", 620, 520)
   local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   hint:SetPoint("TOPLEFT", 14, -36)
   hint:SetJustifyH("LEFT")
   hint:SetText("Vendu en illimité par un marchand amical, revendable à l'HV. Clic sur un en-tête : trier ; survol d'une ligne : le détail.")
   local width
-  tbl, width = G.newTable(frame, COLUMNS, { store = NegoceDB.sort, name = "mecreant", sort = "perHour", top = 58, rowH = 20, tooltip = tooltip, onClick = onRowClick })
+  tbl, width = lib.Tableau(frame, COLUMNS, { store = NegoceDB.sort, name = "mecreant", sort = "perHour", top = 58, rowH = 20, tooltip = tooltip, onClick = onRowClick })
   frame:SetWidth(width + 50)
   hint:SetWidth(width - 150)
   -- Cases à cocher des notes : ne montrer que les A, que les A et B, etc.

@@ -17,6 +17,7 @@
 -- un perso banque.
 local _, ns = ...
 local G = GameDataAPI
+local lib = LibStub("LibCommune-1.0") -- fenêtres, tableaux, montants, noms d'objets
 
 local RISE, MIN_TOTAL, MIN_SCANS, MIN_HOURS, AH_CUT, FLIPS = 1.25, 5000, 4, 12, 0.05, 3
 
@@ -138,7 +139,7 @@ local frame, tbl, flips = nil, nil, {}
 
 local function name(r) return C_Item.GetItemNameByID(r.id) or "" end
 local COLUMNS = {
-  { key = "item", title = "Objet", w = 150, asc = true, get = name, fmt = function(_, r) return G.itemLabel(r.id) end,
+  { key = "item", title = "Objet", w = 150, asc = true, get = name, fmt = function(_, r) return lib.NomObjet(r.id, GameDataItems.items) end,
     icon = function(r) return C_Item.GetItemIconByID(r.id) end },
   { key = "kind", title = "Coup", w = 62, asc = true, get = function(r) return r.kind end,
     fmt = function(v) return v == "vente" and "|cff59cc73Vendre|r" or "|cffb4a0ffMécréant|r" end,
@@ -148,14 +149,14 @@ local COLUMNS = {
       return r.bags > 0 and (r.bank > 0 and "sacs + banque" or "sacs") or "banque"
     end, fmt = function(v) return v end },
   { key = "qty", title = "Qté", w = 40, align = "RIGHT", get = function(r) return r.kind == "vente" and r.owned or r.deal.qty end },
-  { key = "price", title = "Prix", w = 58, align = "RIGHT", get = function(r) return r.price or r.deal.safe end, fmt = G.moneyShort,
+  { key = "price", title = "Prix", w = 58, align = "RIGHT", get = function(r) return r.price or r.deal.safe end, fmt = lib.ArgentCourt,
     tip = "Prix de vente à l'unité : 1 pc sous le moins cher (Mécréant : son prix sûr)." },
-  { key = "usual", title = "Habituel", w = 58, align = "RIGHT", get = function(r) return r.usual end, fmt = G.moneyShort,
+  { key = "usual", title = "Habituel", w = 58, align = "RIGHT", get = function(r) return r.usual end, fmt = lib.ArgentCourt,
     tip = "Médiane des prix minimum des scans précédents." },
   { key = "rise", title = "Hausse", w = 46, align = "RIGHT", get = function(r) return r.rise end,
     fmt = function(v) return v and ("+%d %%"):format(math.floor((v - 1) * 100 + 0.5)) or "–" end },
   { key = "gain", title = "Gain", w = 62, align = "RIGHT",
-    get = function(r) return r.total or r.deal.netTravel or r.deal.profit end, fmt = G.moneyShort,
+    get = function(r) return r.total or r.deal.netTravel or r.deal.profit end, fmt = lib.ArgentCourt,
     tip = "Vendre : ce que la vente rapporte (part de l'HV et dépôt déduits). Mécréant : gain net, vols déduits." },
   { key = "go", title = "", w = 62, button = function(r) return (action(r)) end,
     click = function(r) local _, fn = action(r) fn() end },
@@ -185,12 +186,12 @@ local function refresh()
 end
 
 local function build()
-  frame = G.newWindow("NegoceAlertFrame", "Alertes HV", 560, 300)
+  frame = lib.Fenetre("NegoceAlertFrame", "Alertes HV", 560, 300)
   local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   hint:SetPoint("TOPLEFT", 14, -36)
   hint:SetText("« Vendre » remplit l'onglet de vente de l'HV : il ne reste qu'à cliquer « Mettre en vente ».")
   local width
-  tbl, width = G.newTable(frame, COLUMNS, { store = NegoceDB.sort, name = "alertes", sort = "gain", top = 58, rowH = 20, tooltip = tooltip })
+  tbl, width = lib.Tableau(frame, COLUMNS, { store = NegoceDB.sort, name = "alertes", sort = "gain", top = 58, rowH = 20, tooltip = tooltip })
   frame:SetWidth(width + 50)
   frame.status = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   frame.status:SetPoint("BOTTOMLEFT", 14, 10)
