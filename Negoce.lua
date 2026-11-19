@@ -70,7 +70,12 @@ f:RegisterEvent("ADDON_LOADED")
 f:SetScript("OnEvent", function(_, _, name) if name == "Negoce" then ns.onLoaded() end end)
 
 ---------------------------------------------------------------------------------------------------
--- Points d'entrée : les outils du hub de GameData (sa minicarte, clic gauche), ses exports, et /negoce.
+-- Points d'entrée : les outils du hub de GameData (sa ligne du menu de la minicarte), ses exports, /negoce, et sa
+-- propre ligne du bouton de minicarte commun d'Azeroth Commune (LibCommune#3), qui ouvre Mécréant.
+if lib and lib.Regrouper then
+  lib.Regrouper({ nom = "Négoce", dossier = "Negoce", icone = "Interface\\Icons\\INV_Misc_Coin_02",
+    ouvrir = function() ns.toggleFlipWindow() end, store = function() return NegoceDB end })
+end
 local hub = G.hubTools
 hub[#hub + 1] = { "Mécréant", function() ns.toggleFlipWindow() end, "NegoceFlipFrame" }
 hub[#hub + 1] = { "Journal", function() ns.toggleLedgerWindow() end, "NegoceLedgerFrame" }
