@@ -65,3 +65,50 @@ end
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
 f:SetScript("OnEvent", function(_, _, name) if name == "Negoce" then ns.onLoaded() end end)
+
+---------------------------------------------------------------------------------------------------
+-- Points d'entrée : les outils du hub de GameData (sa minicarte, clic gauche), ses exports, et /negoce.
+local hub = G.hubTools
+hub[#hub + 1] = { "Mécréant", function() ns.toggleFlipWindow() end, "NegoceFlipFrame" }
+hub[#hub + 1] = { "Journal", function() ns.toggleLedgerWindow() end, "NegoceLedgerFrame" }
+hub[#hub + 1] = { "Alertes HV", function() ns.toggleAlertWindow() end, "NegoceAlertFrame" }
+
+G.exports.journal = function() return { operations = NegoceDB.ledger, bilan = (ns.ledgerSummary()) } end
+G.exports.mecreant = function() -- ce que la fenêtre Mécréant propose, avec les PNJ et leur faction (diagnostic)
+  local list = ns.flipOpportunities()
+  local out = { faction = UnitFactionGroup("player"), money = GetMoney(), reserve = NegoceDB.flip_reserve,
+    questie = NpcDB ~= nil, spf = ShortestPathForever ~= nil, deals = {} }
+  for i, e in ipairs(list) do
+    if i > 40 then break end
+    local npcs, fromQuestie = ns.vendorFactions(e.id)
+    out.deals[i] = { id = e.id, where = e.where, unit = e.unit, qty = e.qty, capped = e.capped, profit = e.profit,
+      perHour = e.perHour, base = e.base, travel = e.travel, questieVendors = fromQuestie, npcs = npcs }
+  end
+  return out
+end
+local list = G.exportList
+list[#list + 1] = { "mecreant", "Mécréant", "les affaires proposées, avec PNJ, faction et trajet (diagnostic)" }
+list[#list + 1] = { "journal", "Journal", "tes achats, ventes, mises en vente et retours, avec le bilan par objet" }
+
+SLASH_NEGOCE1 = "/negoce"
+SlashCmdList.NEGOCE = function(msg)
+  local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)$")
+  cmd = cmd:lower()
+  if cmd == "mecreant" or cmd == "mécréant" then return ns.toggleFlipWindow() end
+  if cmd == "journal" then return ns.toggleLedgerWindow() end
+  if cmd == "opportunites" or cmd == "opportunités" then return ns.toggleAlertWindow() end
+  if cmd == "stop" then return ns.stopBulkBuy() end
+  if cmd == "alertes" then
+    NegoceDB.alerts_off = not NegoceDB.alerts_off or nil
+    return print("Négoce : alertes de l'HV " .. (NegoceDB.alerts_off and "coupées." or "activées."))
+  end
+  if cmd == "absents" then -- marchands signalés absents de Forever dans Mécréant
+    if rest:lower() == "vider" then NegoceDB.flip_absent = nil; return print("Négoce : liste des marchands absents vidée.") end
+    local n = 0
+    for npc, where in pairs(NegoceDB.flip_absent or {}) do n = n + 1; print(("  %d  %s"):format(npc, tostring(where))) end
+    return print(("Négoce : %d marchand(s) signalé(s) absent(s). /negoce absents vider pour tout reprendre."):format(n))
+  end
+  print("Négoce : /negoce mecreant | journal | opportunites | alertes (activer / couper) | absents [vider] | stop (achat en lot)")
+  print("  Alt + clic sur un article du marchand : achat en lot. Exports : /gdata export mecreant | journal")
+  for name, err in pairs(NegoceDB.errors) do print("  erreur", name, err) end
+end
