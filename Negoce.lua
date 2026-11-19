@@ -8,9 +8,9 @@
 -- coupées, tris des tableaux), où sont ton HV et ta banque.
 local _, ns = ...
 local G = GameDataAPI
--- Ce que le Négoce lit : GameData ne relève que les types demandés (GameData#4).
+-- Ce que le Négoce lit : GameData ne relève que les types auxquels un add-on a souscrit (GameData#4).
 local lib = LibStub and LibStub("LibCommune-1.0", true)
-if lib then for _, t in ipairs({ "inventaires", "cours de l'HV", "objets", "marchands", "prix des vols" }) do lib:Demander(t) end end
+if lib then for _, t in ipairs({ "inventaires", "cours de l'HV", "objets", "marchands", "prix des vols" }) do lib:Souscrire(t) end end
 
 ---------------------------------------------------------------------------------------------------
 -- Reprise de ce qui vivait dans GameDataDB avant que le Négoce en sorte (GameData#2), puis retrait de GameData.
