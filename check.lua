@@ -1,5 +1,6 @@
 -- Vérification hors jeu (non chargée par le TOC) : luajit Negoce/check.lua, depuis le dossier qui contient les add-ons.
 -- Simule juste ce qu'il faut de l'API WoW ; LibCommune et GameData (dépôts voisins) sont chargés avant, comme dans le jeu.
+-- Les données relevées viennent d'un faux lib:Lire (fake[type] = { données, lot }) : le Négoce n'en lit pas d'autres.
 local noop = function() end
 CreateFrame = function() return { RegisterEvent = noop, SetScript = noop } end
 SlashCmdList, StaticPopupDialogs, UISpecialFrames = {}, {}, {}
@@ -14,9 +15,16 @@ hooksecurefunc = function(t, name, fn)
 end
 Enum = { BagIndex = {} }
 C_Container, C_AuctionHouse, C_Item, C_Map = {}, {}, {}, {}
+C_Item.GetItemInfo = noop -- pas en cache : le catalogue des objets (faux lib:Lire) répond
+GetRealmName, UnitFactionGroup = function() return "Belegard" end, function() return "Alliance" end
 
 -- La lib commune (dépôt voisin, chargée avant comme dans le jeu) : fenêtres, tableaux, montants, noms d'objets.
 for f in io.open("LibCommune/LibCommune.toc"):read("*a"):gmatch("([%w_]+%.lua)") do assert(loadfile("LibCommune/" .. f))() end
+local fake = {}
+LibStub("LibCommune-1.0").Lire = function(_, t)
+  if fake[t] then return fake[t][1], fake[t][2] end
+  return nil, "pas encore relevé"
+end
 local gd = {}
 assert(loadfile("GameData/GameData.lua"))("GameData", gd)
 assert(loadfile("GameData/Commerce.lua"))("GameData", gd)
@@ -87,23 +95,19 @@ assert(ns.flipPlan(1000, 1, { min = 1400, qty = 100 }, hist) == nil, "marge sous
 local alone = ns.flipPlan(450, 1, { min = 1400, qty = 100 }, nil)
 assert(alone and not alone.qty and alone.grade == "C", "sans historique : marge seulement, pas de quantité")
 print("Négoce : Mécréant OK")
-local h = { items = { [3857] = "1794652988,440,580,412 1794654915,475,500,601 1794660135,329,484,752" } }
-local long = ns.ahdbHistory(h, 3857)
-assert(#long == 3 and long[3][2] == 329 and long[3][3] == 752 and long[3][4] == 484, "historique AuctionDB lu")
-print("Négoce : historique AuctionDB OK")
 
 -- Trajet : le marchand le plus rapide parmi les plus proches, vols au prix noté chez le maître de vol.
 CreateVector2D = function(x, y) return { GetXY = function() return x, y end } end
 C_Map = C_Map or {}
 C_Map.GetWorldPosFromMapPos = function(map, v) local x, y = v:GetXY() return 0, CreateVector2D(x * 1000, y * 1000) end
-GameDataDB.taxi = { ["Forgefer"] = { ["Hurlevent"] = 1500 } }
+fake["prix des vols"] = { { ["Forgefer"] = { ["Hurlevent"] = 1500 } }, { provenance = "relevé direct" } }
 ShortestPathForever = { API = { EstimateDetail = function(_, _, _, map, x)
   if x > 0.5 then return { seconds = 900, legs = { { mode = "walk" } } } end                         -- loin, à pied
   return { seconds = 300, legs = { { mode = "walk" }, { mode = "flight", to = "Hurlevent" } } }      -- proche, un vol
 end } }
 local t = ns.travelFor({ point = { 1, 0.2, 0.2, "Garyl" } }, { 1, 0.1, 0.1 })
 assert(t and t.seconds == 2 * 300 + 120 and t.flights == 2 and t.flightCost == 3000 and not t.guessed, "aller-retour, 2 vols notés")
-GameDataDB.taxi = {}
+fake["prix des vols"] = nil
 assert(ns.travelFor({ point = { 1, 0.2, 0.2 } }, { 1, 0.1, 0.1 }).guessed, "prix de vol inconnu : estimé")
 -- Emplacement d'un PNJ sans Questie : zone QuestieDB (1519) -> carte 1453, table décodée depuis QuestieDB.
 LibQuestieDB = { Support = { Get = function() return { private = {
@@ -186,6 +190,8 @@ C_AuctionHouse.GetNumOwnedAuctions = function() return 1 end
 C_AuctionHouse.GetOwnedAuctionInfo = function() return { auctionID = 77, status = 1, quantity = 26, buyoutAmount = 12038, itemKey = { itemID = 3857 } } end
 NegoceDB.ledger, NegoceDB.ledger_sold = { { t = time(), kind = "mise_hv", id = 3857, qty = 26, money = -650, deposit = 650 } }, {}
 local frames2 = {}
+C_AuctionHouse.PostCommodity, C_AuctionHouse.CalculateCommodityDeposit = noop, noop
+C_Item.GetItemID = function(item) return item end
 CreateFrame = function() local fr = { RegisterEvent = function() end }; fr.SetScript = function(self, _, fn) self.fn = fn end; frames2[#frames2 + 1] = fr; return fr end
 load("Ledger")
 gd.charKey = function() return "Belegard-Test" end
@@ -196,6 +202,13 @@ local sales = {}
 for _, e in ipairs(NegoceDB.ledger) do if e.kind == "vente_hv" then sales[#sales + 1] = e end end
 assert(#sales == 1 and sales[1].money == math.floor(12038 * 0.95) + 650 and sales[1].unit == 463, "vente inscrite une fois")
 print("Négoce : ventes de l'onglet HV OK")
+-- Dépôt d'une mise en vente que le jeu ne chiffre pas : taux du dépôt relevé (cours de l'HV) × revente (objets).
+fake.objets = { { [3857] = { name = "Charbon", price = 125, stack = 10 }, [2678] = { name = "Epices douces", price = 1, stack = 20 } }, {} }
+fake["cours de l'HV"] = { { objet = function() end, depot = { rate24 = 0.2, checked = "x" }, hv = {} }, {} }
+C_AuctionHouse.PostCommodity(3857, 2, 10, 500)
+local posted = NegoceDB.ledger[#NegoceDB.ledger]
+assert(posted.kind == "mise_hv" and posted.deposit == 250, "dépôt : 20 % de 125 × 10 (" .. tostring(posted.deposit) .. ")")
+print("Négoce : dépôt du journal par la lib OK")
 
 -- Marchand signalé absent (clic droit dans Mécréant) : écarté des PNJ proposés.
 UnitFactionGroup = function() return "Alliance" end
@@ -224,3 +237,48 @@ gd.marketScanned()
 ns.ahAlerts = realAlerts
 assert(fired == 1, "HV lu par GameData : alertes du Négoce")
 print("Négoce : alertes au scan de l'HV OK")
+
+-- Alertes HV, de bout en bout par la lib : 30 charbons en sac (lus en direct), 10 à la banque (inventaires), cours
+-- et historique (cours de l'HV), revente au marchand (objets).
+gd.containers = function() return { Backpack = { items = { { id = 3857, count = 30 } } } } end
+fake.inventaires = { { persos = { ["Moi-Belegard"] = { bank = { Bank = { items = { { id = 3857, count = 10 } } } } } } }, {} }
+local function cours(lignes, scan)
+  return { { objet = function(id) return lignes[id] end, depot = { rate24 = 0.2, checked = "x" },
+    hv = { ["Belegard-Alliance"] = scan } }, { provenance = "relevé direct" } }
+end
+fake["cours de l'HV"] = cours({ [3857] = { min = 700, qty = 300, hist = coalUsual, sources = { min = "GameData", hist = "GameData" } },
+  [2678] = { qty = 0, hist = coalUsual, sources = { hist = "GameData" } } }, -- plus en vente : pas d'alerte
+  { time = 24 * H, scanned = "2026-11-19 12:00:00", items = {} })
+local rows = ns.sellRows()
+assert(#rows == 1 and rows[1].id == 3857 and rows[1].price == 699 and rows[1].usual == 457.5, "alerte charbon par la lib")
+assert(rows[1].bags == 30 and rows[1].bank == 10 and rows[1].owned == 40, "sacs + banque")
+fake["cours de l'HV"] = cours({}, nil)
+assert(#ns.sellRows() == 0, "sans scan de GameData pour ton HV : pas d'alerte")
+print("Négoce : alertes HV par la lib OK")
+
+-- Mécréant, de bout en bout par la lib : un marchand vu en jeu (charbon) et la base VendorData (épices, PNJ 1286) du lot
+-- mixte des marchands ; chaque affaire est celle que donne flipPlan sur les mêmes cours.
+local spiceHist = { { 0, 60, 500 }, { 16 * H, 55, 400 }, { 32 * H, 65, 450 }, { 48 * H, 60, 300 } }
+fake.marchands = { {
+  [5001] = { name = "Garyl", zone = "Elwynn", subzone = "Comté-de-l'Or", map = 1429, x = 40, y = 60,
+    items = { { id = 3857, price = 450, stack = 1 }, { id = 2678, price = 99, stack = 5, limited = true } } },
+  [1286] = { provenance = "source externe", items = { { id = 2678, price = 10, stack = 5 } } },
+}, {} } -- lot sans provenance (GameData d'avant les lots) : les marchands vus en jeu
+fake["cours de l'HV"] = cours({
+  [3857] = { min = 1400, qty = 1285, hist = hist, sources = { min = "GameData", hist = "AuctionDB" } },
+  [2678] = { min = 60, qty = 300, hist = spiceHist, sources = { min = "GameData", hist = "GameData" } } },
+  { time = 48 * H, scanned = "2026-11-19 12:00:00", items = {} })
+ItemDB, C_Map.GetBestMapForUnit = nil, noop -- sans Questie : les PNJ de la base ; position inconnue : pas de trajet
+C_Container.GetContainerNumFreeSlots = function() return 100, 0 end
+NegoceDB.flip_reserve = 0
+local deals, m, ahdb, _, money, waiting = ns.flipOpportunities()
+local by = {}
+for _, e in ipairs(deals) do by[e.id] = e end
+assert(#deals == 2 and m.scanned == "2026-11-19 12:00:00" and ahdb and money == 1000000 and waiting == 0, #deals .. " affaire(s)")
+local coal = ns.flipPlan(450, 1, { min = 1400, qty = 1285 }, hist, { sell = 125, stack = 10, rate = 0.2, min = 1 })
+assert(by[3857].where == "Garyl, Comté-de-l'Or" and not by[3857].base and by[3857].point[1] == 1429, "charbon : vu en jeu")
+assert(by[3857].qty == coal.qty and math.abs(by[3857].profit - coal.profit) < 0.01, "charbon : le plan de flipPlan")
+local spice = ns.flipPlan(2, 5, { min = 60, qty = 300 }, spiceHist, { sell = 1, stack = 20, rate = 0.2, min = 1 })
+assert(by[2678].base and by[2678].npcs[1] == 1286 and by[2678].where == "PNJ 1286", "épices : base, le PNJ de la base")
+assert(by[2678].unit == 2 and by[2678].qty == spice.qty and math.abs(by[2678].profit - spice.profit) < 0.01, "épices : le plan de flipPlan")
+print("Négoce : Mécréant par la lib OK")

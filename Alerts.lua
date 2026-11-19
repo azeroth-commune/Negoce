@@ -3,8 +3,9 @@
 -- le dernier scan a moins de 15 min.
 --
 --   à vendre   ce que tu as (sacs du perso + sa banque vue la dernière fois) dont le moins cher en vente dépasse
---              d'au moins 25 % son prix habituel = médiane des prix minimum des scans d'avant (AuctionDB sur 7 jours,
---              sinon les nôtres ; au moins 4 scans sur 12 h, sinon on ne sait pas ce qui est « habituel »).
+--              d'au moins 25 % son prix habituel = médiane des prix minimum des scans d'avant (l'historique des cours
+--              de l'HV de la lib : AuctionDB sur 7 jours ou GameData ; au moins 4 scans sur 12 h, sinon on ne sait
+--              pas ce qui est « habituel »).
 --              Prix proposé : 1 pc sous le moins cher. On garde si la vente rapporte plus que le marchand et au
 --              moins 50 pa en tout (part de l'HV et dépôt 24 h déduits).
 --              Bouton « Vendre » (HV ouvert, objet dans les sacs) : l'onglet Vendre de Blizzard reçoit l'objet, le
@@ -61,24 +62,24 @@ local function count(conts)
   return n
 end
 
-local function house() return GetRealmName() .. "-" .. UnitFactionGroup("player") end
 local function ahOpen() return AuctionHouseFrame and AuctionHouseFrame:IsShown() end
 
--- Les lignes « à vendre », recalculées à chaque changement des sacs (une vente faite disparaît de la liste).
+-- Les lignes « à vendre », recalculées à chaque changement des sacs (une vente faite disparaît de la liste). Il faut un
+-- scan de GameData pour ton HV : le moins cher en vente maintenant, c'est lui. Sacs : lus en direct ; banque : la
+-- dernière vue (lib:Lire « inventaires »).
 local function sellRows()
-  local m = GameDataMarket[house()]
+  local hv, m = ns.coursHV()
   if not m or not m.items then return {} end
-  local ahdb = ns.ahdbHouse and ns.ahdbHouse()
-  local rate = (GameDataDB.deposit and GameDataDB.deposit.rate24) or 0.20
-  local bags, bank, all = count(G.containers(G.isBag)), count(G.char().bank), {}
+  local rate = (hv.depot and hv.depot.rate24) or 0.20
+  local inv = ns.lire("inventaires")
+  local _, moi = next(inv and inv.persos or {})
+  local bags, bank, all = count(G.containers(G.isBag)), count(moi and moi.bank), {}
   for id, q in pairs(bags) do all[id] = q end
   for id, q in pairs(bank) do all[id] = (all[id] or 0) + q end
   local rows = {}
   for id, qty in pairs(all) do
-    local h = (ns.ahdbHistory and ns.ahdbHistory(ahdb, id)) or (m.hist and m.hist[id])
-    local vdb = G.VENDOR_DB and G.VENDOR_DB[id]
-    local it = GameDataItems.items and GameDataItems.items[id]
-    local s = ns.sellSignal(m.items[id], h, (vdb and vdb[4]) or (it and it.price) or 0, qty, rate, m.time or time())
+    local ligne = hv.objet(id)
+    local s = ligne and ns.sellSignal(ligne.min and ligne, ligne.hist, ns.sellPrice(id), qty, rate, m.time or time())
     if s then
       s.id, s.kind, s.bags, s.bank = id, "vente", bags[id] or 0, bank[id] or 0
       rows[#rows + 1] = s
@@ -86,6 +87,7 @@ local function sellRows()
   end
   return rows
 end
+ns.sellRows = sellRows
 
 ---------------------------------------------------------------------------------------------------
 -- Actions des boutons
@@ -139,7 +141,7 @@ local frame, tbl, flips = nil, nil, {}
 
 local function name(r) return C_Item.GetItemNameByID(r.id) or "" end
 local COLUMNS = {
-  { key = "item", title = "Objet", w = 150, asc = true, get = name, fmt = function(_, r) return lib.NomObjet(r.id, GameDataItems.items) end,
+  { key = "item", title = "Objet", w = 150, asc = true, get = name, fmt = function(_, r) return ns.nomObjet(r.id) end,
     icon = function(r) return C_Item.GetItemIconByID(r.id) end },
   { key = "kind", title = "Coup", w = 62, asc = true, get = function(r) return r.kind end,
     fmt = function(v) return v == "vente" and "|cff59cc73Vendre|r" or "|cffb4a0ffMécréant|r" end,
@@ -178,7 +180,7 @@ local function refresh()
   if not (frame and frame:IsShown()) then return end
   local rows = sellRows()
   for _, d in ipairs(flips) do rows[#rows + 1] = { kind = "mecreant", id = d.id, deal = d } end
-  local m = GameDataMarket[house()]
+  local _, m = ns.coursHV()
   frame.status:SetText(#rows == 0 and "Rien à saisir pour l'instant." or
     (("%d coup(s) — HV du %s"):format(#rows, m and m.scanned or "?")))
   tbl:SetData(rows)
@@ -219,7 +221,7 @@ end
 local alertedFor -- une alerte par scan : pas de doublon si l'ouverture et la lecture tombent sur le même
 function ns.ahAlerts()
   if NegoceDB.alerts_off then return end
-  local m = GameDataMarket[house()]
+  local _, m = ns.coursHV()
   if not m or not m.items or m.time == alertedFor then return end
   alertedFor = m.time
   flips = {}
@@ -264,7 +266,7 @@ f:SetScript("OnEvent", function(_, event)
   NegoceDB.ah_spot = spot() or NegoceDB.ah_spot
   alertedFor = nil -- chaque passage à l'HV a droit à son alerte
   C_Timer.After(1, function()
-    local m = GameDataMarket[house()]
+    local _, m = ns.coursHV()
     if m and m.time and time() - m.time < 15 * 60 then pcall(ns.ahAlerts) end
   end)
 end)

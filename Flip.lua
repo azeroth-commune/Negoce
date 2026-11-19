@@ -1,11 +1,11 @@
 -- Négoce, « Mécréant » : acheter chez un marchand ce qu'il vend en illimité, le revendre à l'hôtel des ventes
 -- (les gens ont la flemme d'aller le chercher). Calcul seulement : acheter et mettre en vente restent à la main.
 --
--- Prix d'achat : ce que tu as vu chez un marchand (GameDataDB.vendors), sinon la base cMaNGOS de GameData (VendorData.lua, prix
--- sans remise de réputation : tu paieras un peu moins). Qui le vend sur Forever : QuestieDB (corrigé pour Forever),
+-- Prix d'achat (lib:Lire « marchands », lot mixte) : ce que tu as vu chez un marchand, sinon la base cMaNGOS de GameData
+-- (VendorData.lua, prix sans remise de réputation : tu paieras un peu moins). Qui le vend sur Forever : QuestieDB (corrigé pour Forever),
 -- en ne gardant que les PNJ amicaux pour ta faction.
--- Historique de l'HV : AuctionDB s'il est installé (chaque scan des 7 derniers jours : heure, min, médiane,
--- quantité), sinon le nôtre (GameDataMarket[...].hist).
+-- Cours et historique de l'HV : lib:Lire « cours de l'HV » (le scan de GameData fait foi ; l'historique, AuctionDB ou
+-- GameData, c'est la lib qui choisit).
 --
 -- Le calcul, pour chaque objet :
 --   débit D       unités qui quittent l'HV par jour = somme des baisses de quantité entre scans successifs / durée
@@ -23,52 +23,23 @@
 --   confiance     A : 8 scans et plus sur 48 h et plus, prix stable (écart-type < 25 % de la moyenne) ;
 --                 B : 4 scans sur 12 h, écart < 50 % ; C sinon (à prendre avec des pincettes)
 local _, ns = ...
-local G = GameDataAPI
 local lib = LibStub("LibCommune-1.0") -- fenêtres, tableaux, montants, noms d'objets
 
 local AH_CUT, MIN_MARGIN, WINDOW_DAYS, SHARE, MAX_STOCK_DAYS = 0.05, 0.15, 2, 0.5, 5
 -- Dépôt d'une annonce de 24 h : un pourcentage du prix de revente au marchand (20 % mesuré sur Forever le 18/11/2026,
 -- 30 % sur le WoW moderne), avec un minimum par annonce (1 pa au lancement de Forever, retiré depuis). Un objet empilable se poste en une annonce pour toute la quantité ; un objet non empilable,
--- une annonce par objet. Taux et minimum vérifiés auprès du jeu HV ouvert (GameDataDB.deposit, Commerce.lua).
+-- une annonce par objet. Taux et minimum vérifiés auprès du jeu HV ouvert (depot des cours de l'HV, Commerce.lua de GameData).
 -- Rendu si l'objet se vend ; compté quand même, comme s'il était perdu : le calcul reste du côté sûr.
 -- Mesuré le 18/11/2026 (HV ouvert et tes propres mises en vente) : 20 % pour 24 h, et plus de minimum à 1 pa
 -- (80 épices douces = 16 pc de dépôt) : Blizzard l'a bien baissé.
 local DEPOSIT_RATE24, DEPOSIT_MIN = 0.20, 1
 
-local function depositRule()
-  local d = GameDataDB.deposit or {}
+local function depositRule(d)
+  d = d or {}
   -- une mesure sans minimum détecté veut dire qu'il n'y en a plus (et pas « reprendre l'ancien de 1 pa »)
   return d.rate24 or DEPOSIT_RATE24, d.min or (d.checked and 1) or DEPOSIT_MIN
 end
 
-local function house() return GetRealmName() .. "-" .. UnitFactionGroup("player") end
-
----------------------------------------------------------------------------------------------------
--- Historique d'AuctionDB (AHDB, GPL) : AuctionDBForeverSaved.houses["<royaume> <faction>"].items[itemID] =
--- "heure,min,médiane,quantité heure,…" (format décrit dans son History.lua). Renvoie { {heure, min, quantité, médiane}, … }.
-local function ahdbHouse()
-  local saved = AuctionDBForeverSaved
-  if type(saved) ~= "table" or type(saved.houses) ~= "table" then return nil end
-  local faction, best, bestTime = " " .. UnitFactionGroup("player"), nil, -1
-  for name, h in pairs(saved.houses) do
-    if name:sub(-#faction) == faction and type(h.items) == "table" then
-      local last = h.scans and h.scans[#h.scans] and h.scans[#h.scans][1] or 0
-      if last > bestTime then best, bestTime = h, last end
-    end
-  end
-  return best
-end
-
-local function ahdbHistory(h, id)
-  local s = h and h.items[id]
-  if type(s) ~= "string" then return nil end
-  local list = {}
-  for ts, min, median, qty in s:gmatch("(%d+),(%d+),(%d+),(%d+)") do
-    list[#list + 1] = { tonumber(ts), tonumber(min), tonumber(qty), tonumber(median) }
-  end
-  return #list > 0 and list or nil
-end
-ns.ahdbHistory, ns.ahdbHouse = ahdbHistory, ahdbHouse
 
 ---------------------------------------------------------------------------------------------------
 -- Statistiques
@@ -173,7 +144,7 @@ local function questieVendors(id, dbNpcs)
   local ids = {}
   local ok, list = pcall(function() return ItemDB and ItemDB.vendors(id) end)
   if ok and list then ids = list
-  elseif dbNpcs then for n in dbNpcs:gmatch("%d+") do ids[#ids + 1] = tonumber(n) end end
+  elseif dbNpcs then ids = dbNpcs end
   -- Strict : un PNJ dont QuestieDB ne connaît pas la faction est écarté (les marchands de la Horde passaient
   -- comme « inconnus » le 18/11/2026). Sans QuestieDB du tout, on ne peut rien vérifier : on garde, signalé.
   local canCheck = NpcDB and type(NpcDB.friendlyToFaction) == "function"
@@ -212,11 +183,19 @@ local function npcLabel(npc)
   return ((ok and name) or ("PNJ " .. npc)) .. (zoneName and (", " .. zoneName) or "")
 end
 
-local function candidates()
-  local out = {}
-  for npc, v in pairs(GameDataDB.vendors or {}) do -- vu en jeu : prix réel, remise comprise
+-- marchands, lot : lib:Lire("marchands"). Une ligne sans provenance a celle du lot ; un lot sans provenance (GameData
+-- d'avant les lots) est celui des marchands vus en jeu : la base seule en tête dit toujours la sienne.
+local function candidates(marchands, lot)
+  local out, base, head = {}, {}, lot and lot.provenance or "relevé direct"
+  for npc, v in pairs(marchands or {}) do
+    local seen = (v.provenance or head) == "relevé direct" -- vu en jeu : prix réel, remise comprise
     for _, it in ipairs(v.items or {}) do
-      if it.id and it.price and it.price > 0 and not it.limited and not it.cost_items then
+      if not seen then -- base VendorData : prix de base, et tous les PNJ qui le vendent
+        if it.id then
+          base[it.id] = base[it.id] or { unit = it.price / math.max(1, it.stack or 1), lot = it.stack or 1, npcs = {} }
+          table.insert(base[it.id].npcs, npc)
+        end
+      elseif it.id and it.price and it.price > 0 and not it.limited and not it.cost_items then
         local unit = it.price / math.max(1, it.stack or 1)
         if not out[it.id] or unit < out[it.id].unit then
           out[it.id] = { unit = unit, lot = it.stack or 1, seen = true,
@@ -226,8 +205,8 @@ local function candidates()
       end
     end
   end
-  for id, d in pairs(G.VENDOR_DB or {}) do -- base cMaNGOS : prix de base
-    if not out[id] then out[id] = { unit = d[1] / d[2], lot = d[2], npcs = d[3], sell = d[4] } end
+  for id, b in pairs(base) do
+    if not out[id] then table.sort(b.npcs) out[id] = b end
   end
   return out
 end
@@ -236,7 +215,7 @@ end
 -- Trajet depuis ta position (ShortestPathForever, GPL : son API publique Estimate tient compte de tes points de vol
 -- connus, des bateaux, du tram, des portails et de la marche). Emplacements des PNJ : QuestieDB (NpcDB.spawns, en %
 -- de la carte de leur zone), zone -> carte du jeu par ZoneDB de Questie. Prix des vols : ceux notés chez les maîtres
--- de vol (GameDataDB.taxi), sinon une estimation. On ne calcule le trajet que pour les meilleures affaires, et pour
+-- de vol (lib:Lire « prix des vols »), sinon une estimation. On ne calcule le trajet que pour les meilleures affaires, et pour
 -- chacune les 3 marchands les plus proches à vol d'oiseau sur ton continent.
 local TRAVEL_TOP, NEAREST, POST_SECONDS, FLIGHT_GUESS = 20, 3, 120, 2000 -- 2 min de mise en vente ; 20 pa par vol inconnu
 local areaMap
@@ -285,11 +264,11 @@ end
 
 -- Prix des vols d'un trajet : le prix le plus bas noté vers chaque destination, sinon l'estimation.
 local function flights(legs)
-  local cost, n, guessed = 0, 0, false
+  local cost, n, guessed, taxi = 0, 0, false, ns.lire("prix des vols") or {}
   for _, leg in ipairs(legs or {}) do
     if leg.mode == "flight" then
       local known
-      for _, dests in pairs(GameDataDB.taxi or {}) do
+      for _, dests in pairs(taxi) do
         local c = dests[leg.to]
         if c and (not known or c < known) then known = c end
       end
@@ -382,19 +361,18 @@ function ns.navigate(stops, suffix)
 end
 
 function ns.flipOpportunities()
-  local m = GameDataMarket[house()]
-  local market, hist, ahdb = m and m.items, m and m.hist, ahdbHouse()
-  local list, waiting = {}, 0
-  for id, c in pairs(candidates()) do
-    local cur = market and market[id]
-    local h = ahdbHistory(ahdb, id) or (hist and hist[id])
+  local hv, m = ns.coursHV()
+  local rate, minimum = depositRule(hv and hv.depot)
+  local list, waiting, ahdb = {}, 0, false
+  for id, c in pairs(candidates(lib:Lire("marchands"))) do
+    -- cur : ce qui est en vente maintenant (un objet absent du scan de GameData n'a pas de min) ; sinon le dernier point
+    -- de l'historique
+    local ligne = hv and hv.objet(id)
+    local cur, h = ligne and ligne.min and ligne, ligne and ligne.hist
+    if h and ligne.sources.hist == "AuctionDB" then ahdb = true end
     if cur or h then
-      local sell = c.sell or (G.VENDOR_DB and G.VENDOR_DB[id] and G.VENDOR_DB[id][4])
-        or (GameDataItems.items and GameDataItems.items[id] and GameDataItems.items[id].price) or 0
-      local rate, minimum = depositRule()
-      local vdb = G.VENDOR_DB and G.VENDOR_DB[id]
-      local stack = (vdb and vdb[5]) or (GameDataItems.items and GameDataItems.items[id] and GameDataItems.items[id].stack) or 1
-      local plan = ns.flipPlan(c.unit, c.lot, cur, h, { sell = sell, stack = stack, rate = rate, min = minimum })
+      local plan = ns.flipPlan(c.unit, c.lot, cur, h,
+        { sell = ns.sellPrice(id), stack = ns.itemStack(id), rate = rate, min = minimum })
       if plan then
         if not c.seen then
           local friendly, fromQuestie = questieVendors(id, c.npcs)
@@ -425,8 +403,7 @@ function ns.flipOpportunities()
   if ns.freeUnits then
     local fits = {}
     for _, e in ipairs(list) do
-      local vdb = G.VENDOR_DB and G.VENDOR_DB[e.id]
-      local stack = math.max(1, (vdb and vdb[5]) or 1)
+      local stack = math.max(1, ns.itemStack(e.id))
       local most = math.floor(ns.freeUnits(e.id, stack) / e.lot) * e.lot
       if e.qty and e.qty > most then e.qty, e.spaceCapped = most, true end
       if not e.qty or e.qty > 0 then
@@ -473,7 +450,7 @@ local function gain(e) return e.netTravel or e.profit end
 
 local COLUMNS = {
   { key = "item", title = "Objet", w = 150, asc = true, get = function(e) return C_Item.GetItemNameByID(e.id) or "" end,
-    fmt = function(_, e) return lib.NomObjet(e.id, GameDataItems.items) end, icon = function(e) return C_Item.GetItemIconByID(e.id) end },
+    fmt = function(_, e) return ns.nomObjet(e.id) end, icon = function(e) return C_Item.GetItemIconByID(e.id) end },
   { key = "grade", title = "Note", w = 32, get = function(e) return GRADE_RANK[e.grade] end,
     fmt = function(_, e) return ("|cff%s%s|r"):format(GRADE_COLOR[e.grade], e.grade) end,
     tip = "A fiable, B correct, C peu de données sur le marché." },
@@ -556,7 +533,7 @@ function refresh()
   frame.status:SetText(("À dépenser : %s%s — %d affaire(s) à ta portée — %s%s"):format(lib.Argent(money),
     reserve > 0 and (" (fond de roulement de " .. lib.Argent(reserve) .. " gardé)") or "", #list,
     m and ("HV du " .. m.scanned) or "HV jamais scanné",
-    ahdb and ", historique AuctionDB" or (" — |cffe6994dAuctionDB absent : %d objet(s) attendent un 2e scan de l'HV|r"):format(waiting)))
+    ahdb and ", historique AuctionDB" or (" — |cffe6994dhistorique de GameData : %d objet(s) attendent un 2e scan de l'HV|r"):format(waiting)))
   -- Filtre des notes (cases A / B / C), gardé dans NegoceDB.flip_grades.
   local keep, shown = NegoceDB.flip_grades or {}, {}
   for _, e in ipairs(list) do if keep[e.grade] ~= false then shown[#shown + 1] = e end end
