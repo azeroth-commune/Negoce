@@ -15,12 +15,13 @@ local lib = LibStub and LibStub("LibCommune-1.0", true)
 if lib and lib.Souscrire then for _, t in ipairs({ "inventaires", "cours de l'HV", "objets", "marchands", "prix des vols" }) do lib:Souscrire(t) end end
 
 -- Les données d'un type (lib:Lire), nil tant qu'il n'est pas relevé.
-function ns.lire(t) return lib and (lib:Lire(t)) or nil end
+function ns.lire(t) return lib and lib.Lire and (lib:Lire(t)) or nil end
 
 -- Les cours de l'HV, et le dernier scan de GameData pour ton HV (royaume-faction ; time, scanned), nil sans scan.
 function ns.coursHV()
   local hv, faction = ns.lire("cours de l'HV"), UnitFactionGroup("player")
-  return hv, hv and hv.hv and faction and hv.hv[GetRealmName() .. "-" .. faction] or nil
+  if not (hv and hv.objet) then return nil end -- LibCommune d'avant les fournisseurs (mineure < 5) : pas de ligne par objet
+  return hv, hv.hv and faction and hv.hv[GetRealmName() .. "-" .. faction] or nil
 end
 
 -- Revente au marchand et taille de pile : le catalogue des objets, sinon le jeu (s'il a l'objet en cache).
