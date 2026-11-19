@@ -1,5 +1,7 @@
--- Négoce : exploration privée du négoce à l'hôtel des ventes, jamais publiée telle quelle. Consommateur de GameData :
--- lit ses données relevées (marchands, HV, objets, inventaires, prix des vols, dépôt) par GameDataAPI et ses tables.
+-- Négoce : exploration privée du négoce à l'hôtel des ventes, jamais publiée telle quelle. Consommateur des données
+-- relevées comme n'importe quel add-on : lib:Lire de LibCommune (cours de l'HV et dépôt, marchands, inventaires, objets,
+-- prix des vols), jamais les tables de GameData ni d'AuctionDB (Negoce#1). De GameDataAPI, il ne garde que le hub, les
+-- exports, le crochet du scan de l'HV et la lecture des sacs en direct.
 --   Mécréant (Flip.lua)         acheter chez un marchand ce qu'il vend en illimité, le revendre à l'HV
 --   Journal (Ledger.lua)        tes achats, ventes, mises en vente et retours, avec le bilan par objet
 --   Alertes HV (Alerts.lua)     une fenêtre à côté de l'HV quand il y a un coup à jouer
@@ -11,6 +13,25 @@ local G = GameDataAPI
 -- Ce que le Négoce lit : GameData ne relève que les types auxquels un add-on a souscrit (GameData#4).
 local lib = LibStub and LibStub("LibCommune-1.0", true)
 if lib and lib.Souscrire then for _, t in ipairs({ "inventaires", "cours de l'HV", "objets", "marchands", "prix des vols" }) do lib:Souscrire(t) end end
+
+-- Les données d'un type (lib:Lire), nil tant qu'il n'est pas relevé.
+function ns.lire(t) return lib and lib.Lire and (lib:Lire(t)) or nil end
+
+-- Les cours de l'HV, et le dernier scan de GameData pour ton HV (royaume-faction ; time, scanned), nil sans scan.
+function ns.coursHV()
+  local hv, faction = ns.lire("cours de l'HV"), UnitFactionGroup("player")
+  if not (hv and hv.objet) then return nil end -- LibCommune d'avant les fournisseurs (mineure < 5) : pas de ligne par objet
+  return hv, hv.hv and faction and hv.hv[GetRealmName() .. "-" .. faction] or nil
+end
+
+-- Revente au marchand et taille de pile : le catalogue des objets, sinon le jeu (s'il a l'objet en cache).
+local function infoObjet(id, champ, n)
+  local o = ns.lire("objets")
+  return o and o[id] and o[id][champ] or select(n, C_Item.GetItemInfo(id))
+end
+function ns.sellPrice(id) return infoObjet(id, "price", 11) or 0 end
+function ns.itemStack(id) return infoObjet(id, "stack", 8) or 1 end
+function ns.nomObjet(id) return lib.NomObjet(id, ns.lire("objets")) end
 
 ---------------------------------------------------------------------------------------------------
 -- Reprise de ce qui vivait dans GameDataDB avant que le Négoce en sorte (GameData#2), puis retrait de GameData.

@@ -28,16 +28,13 @@ local function log(kind, id, qty, money, extra)
 end
 ns.ledgerLog = log
 
-local function sellPrice(id)
-  local p = select(11, C_Item.GetItemInfo(id))
-  if p and p > 0 then return p end
-  local vdb = G.VENDOR_DB and G.VENDOR_DB[id]
-  return vdb and vdb[4] or 0
-end
+local sellPrice = ns.sellPrice
 
--- Dépôt selon la règle mesurée (Flip.lua) : 20 % du prix de revente pour 24 h sur Forever, plus de minimum à 1 pa.
+-- Dépôt selon la règle mesurée (Flip.lua) : 20 % du prix de revente pour 24 h sur Forever, plus de minimum à 1 pa ;
+-- taux et minimum relevés par GameData (depot des cours de l'HV).
 local function deposit(id, duration, qty)
-  local d = GameDataDB.deposit or {}
+  local hv = ns.lire("cours de l'HV")
+  local d = hv and hv.depot or {}
   local per = sellPrice(id) * (d.rate24 or 0.20) * (DURATION_FACTOR[duration] or 1)
   return math.max(d.min or 1, math.floor(per * qty))
 end
@@ -103,11 +100,12 @@ local function idByName(name)
     local e = NegoceDB.ledger[i]
     if e.name == name and e.id then return e.id end
   end
-  if not nameIndex then
+  local objets = not nameIndex and ns.lire("objets")
+  if objets then
     nameIndex = {}
-    for id, it in pairs(GameDataItems.items or {}) do if it.name then nameIndex[it.name] = id end end
+    for id, it in pairs(objets) do if it.name then nameIndex[it.name] = id end end
   end
-  return nameIndex[name]
+  return nameIndex and nameIndex[name]
 end
 
 local function subjectPattern(fmt)
@@ -227,7 +225,7 @@ local KIND = { achat_marchand = "Achat marchand", vente_marchand = "Vente marcha
   achat_hv = "Achat HV", vente_hv = "Vente HV", retour_hv = "Retour HV" }
 local function date(t) return t and t > 0 and _G.date("%d/%m %H:%M", t) or "–" end
 local function itemName(e) return e.id and (C_Item.GetItemNameByID(e.id) or e.name) or e.name or "" end
-local function itemText(_, e) return e.id and lib.NomObjet(e.id, GameDataItems.items) or (e.name or "?") end
+local function itemText(_, e) return e.id and ns.nomObjet(e.id) or (e.name or "?") end
 local function itemIcon(e) return e.id and C_Item.GetItemIconByID(e.id) or 134400 end
 local function count(v) return (v and v > 0) and tostring(v) or "|cff666666–|r" end
 local function avg(total, n) if n and n > 0 then return total / n end end

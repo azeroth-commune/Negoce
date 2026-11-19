@@ -33,3 +33,9 @@ test("Mécréant, Journal et Alertes HV s'ouvrent", function()
     assertTrue(NegoceAlertFrame:IsShown())
     for _, cmd in ipairs({ "mecreant", "journal", "opportunites" }) do SlashCmdList.NEGOCE(cmd) end
 end)
+
+test("Mécréant calcule par lib:Lire, avec les vrais accesseurs de GameData (export mecreant)", function()
+    local out = GameDataAPI.exports.mecreant()
+    assertType("table", out.deals)
+    print("Mécréant : " .. #out.deals .. " affaire(s) dans le simulateur")
+end)
