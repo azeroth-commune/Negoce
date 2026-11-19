@@ -1,7 +1,7 @@
 # Negoce
 
 Add-on WoW Forever, exploration privée (négoce à l'HV) — jamais publié tel quel. Repo `azeroth-commune/Negoce` (privé pour l'instant). Espace de travail parent : `../` (outils, recherche, captures — pas dans ce repo).
-Déploiement : lien symbolique depuis le dossier AddOns du jeu, `/reload` suffit.
+Déploiement : lien symbolique depuis le dossier AddOns du jeu ; la première fois, redémarrer le jeu (un nouvel add-on n'est pas vu au `/reload`), ensuite `/reload` suffit.
 
 ## Agent skills
 

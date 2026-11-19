@@ -17,7 +17,7 @@ local MAX_LEDGER = 5000
 local MAPS = { "ledger_sold", "ledger_seen", "flip_absent" }
 local SETTINGS = { "flip_reserve", "flip_grades", "alerts_off", "ah_spot", "bank_spot" }
 local SORTS = { "mecreant", "journal_objets", "journal_ops", "alertes" }
-local OLD_ERRORS = { "ledger_buy", "ledger_owned", "ledger_mail", "auction_alerts" }
+local OLD_ERRORS = { "ledger_buy", "ledger_owned", "ledger_mail", "auction_alerts", "auction_spot" }
 
 -- Une vente HV est corrigée par sa facture (montant changé) : le montant n'entre pas dans la clé.
 local function opKey(e) return table.concat({ e.t or "", e.who or "", e.kind or "", e.id or e.name or "", e.qty or "" }, "|") end

@@ -1,5 +1,5 @@
 -- Tests d'intégration dans wow-ui-sim (tools/sim.sh test Negoce) : le Négoce chargé avec GameData dans l'interface
--- Forever simulée (les SavedVariables du jeu sont lues, jamais écrites : la migration tourne sur les vraies données).
+-- Forever simulée (le WTF de session du simulateur ne contient pas nos SavedVariables : la migration n'y voit que du vide, elle est testée dans check.lua).
 test("le Négoce se charge avec GameData", function()
     assertNotNil(GameDataAPI)
     assertType("table", NegoceDB)

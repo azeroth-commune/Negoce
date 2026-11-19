@@ -242,7 +242,6 @@ hooksecurefunc(G, "marketScanned", function()
   NegoceDB.errors.alertes = (not ok) and tostring(err) or nil
 end)
 
--- Ouverture de l'HV sans nouveau scan (le jeu n'en accepte qu'un par 15 min) : on alerte sur le scan récent.
 -- Ouverture de l'HV ou de la banque : on retient où elle est (retour des itinéraires de Mécréant, bouton « Banque »).
 local function spot()
   local map = C_Map.GetBestMapForUnit("player")
@@ -252,6 +251,7 @@ local function spot()
   return { map = map, x = x, y = y, zone = GetSubZoneText() ~= "" and GetSubZoneText() or GetZoneText() }
 end
 
+-- Ouverture de l'HV sans nouveau scan (le jeu n'en accepte qu'un par 15 min) : on alerte sur le scan récent.
 local f = CreateFrame("Frame")
 f:RegisterEvent("AUCTION_HOUSE_SHOW")
 f:RegisterEvent("BANKFRAME_OPENED")
