@@ -72,15 +72,19 @@ assert(#NegoceDB.ledger == 5 and NegoceDB.ledger[1].kind == "achat_marchand" and
   "3e achat identique repris, en tête")
 print("Négoce : migration depuis GameData OK")
 
--- Points d'entrée : /negoce, les outils du hub de GameData et ses exports.
+-- Points d'entrée : /negoce, ses outils et ses exports déclarés à LibCommune (LibCommune#21), sans rien écrire dans GameData.
 assert(SLASH_NEGOCE1 == "/negoce" and type(SlashCmdList.NEGOCE) == "function", "/negoce")
+local lib = LibStub("LibCommune-1.0")
+local moi
+for _, r in ipairs(lib.regroupes) do if r.nom == "Négoce" then moi = r end end
 local tools = {}
-for _, t in ipairs(gd.hubTools) do tools[#tools + 1] = t[1] end
-assert(table.concat(tools, ",") == "Acheter ou fabriquer,Mécréant,Journal,Alertes HV", table.concat(tools, ","))
-assert(gd.exports.journal and gd.exports.mecreant, "exports du négoce dans le registre de GameData")
-local buttons = {}
-for _, e in ipairs(gd.exportList) do buttons[e[1]] = true end
-assert(buttons.journal and buttons.mecreant, "boutons d'export")
+for _, t in ipairs(moi.outils) do tools[#tools + 1] = t.libelle .. ":" .. t.fenetre end
+assert(table.concat(tools, ",") == "Mécréant:NegoceFlipFrame,Journal:NegoceLedgerFrame,Alertes HV:NegoceAlertFrame", table.concat(tools, ","))
+local cles = {}
+for _, e in ipairs(lib.Exports()) do if e.addon == "Négoce" then cles[#cles + 1] = e.cle end end
+assert(table.concat(cles, ",") == "mecreant,journal", "exports du Négoce dans la lib : " .. table.concat(cles, ","))
+assert(gd.hubTools == nil and gd.exports == nil and gd.exportList == nil, "plus rien du Négoce dans GameData")
+assert(not io.open("Negoce/Negoce.lua"):read("*a"):find("GameDataAPI%s*[%.%[]"), "Negoce.lua n'écrit plus dans GameDataAPI")
 print("Négoce : points d'entrée OK")
 
 -- Mécréant : le plan d'achat d'un objet (prix sûr, débit, quantité).
@@ -267,7 +271,9 @@ print("Négoce : alertes au scan de l'HV OK")
 
 -- Alertes HV, de bout en bout par la lib : 30 charbons en sac (lus en direct), 10 à la banque (inventaires), cours
 -- et historique (cours de l'HV), revente au marchand (objets).
-gd.containers = function() return { Backpack = { items = { { id = 3857, count = 30 } } } } end
+local commune = LibStub("LibCommune-1.0")
+local vraisConteneurs = commune.Conteneurs
+commune.Conteneurs = function(garder) return garder("Backpack") and { Backpack = { items = { { id = 3857, count = 30 } } } } or {} end
 fake.inventaires = { { persos = { ["Moi-Belegard"] = { bank = { Bank = { items = { { id = 3857, count = 10 } } } } } } }, {} }
 local function cours(lignes, scan)
   return { { objet = function(id) return lignes[id] end, depot = { rate24 = 0.2, checked = "x" },
@@ -281,7 +287,18 @@ assert(#rows == 1 and rows[1].id == 3857 and rows[1].price == 699 and rows[1].us
 assert(rows[1].bags == 30 and rows[1].bank == 10 and rows[1].owned == 40, "sacs + banque")
 fake["cours de l'HV"] = cours({}, nil)
 assert(#ns.sellRows() == 0, "sans scan de GameData pour ton HV : pas d'alerte")
+commune.Conteneurs = vraisConteneurs
 print("Négoce : alertes HV par la lib OK")
+
+-- Sacs et date : plus pris dans GameData (LibCommune#20) ; les sacs passent par lib.Conteneurs / lib.EstSac.
+assert(gd.containers == nil and gd.isBag == nil and gd.isBank == nil, "GameData n'expose plus sa lecture des sacs")
+for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
+  local src = io.open("Negoce/" .. f .. ".lua"):read("*a")
+  for _, nom in ipairs({ "containers", "isBag", "isBank", "now" }) do
+    assert(not src:find("G%." .. nom .. "%f[^%w_]"), f .. ".lua lit encore " .. nom .. " dans GameData")
+  end
+end
+print("Négoce : sacs par la lib, plus par GameData OK")
 
 -- Mécréant, de bout en bout par la lib : un marchand vu en jeu (charbon) et la base VendorData (épices, PNJ 1286) du lot
 -- mixte des marchands ; chaque affaire est celle que donne flipPlan sur les mêmes cours.
@@ -309,3 +326,15 @@ local spice = ns.flipPlan(2, 5, { min = 60, qty = 300 }, spiceHist, { sell = 1, 
 assert(by[2678].base and by[2678].npcs[1] == 1286 and by[2678].where == "PNJ 1286", "épices : base, le PNJ de la base")
 assert(by[2678].unit == 2 and by[2678].qty == spice.qty and math.abs(by[2678].profit - spice.profit) < 0.01, "épices : le plan de flipPlan")
 print("Négoce : Mécréant par la lib OK")
+
+-- /gdata export journal | mecreant : la commande de GameData trouve les exports déclarés par le Négoce (LibCommune#21).
+local exporte = {}
+local exporter = lib.Exporter
+lib.Exporter = function(data, nom) exporte[#exporte + 1] = { data, nom } end
+NegoceDB.ledger = NegoceDB.ledger or {}
+SlashCmdList.GAMEDATA("export journal")
+SlashCmdList.GAMEDATA("export mecreant")
+lib.Exporter = exporter
+assert(exporte[2] and exporte[2][2] == "gamedata-mecreant" and type(exporte[2][1].deals) == "table", "/gdata export mecreant")
+assert(exporte[1] and exporte[1][2] == "gamedata-journal" and exporte[1][1].operations == NegoceDB.ledger, "/gdata export journal, nom de l'image comme avant")
+print("Négoce : exports par /gdata export OK")

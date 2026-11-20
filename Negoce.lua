@@ -1,7 +1,8 @@
 -- Négoce : exploration privée du négoce à l'hôtel des ventes, jamais publiée telle quelle. Consommateur des données
 -- relevées comme n'importe quel add-on : lib:Lire de LibCommune (cours de l'HV et dépôt, marchands, inventaires, objets,
--- prix des vols), jamais les tables de GameData ni d'AuctionDB (Negoce#1). De GameDataAPI, il ne garde que le hub, les
--- exports, le crochet du scan de l'HV et la lecture des sacs en direct.
+-- prix des vols), jamais les tables de GameData ni d'AuctionDB (Negoce#1). De GameDataAPI, il ne garde que le crochet du
+-- scan de l'HV et la clé de personnage ; ses sacs, il les lit par la lib (lib.Conteneurs), ses outils et ses exports sont
+-- déclarés à LibCommune (lib.Regrouper).
 --   Mécréant (Flip.lua)         acheter chez un marchand ce qu'il vend en illimité, le revendre à l'HV
 --   Journal (Ledger.lua)        tes achats, ventes, mises en vente et retours, avec le bilan par objet
 --   Alertes HV (Alerts.lua)     une fenêtre à côté de l'HV quand il y a un coup à jouer
@@ -9,7 +10,6 @@
 -- Données propres (NegoceDB) : le journal, les réglages (fond de roulement, notes affichées, marchands absents, alertes
 -- coupées, tris des tableaux), où sont ton HV et ta banque.
 local _, ns = ...
-local G = GameDataAPI
 -- Ce que le Négoce lit : GameData ne relève que les types auxquels un add-on a souscrit (GameData#4).
 local lib = LibStub and LibStub("LibCommune-1.0", true)
 if lib and lib.Souscrire then for _, t in ipairs({ "inventaires", "cours de l'HV", "objets", "marchands", "prix des vols" }) do lib:Souscrire(t) end end
@@ -98,19 +98,9 @@ f:RegisterEvent("ADDON_LOADED")
 f:SetScript("OnEvent", function(_, _, name) if name == "Negoce" then ns.onLoaded() end end)
 
 ---------------------------------------------------------------------------------------------------
--- Points d'entrée : les outils du hub de GameData (sa ligne du menu de la minicarte), ses exports, /negoce, et sa
--- propre ligne du bouton de minicarte commun d'Azeroth Commune (LibCommune#3), qui ouvre Mécréant.
-if lib and lib.Regrouper then
-  lib.Regrouper({ nom = "Négoce", dossier = "Negoce", icone = "Interface\\Icons\\INV_Misc_Coin_02",
-    ouvrir = function() ns.toggleFlipWindow() end, store = function() return NegoceDB end })
-end
-local hub = G.hubTools
-hub[#hub + 1] = { "Mécréant", function() ns.toggleFlipWindow() end, "NegoceFlipFrame" }
-hub[#hub + 1] = { "Journal", function() ns.toggleLedgerWindow() end, "NegoceLedgerFrame" }
-hub[#hub + 1] = { "Alertes HV", function() ns.toggleAlertWindow() end, "NegoceAlertFrame" }
-
-G.exports.journal = function() return { operations = NegoceDB.ledger, bilan = (ns.ledgerSummary()) } end
-G.exports.mecreant = function() -- ce que la fenêtre Mécréant propose, avec les PNJ et leur faction (diagnostic)
+-- Points d'entrée : sa ligne du bouton de minicarte commun d'Azeroth Commune (LibCommune#3), qui ouvre Mécréant, avec
+-- ses outils dessous ; ses exports, listés par la fenêtre de GameData (/gdata export journal | mecreant) ; /negoce.
+local function exportMecreant() -- ce que la fenêtre Mécréant propose, avec les PNJ et leur faction (diagnostic)
   local list = ns.flipOpportunities()
   local out = { faction = UnitFactionGroup("player"), money = GetMoney(), reserve = NegoceDB.flip_reserve,
     questie = NpcDB ~= nil, spf = ShortestPathForever ~= nil, deals = {} }
@@ -122,9 +112,21 @@ G.exports.mecreant = function() -- ce que la fenêtre Mécréant propose, avec l
   end
   return out
 end
-local list = G.exportList
-list[#list + 1] = { "mecreant", "Mécréant", "les affaires proposées, avec PNJ, faction et trajet (diagnostic)" }
-list[#list + 1] = { "journal", "Journal", "tes achats, ventes, mises en vente et retours, avec le bilan par objet" }
+if lib and lib.Regrouper then
+  lib.Regrouper({ nom = "Négoce", dossier = "Negoce", icone = "Interface\\Icons\\INV_Misc_Coin_02",
+    ouvrir = function() ns.toggleFlipWindow() end, store = function() return NegoceDB end,
+    outils = {
+      { libelle = "Mécréant", ouvrir = function() ns.toggleFlipWindow() end, fenetre = "NegoceFlipFrame" },
+      { libelle = "Journal", ouvrir = function() ns.toggleLedgerWindow() end, fenetre = "NegoceLedgerFrame" },
+      { libelle = "Alertes HV", ouvrir = function() ns.toggleAlertWindow() end, fenetre = "NegoceAlertFrame" },
+    },
+    exports = {
+      { cle = "mecreant", libelle = "Mécréant", description = "les affaires proposées, avec PNJ, faction et trajet (diagnostic)",
+        donnees = exportMecreant },
+      { cle = "journal", libelle = "Journal", description = "tes achats, ventes, mises en vente et retours, avec le bilan par objet",
+        donnees = function() return { operations = NegoceDB.ledger, bilan = (ns.ledgerSummary()) } end },
+    } })
+end
 
 SLASH_NEGOCE1 = "/negoce"
 SlashCmdList.NEGOCE = function(msg)
