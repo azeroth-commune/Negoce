@@ -259,7 +259,9 @@ print("Négoce : alertes au scan de l'HV OK")
 
 -- Alertes HV, de bout en bout par la lib : 30 charbons en sac (lus en direct), 10 à la banque (inventaires), cours
 -- et historique (cours de l'HV), revente au marchand (objets).
-gd.containers = function() return { Backpack = { items = { { id = 3857, count = 30 } } } } end
+local commune = LibStub("LibCommune-1.0")
+local vraisConteneurs = commune.Conteneurs
+commune.Conteneurs = function(garder) return garder("Backpack") and { Backpack = { items = { { id = 3857, count = 30 } } } } or {} end
 fake.inventaires = { { persos = { ["Moi-Belegard"] = { bank = { Bank = { items = { { id = 3857, count = 10 } } } } } } }, {} }
 local function cours(lignes, scan)
   return { { objet = function(id) return lignes[id] end, depot = { rate24 = 0.2, checked = "x" },
@@ -273,7 +275,18 @@ assert(#rows == 1 and rows[1].id == 3857 and rows[1].price == 699 and rows[1].us
 assert(rows[1].bags == 30 and rows[1].bank == 10 and rows[1].owned == 40, "sacs + banque")
 fake["cours de l'HV"] = cours({}, nil)
 assert(#ns.sellRows() == 0, "sans scan de GameData pour ton HV : pas d'alerte")
+commune.Conteneurs = vraisConteneurs
 print("Négoce : alertes HV par la lib OK")
+
+-- Sacs et date : plus pris dans GameData (LibCommune#20) ; les sacs passent par lib.Conteneurs / lib.EstSac.
+assert(gd.containers == nil and gd.isBag == nil and gd.isBank == nil, "GameData n'expose plus sa lecture des sacs")
+for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
+  local src = io.open("Negoce/" .. f .. ".lua"):read("*a")
+  for _, nom in ipairs({ "containers", "isBag", "isBank", "now" }) do
+    assert(not src:find("G%." .. nom .. "%f[^%w_]"), f .. ".lua lit encore " .. nom .. " dans GameData")
+  end
+end
+print("Négoce : sacs par la lib, plus par GameData OK")
 
 -- Mécréant, de bout en bout par la lib : un marchand vu en jeu (charbon) et la base VendorData (épices, PNJ 1286) du lot
 -- mixte des marchands ; chaque affaire est celle que donne flipPlan sur les mêmes cours.

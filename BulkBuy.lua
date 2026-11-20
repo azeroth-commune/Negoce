@@ -4,7 +4,6 @@
 -- Une seule action de ta part (le clic) ; l'achat chez un marchand n'est pas une action protégée par le jeu, et c'est
 -- ce que font les add-ons d'achat en gros. Arrêt automatique : quantité atteinte, plus d'or, sacs pleins, marchand fermé.
 local _, ns = ...
-local G = GameDataAPI
 
 local WAIT = 1.5 -- au plus 1,5 s d'attente des sacs entre deux piles
 

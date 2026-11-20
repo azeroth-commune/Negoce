@@ -1,7 +1,7 @@
 -- Négoce : exploration privée du négoce à l'hôtel des ventes, jamais publiée telle quelle. Consommateur des données
 -- relevées comme n'importe quel add-on : lib:Lire de LibCommune (cours de l'HV et dépôt, marchands, inventaires, objets,
 -- prix des vols), jamais les tables de GameData ni d'AuctionDB (Negoce#1). De GameDataAPI, il ne garde que le hub, les
--- exports, le crochet du scan de l'HV et la lecture des sacs en direct.
+-- exports, le crochet du scan de l'HV et la clé de personnage ; les sacs, il les lit par la lib (lib.Conteneurs).
 --   Mécréant (Flip.lua)         acheter chez un marchand ce qu'il vend en illimité, le revendre à l'HV
 --   Journal (Ledger.lua)        tes achats, ventes, mises en vente et retours, avec le bilan par objet
 --   Alertes HV (Alerts.lua)     une fenêtre à côté de l'HV quand il y a un coup à jouer

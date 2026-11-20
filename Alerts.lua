@@ -18,7 +18,7 @@
 -- un perso banque.
 local _, ns = ...
 local G = GameDataAPI
-local lib = LibStub("LibCommune-1.0") -- fenêtres, tableaux, montants, noms d'objets
+local lib = LibStub("LibCommune-1.0") -- fenêtres, tableaux, montants, noms d'objets, sacs
 
 local RISE, MIN_TOTAL, MIN_SCANS, MIN_HOURS, AH_CUT, FLIPS = 1.25, 5000, 4, 12, 0.05, 3
 
@@ -73,7 +73,7 @@ local function sellRows()
   local rate = (hv.depot and hv.depot.rate24) or 0.20
   local inv = ns.lire("inventaires")
   local _, moi = next(inv and inv.persos or {})
-  local bags, bank, all = count(G.containers(G.isBag)), count(moi and moi.bank), {}
+  local bags, bank, all = count(lib.Conteneurs(lib.EstSac)), count(moi and moi.bank), {}
   for id, q in pairs(bags) do all[id] = q end
   for id, q in pairs(bank) do all[id] = (all[id] or 0) + q end
   local rows = {}
@@ -93,7 +93,7 @@ ns.sellRows = sellRows
 -- Actions des boutons
 local function bagLocation(id)
   for name, bag in pairs(Enum.BagIndex) do
-    if G.isBag(name) then
+    if lib.EstSac(name) then
       for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
         local it = C_Container.GetContainerItemInfo(bag, slot)
         if it and it.itemID == id then return ItemLocation:CreateFromBagAndSlot(bag, slot) end
