@@ -50,7 +50,7 @@ hooksecurefunc("BuyMerchantItem", function(index, quantity)
     local qty = quantity or stack
     log("achat_marchand", id, qty, -math.floor(info.price * qty / stack + 0.5), { unit = info.price / stack })
   end)
-  if not ok then NegoceDB.errors.ledger_buy = G.now() end
+  if not ok then NegoceDB.errors.ledger_buy = date("%Y-%m-%d %H:%M:%S") end
 end)
 
 hooksecurefunc(C_Container, "UseContainerItem", function(bag, slot)
