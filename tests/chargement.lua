@@ -63,3 +63,16 @@ test("sacs lus par la lib, plus par GameData (LibCommune#20)", function()
     assertNil(GameDataAPI.isBag)
     assertType("table", lib.Conteneurs(lib.EstSac))
 end)
+
+test("Journal : une opération sous le GUID du perso et une d'avant (ancien texte) s'affichent", function()
+    local l = NegoceDB.ledger or {}
+    NegoceDB.ledger = l
+    local n = #l
+    l[n + 1] = { t = time(), who = UnitGUID("player"), kind = "achat_marchand", id = 2589, qty = 1, money = -10 }
+    l[n + 2] = { t = time(), who = "Ancien Perso-Royaume", kind = "achat_marchand", id = 2589, qty = 1, money = -10 }
+    SlashCmdList.NEGOCE("journal")
+    assertTrue(NegoceLedgerFrame:IsShown())
+    SlashCmdList.NEGOCE("journal")
+    l[n + 2], l[n + 1] = nil, nil
+    assertEquals("Player-", UnitGUID("player"):sub(1, 7))
+end)
