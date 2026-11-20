@@ -56,3 +56,10 @@ test("Mécréant calcule par lib:Lire, avec les vrais accesseurs de GameData (ex
     assertType("table", out.deals)
     print("Mécréant : " .. #out.deals .. " affaire(s) dans le simulateur")
 end)
+
+test("sacs lus par la lib, plus par GameData (LibCommune#20)", function()
+    local lib = LibStub("LibCommune-1.0")
+    assertNil(GameDataAPI.containers)
+    assertNil(GameDataAPI.isBag)
+    assertType("table", lib.Conteneurs(lib.EstSac))
+end)
