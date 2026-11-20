@@ -1,5 +1,7 @@
 -- Négoce, journal de tes opérations : pour juger après coup ce qui a rapporté et ce qui n'a pas marché.
 --   NegoceDB.ledger = { { t, who, kind, id, name, qty, money, … }, … }   (les 5 000 dernières)
+--   who : le GUID du personnage (LibCommune#19) ; une opération d'avant garde son ancien texte « Prénom Nom-Royaume »,
+--         affiché tel quel (pas de migration : on ne sait pas retrouver le GUID d'un autre perso).
 --   money : ce qui entre (+) ou sort (−) de ta bourse, en cuivre. La somme par objet est donc le vrai bilan.
 --   kind :
 --     achat_marchand   acheté chez un marchand (BuyMerchantItem)
@@ -19,7 +21,7 @@ local DURATION_FACTOR = { 0.5, 1, 2 } -- 12 h, 24 h, 48 h, par rapport au dépô
 
 local function log(kind, id, qty, money, extra)
   NegoceDB.ledger = NegoceDB.ledger or {}
-  local e = { t = time(), who = G.charKey(), kind = kind, id = id, qty = qty, money = money }
+  local e = { t = time(), who = UnitGUID("player"), kind = kind, id = id, qty = qty, money = money }
   e.name = id and C_Item.GetItemNameByID(id) or nil
   for k, v in pairs(extra or {}) do e[k] = v end
   local l = NegoceDB.ledger
@@ -27,6 +29,15 @@ local function log(kind, id, qty, money, extra)
   while #l > MAX do table.remove(l, 1) end
 end
 ns.ledgerLog = log
+
+-- Le nom du perso d'une opération : celui que la lib donne pour son GUID, « ? » si elle ne le connaît pas ; l'ancien texte
+-- « Prénom Nom-Royaume » d'une opération d'avant le GUID : sa partie avant le royaume.
+function ns.nomDuPerso(who)
+  if type(who) ~= "string" then return "" end
+  if not who:find("^Player%-") then return who:match("^[^-]+") or "" end
+  local p = lib.Personnage(who)
+  return p and p.nom or "?"
+end
 
 local sellPrice = ns.sellPrice
 
@@ -253,7 +264,7 @@ local BY_ITEM = {
 
 local OPS = {
   { key = "t", title = "Date", w = 74, get = function(e) return e.t end, fmt = date },
-  { key = "who", title = "Perso", w = 90, asc = true, get = function(e) return (e.who or ""):match("^[^-]+") or "" end,
+  { key = "who", title = "Perso", w = 90, asc = true, get = function(e) return ns.nomDuPerso(e.who) end,
     fmt = function(v) return v end },
   { key = "kind", title = "Opération", w = 96, asc = true, get = function(e) return KIND[e.kind] or e.kind end,
     fmt = function(v, e) return (e.money or 0) >= 0 and v or ("|cffcccccc" .. v .. "|r") end },

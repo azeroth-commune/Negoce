@@ -17,6 +17,9 @@ Enum = { BagIndex = {} }
 C_Container, C_AuctionHouse, C_Item, C_Map = {}, {}, {}, {}
 C_Item.GetItemInfo = noop -- pas en cache : le catalogue des objets (faux lib:Lire) répond
 GetRealmName, UnitFactionGroup = function() return "Belegard" end, function() return "Alliance" end
+local MOI = "Player-1-0000BE1E"
+UnitGUID = function(u) if u == "player" then return MOI end end
+UnitName = function() return "Belegard", "Marteaudefer" end
 
 -- La lib commune (dépôt voisin, chargée avant comme dans le jeu) : fenêtres, tableaux, montants, noms d'objets.
 for f in io.open("LibCommune/LibCommune.toc"):read("*a"):gmatch("([%w_]+%.lua)") do assert(loadfile("LibCommune/" .. f))() end
@@ -194,7 +197,6 @@ C_AuctionHouse.PostCommodity, C_AuctionHouse.CalculateCommodityDeposit = noop, n
 C_Item.GetItemID = function(item) return item end
 CreateFrame = function() local fr = { RegisterEvent = function() end }; fr.SetScript = function(self, _, fn) self.fn = fn end; frames2[#frames2 + 1] = fr; return fr end
 load("Ledger")
-gd.charKey = function() return "Belegard-Test" end
 local lf = frames2[#frames2]
 lf.fn(lf, "OWNED_AUCTIONS_UPDATED")
 lf.fn(lf, "OWNED_AUCTIONS_UPDATED") -- deuxième passage : pas de doublon
@@ -202,6 +204,12 @@ local sales = {}
 for _, e in ipairs(NegoceDB.ledger) do if e.kind == "vente_hv" then sales[#sales + 1] = e end end
 assert(#sales == 1 and sales[1].money == math.floor(12038 * 0.95) + 650 and sales[1].unit == 463, "vente inscrite une fois")
 print("Négoce : ventes de l'onglet HV OK")
+-- Le perso d'une opération (LibCommune#19) : son GUID, affiché par son nom ; une opération d'avant garde son ancien texte.
+assert(sales[1].who == MOI, "opération inscrite sous le GUID du perso")
+assert(ns.nomDuPerso(MOI) == "Belegard Marteaudefer", "affiché par son nom (lib.Personnage)")
+assert(ns.nomDuPerso("Belegard Marteaudefer-Kerys") == "Belegard Marteaudefer", "ancien texte : avant le royaume")
+assert(ns.nomDuPerso("Player-1-0000DEAD") == "?" and ns.nomDuPerso(nil) == "", "GUID inconnu, rien")
+print("Négoce : perso du journal par GUID OK")
 -- Dépôt d'une mise en vente que le jeu ne chiffre pas : taux du dépôt relevé (cours de l'HV) × revente (objets).
 fake.objets = { { [3857] = { name = "Charbon", price = 125, stack = 10 }, [2678] = { name = "Epices douces", price = 1, stack = 20 } }, {} }
 fake["cours de l'HV"] = { { objet = function() end, depot = { rate24 = 0.2, checked = "x" }, hv = {} }, {} }
