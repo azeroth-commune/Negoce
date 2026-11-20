@@ -84,6 +84,13 @@ function ns.onLoaded()
   NegoceDB = NegoceDB or {}
   NegoceDB.errors, NegoceDB.sort = NegoceDB.errors or {}, NegoceDB.sort or {}
   if GameDataDB then ns.migrate(GameDataDB, NegoceDB) end
+  -- Doublons des ventes HV (#7) : une facture relue après la prise de l'or, à 0. Une vraie vente rapporte toujours
+  -- quelque chose (prix − part de l'HV + dépôt rendu), donc une vente facturée à 0 n'est jamais une vraie vente.
+  -- ponytail: rejouée à chaque chargement (5 000 lignes au plus) ; à retirer quand plus aucun journal n'en contient
+  local l = NegoceDB.ledger or {}
+  for i = #l, 1, -1 do
+    if l[i].kind == "vente_hv" and l[i].mail and (l[i].money or 0) == 0 then table.remove(l, i) end
+  end
 end
 
 local f = CreateFrame("Frame")

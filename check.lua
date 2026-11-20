@@ -209,6 +209,25 @@ C_AuctionHouse.PostCommodity(3857, 2, 10, 500)
 local posted = NegoceDB.ledger[#NegoceDB.ledger]
 assert(posted.kind == "mise_hv" and posted.deposit == 250, "dépôt : 20 % de 125 × 10 (" .. tostring(posted.deposit) .. ")")
 print("Négoce : dépôt du journal par la lib OK")
+-- Facture du courrier (#7) : elle confirme la vente de l'onglet HV ; or pris, l'argent du courrier passe à 0 et sa clé
+-- change : relue, elle ne doit pas inscrire une deuxième vente à 0.
+local mailMoney = 11986
+GetInboxNumItems = function() return 1 end
+GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Enchère réussie : Charbon (26)", mailMoney, 0, 29.5, 0 end
+GetInboxInvoiceInfo = function() return "seller", "Charbon", "Acheteur", 12038, 0, 650, 602, nil, nil, nil, 26 end
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+mailMoney = 0
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+sales = {}
+for _, e in ipairs(NegoceDB.ledger) do if e.kind == "vente_hv" then sales[#sales + 1] = e end end
+assert(#sales == 1 and sales[1].mail and sales[1].money == 11986, "facture relue après prise de l'or : " .. #sales .. " vente(s)")
+-- Les doublons déjà inscrits (facture à 0, une vraie vente rapporte toujours quelque chose) sont purgés au chargement.
+NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time(), kind = "vente_hv", name = "Charbon", qty = 26, money = 0, mail = true }
+ns.onLoaded()
+sales = {}
+for _, e in ipairs(NegoceDB.ledger) do if e.kind == "vente_hv" then sales[#sales + 1] = e end end
+assert(#sales == 1 and sales[1].money == 11986, "doublon à 0 purgé")
+print("Négoce : facture relue après prise de l'or OK")
 
 -- Marchand signalé absent (clic droit dans Mécréant) : écarté des PNJ proposés.
 UnitFactionGroup = function() return "Alliance" end
