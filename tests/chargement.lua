@@ -18,12 +18,28 @@ test("journal et réglages repris de GameDataDB", function()
     print("journal du Négoce : " .. #(NegoceDB.ledger or {}) .. " opération(s)")
 end)
 
-test("outils du Négoce dans le hub de GameData, exports dans son registre", function()
+test("outils et exports du Négoce déclarés à la lib, plus rien dans GameData", function()
+    local lib = LibStub("LibCommune-1.0")
+    local moi
+    for _, r in ipairs(lib.regroupes) do if r.nom == "Négoce" then moi = r end end
     local labels = {}
-    for _, t in ipairs(GameDataAPI.hubTools) do labels[t[1]] = true end
+    for _, t in ipairs(moi.outils) do labels[t.libelle] = true end
     assertTrue(labels["Mécréant"] and labels["Journal"] and labels["Alertes HV"])
-    assertType("function", GameDataAPI.exports.journal)
-    assertType("function", GameDataAPI.exports.mecreant)
+    assertNil(GameDataAPI.hubTools)
+    assertNil(GameDataAPI.exports)
+    assertNil(GameDataAPI.exportList)
+end)
+
+test("exports du Négoce listés dans la fenêtre GameData", function()
+    SlashCmdList.GAMEDATA("export")
+    assertTrue(GameDataExportFrame:IsShown())
+    local textes, titres = {}, {}
+    for _, b in ipairs({ GameDataExportFrame.contenu:GetChildren() }) do textes[b:GetText()] = true end
+    for _, r in ipairs({ GameDataExportFrame.contenu:GetRegions() }) do if r.GetText and r:GetText() then titres[r:GetText()] = true end end
+    for _, l in ipairs({ "Mon perso", "Hôtel des ventes", "Mécréant", "Journal" }) do assertTrue(textes[l] or false) end
+    assertTrue(titres["GameData"] and titres["Négoce"] or false)
+    SlashCmdList.GAMEDATA("export")
+    assertTrue(not GameDataExportFrame:IsShown())
 end)
 
 test("Mécréant, Journal et Alertes HV s'ouvrent", function()
@@ -35,7 +51,8 @@ test("Mécréant, Journal et Alertes HV s'ouvrent", function()
 end)
 
 test("Mécréant calcule par lib:Lire, avec les vrais accesseurs de GameData (export mecreant)", function()
-    local out = GameDataAPI.exports.mecreant()
+    local out
+    for _, e in ipairs(LibStub("LibCommune-1.0").Exports()) do if e.cle == "mecreant" then out = e.donnees() end end
     assertType("table", out.deals)
     print("Mécréant : " .. #out.deals .. " affaire(s) dans le simulateur")
 end)
