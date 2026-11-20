@@ -154,7 +154,8 @@ local function scanMail()
     local key = ("%s|%.0f|%.0f"):format(subject or "", money or 0, math.floor((time() + (daysLeft or 0) * 86400) / 3600))
     if subject and not seen[key] then
       local kind, name, _, bid, _, dep, cut, _, _, _, count = GetInboxInvoiceInfo(i)
-      if kind == "seller" then
+      -- facture à 0 : l'or a été pris, elle a déjà été comptée avec son argent (sa clé a changé depuis, #7)
+      if kind == "seller" and (money or 0) > 0 then
         seen[key] = time()
         local id = idByName(name)
         local e = matchSale(id, name, count or 1)
