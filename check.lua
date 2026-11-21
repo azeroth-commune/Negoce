@@ -278,14 +278,26 @@ for _, e in ipairs(NegoceDB.ledger) do if e.kind == "vente_hv" then sales[#sales
 assert(#sales == 1 and sales[1].money == 11986, "doublon à 0 purgé")
 print("Négoce : facture relue après prise de l'or OK")
 
--- Marchand signalé absent (clic droit dans Mécréant) : écarté des PNJ proposés.
-UnitFactionGroup = function() return "Alliance" end
-ItemDB = { vendors = function() return { 15011, 1286 } end }
-NpcDB.friendlyToFaction = function() return "AH" end
+-- Marchand signalé absent (clic droit dans Mécréant) : écarté des PNJ proposés. La faction vient du socle (#27).
+local vraieFaction, faction = lib.Faction, "Alliance"
+lib.Faction = function() return faction end
+ItemDB = { vendors = function() return { 15011, 1286, 2000 } end }
+local amis = { [15011] = "AH", [1286] = "AH", [2000] = "H" }
+NpcDB.friendlyToFaction = function(npc) return amis[npc] end
 NegoceDB.flip_absent = { [15011] = "Wagner Hammerstrike" }
 local vend = ns.questieVendors(3857)
-assert(#vend == 1 and vend[1] == 1286, "Wagner écarté")
-print("Négoce : marchands absents OK")
+assert(#vend == 1 and vend[1] == 1286, "Wagner écarté, le PNJ de la Horde aussi")
+faction = "Horde"
+vend = ns.questieVendors(3857)
+assert(#vend == 2 and vend[1] == 1286 and vend[2] == 2000, "Horde : les PNJ amicaux pour la Horde, par lib.Faction")
+lib.Faction = vraieFaction
+print("Négoce : marchands absents, faction par le socle OK")
+
+-- Tout relevé passe par le socle : plus de UnitFactionGroup dans le code chargé (#27).
+for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
+  assert(not io.open("Negoce/" .. f .. ".lua"):read("*a"):find("UnitFactionGroup", 1, true), f .. ".lua lit UnitFactionGroup")
+end
+print("Négoce : faction lue par le socle seulement OK")
 
 -- Alertes HV : charbon habituellement à ~4 pa 60, 40 en sac.
 CreateFrame = function() return { RegisterEvent = noop, SetScript = noop } end
@@ -378,8 +390,12 @@ local exporter = lib.Exporter
 lib.Exporter = function(data, nom) exporte[#exporte + 1] = { data, nom } end
 NegoceDB.ledger = NegoceDB.ledger or {}
 SlashCmdList.AZEROTHCOMMUNE("export journal")
+local vraieFaction = lib.Faction
+lib.Faction = function() return "Horde" end
 SlashCmdList.AZEROTHCOMMUNE("export mecreant")
+lib.Faction = vraieFaction
 lib.Exporter = exporter
+assert(exporte[2] and exporte[2][1].faction == "Horde", "export mecreant : la faction du socle")
 assert(exporte[2] and exporte[2][2] == "ac-mecreant" and type(exporte[2][1].deals) == "table", "/ac export mecreant")
 assert(exporte[1] and exporte[1][2] == "ac-journal" and exporte[1][1].operations == NegoceDB.ledger, "/ac export journal, image « ac-journal »")
 print("Négoce : exports par /ac export OK")

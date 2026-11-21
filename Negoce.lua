@@ -55,7 +55,7 @@ f:SetScript("OnEvent", function(_, _, name) if name == "Negoce" then ns.onLoaded
 -- ses outils dessous ; ses exports, déclarés au socle (Diagnostic les liste ; /ac export journal | mecreant) ; /negoce.
 local function exportMecreant() -- ce que la fenêtre Mécréant propose, avec les PNJ et leur faction (diagnostic)
   local list = ns.flipOpportunities()
-  local out = { faction = UnitFactionGroup("player"), money = GetMoney(), reserve = NegoceDB.flip_reserve,
+  local out = { faction = lib.Faction(), money = GetMoney(), reserve = NegoceDB.flip_reserve,
     questie = NpcDB ~= nil, spf = ShortestPathForever ~= nil, deals = {} }
   for i, e in ipairs(list) do
     if i > 40 then break end

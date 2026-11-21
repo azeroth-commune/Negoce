@@ -140,7 +140,7 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Où acheter : le marchand vu le moins cher, sinon les PNJ de QuestieDB amicaux pour ta faction.
 local function questieVendors(id, dbNpcs)
-  local faction = UnitFactionGroup("player") == "Horde" and "H" or "A"
+  local faction = lib.Faction() == "Horde" and "H" or "A"
   local ids = {}
   local ok, list = pcall(function() return ItemDB and ItemDB.vendors(id) end)
   if ok and list then ids = list
