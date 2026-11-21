@@ -174,6 +174,56 @@ assert(s.money == -400 - 80 + 990 and s.postings == 2 and s.sales == 1, "bilan ;
 assert(#ns.ledgerTrace(12345) == 0 and select(2, ns.ledgerTrace(12345)) == nil, "objet absent : tracé vide")
 print("Négoce : tracé OK")
 
+-- Fabrications (#16) : coût de revient. Minerai miné → barres ; 2 barres achetées en complément ; armure forgée, remise en
+-- vente une fois, vendue. Prix d'achat de la lib bouchonné : minerai 10 pc, barre 40 pc, rien pour l'objet 5.
+C_Item = C_Item or {}
+C_Item.GetItemNameByID = C_Item.GetItemNameByID or function() end
+local libC = LibStub("LibCommune-1.0")
+local vraiPrix, vraisMarchands = libC.PrixAchat, libC.PrixMarchands
+local PA = { [2770] = 10, [3577] = 40 }
+libC.PrixAchat = function(_, id, q) return PA[id] and PA[id] * q end
+libC.PrixMarchands = function() return {} end
+local MIN, BAR, ARM = 2770, 3577, 2852
+local function bilan(id) for _, s in ipairs((ns.ledgerSummary())) do if s.key == id then return s end end end
+NegoceDB.ledger = {}
+ns.ledgerCraft(BAR, 10, { { id = MIN, qty = 20 } }) -- 20 minerais minés : utilisé par nous, 200
+ns.ledgerLog("achat_hv", BAR, 2, -60)
+ns.ledgerCraft(ARM, 1, { { id = BAR, qty = 12 } }) -- 12 barres : 10 à 200 + 2 à 60, toutes du stock à coût connu
+ns.ledgerLog("mise_hv", ARM, 1, -50, { deposit = 50 })
+ns.ledgerLog("retour_hv", ARM, 1, 0)
+ns.ledgerLog("mise_hv", ARM, 1, -50, { deposit = 50 })
+ns.ledgerLog("vente_hv", ARM, 1, 950 + 50, { deposit = 50 })
+local mi, ba, ar = bilan(MIN), bilan(BAR), bilan(ARM)
+assert(mi.money == 200 and mi.own == 200, "minerai : sa valeur utilisé par nous (" .. mi.money .. ")")
+assert(ba.money == 0 and ba.made == 10 and ba.used == 12, "barres : simple passage, bilan 0 (" .. ba.money .. ")")
+assert(ar.craftCost == 260 and ar.cost == 260 and ar.lost == 50, "armure : coût de revient 260, dépôts perdus 50")
+assert(ar.money == 1000 - 100 - 260, "armure : encaissé − dépôts − coût de revient (" .. ar.money .. ")")
+local _, total = ns.ledgerSummary()
+assert(total == -60 - 100 + 1000, "total = l'argent réel : vente − dépôts − achats (" .. total .. ")")
+local conso = NegoceDB.ledger[1]
+assert(conso.kind == "consommation" and conso.own == 20 and conso.ownValue == 200 and conso.craft == BAR, "ligne utilisé par nous")
+-- Composant à la fois acheté et récolté : le stock à coût connu d'abord, le reste utilisé par nous.
+NegoceDB.ledger = {}
+ns.ledgerLog("achat_marchand", MIN, 5, -40)
+ns.ledgerCraft(BAR, 4, { { id = MIN, qty = 8 } })
+conso = NegoceDB.ledger[2]
+assert(conso.money == 40 + 30 and conso.own == 3 and conso.ownValue == 30, "5 achetés à 40 + 3 utilisés par nous à 30")
+assert(bilan(MIN).money == 30 and bilan(BAR).craftCost == 70, "le minerai acheté n'est pas compté comme récolté")
+-- Une vente puise dans le stock à coût connu ; plusieurs exemplaires d'un coup ; composant sans prix.
+NegoceDB.ledger = {}
+ns.ledgerLog("achat_marchand", BAR, 4, -400)
+ns.ledgerLog("vente_marchand", BAR, 2, 20)
+ns.ledgerCraft(ARM, 3, { { id = BAR, qty = 3 }, { id = 5, qty = 1 } })
+local c1, c2, fab = NegoceDB.ledger[3], NegoceDB.ledger[4], NegoceDB.ledger[5]
+assert(c1.money == 200 + 40 and c1.own == 1, "2 barres restantes à 100 + 1 utilisée par nous à 40")
+assert(c2.money == 0 and c2.noPrice and c2.own == 1, "sans prix : 0, signalé")
+assert(fab.kind == "fabrication" and fab.qty == 3 and fab.money == -240, "3 exemplaires, coût 240")
+local somme = 0
+for i = 3, 5 do somme = somme + NegoceDB.ledger[i].money end
+assert(somme == 0, "une fabrication ne touche pas la bourse")
+libC.PrixAchat, libC.PrixMarchands = vraiPrix, vraisMarchands
+print("Négoce : fabrications au coût de revient OK")
+
 -- Achat en gros : épices par lots de 5, 20 par appel, 3 cases libres ; on en veut 100 -> 3 piles puis « sacs pleins ».
 local calls, free, tick = {}, 3, nil
 MerchantFrame = { IsShown = function() return true end }
@@ -217,9 +267,10 @@ NegoceDB.ledger, NegoceDB.ledger_sold = { { t = time(), kind = "mise_hv", id = 3
 local frames2 = {}
 C_AuctionHouse.PostCommodity, C_AuctionHouse.CalculateCommodityDeposit = noop, noop
 C_Item.GetItemID = function(item) return item end
-CreateFrame = function() local fr = { RegisterEvent = function() end }; fr.SetScript = function(self, _, fn) self.fn = fn end; frames2[#frames2 + 1] = fr; return fr end
+CreateFrame = function() local fr = { RegisterEvent = function(self, e) self[e] = true end }; fr.SetScript = function(self, _, fn) self.fn = fn end; frames2[#frames2 + 1] = fr; return fr end
 load("Ledger")
-local lf = frames2[#frames2]
+local lf
+for _, fr in ipairs(frames2) do if fr.OWNED_AUCTIONS_UPDATED then lf = fr end end -- le cadre des ventes et du courrier
 lf.fn(lf, "OWNED_AUCTIONS_UPDATED")
 lf.fn(lf, "OWNED_AUCTIONS_UPDATED") -- deuxième passage : pas de doublon
 local sales = {}
@@ -356,3 +407,28 @@ lib.Exporter = exporter
 assert(exporte[2] and exporte[2][2] == "gamedata-mecreant" and type(exporte[2][1].deals) == "table", "/gdata export mecreant")
 assert(exporte[1] and exporte[1][2] == "gamedata-journal" and exporte[1][1].operations == NegoceDB.ledger, "/gdata export journal, nom de l'image comme avant")
 print("Négoce : exports par /gdata export OK")
+
+-- Détection d'une fabrication (#16) : sort de la recette réussi, puis quantité faite → ledgerCraft avec les composants
+-- de la recette relevée par la lib. (L'événement réel se vérifie en jeu.)
+do
+  local cf
+  for _, fr in ipairs(frames2) do if fr.UNIT_SPELLCAST_SUCCEEDED then cf = fr end end
+  local later
+  local vraiAfter, vraiLire, vraiCraft = C_Timer.After, ns.lire, ns.ledgerCraft
+  C_Timer.After = function(_, fn) later = fn end
+  ns.lire = function(t) if t == "recettes connues" then
+    return { recettes = { [3307] = { output = 3575, reagents = { { id = 2772, qty = 2 }, { currency = 1, qty = 3 } } } } } end end
+  local appel
+  ns.ledgerCraft = function(id, qty, rg) appel = { id = id, qty = qty, rg = rg } end
+  cf.fn(cf, "UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 3307)
+  cf.fn(cf, "TRADE_SKILL_ITEM_CRAFTED_RESULT", { itemID = 3575, quantity = 2 })
+  later()
+  assert(appel and appel.id == 3575 and appel.qty == 2, "objet et quantité faite")
+  assert(#appel.rg == 1 and appel.rg[1].id == 2772 and appel.rg[1].qty == 2, "composants de la recette, sans les monnaies")
+  appel = nil
+  cf.fn(cf, "UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 9999) -- pas une recette : rien
+  cf.fn(cf, "UNIT_SPELLCAST_SUCCEEDED", "target", "cast", 3307) -- pas moi : rien
+  assert(appel == nil, "ni sort inconnu ni autre unité")
+  C_Timer.After, ns.lire, ns.ledgerCraft = vraiAfter, vraiLire, vraiCraft
+  print("Négoce : détection d'une fabrication OK")
+end
