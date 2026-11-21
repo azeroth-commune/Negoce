@@ -46,6 +46,18 @@ test("Mécréant calcule par lib:Lire, avec les vrais accesseurs du socle (expor
     print("Mécréant : " .. #out.deals .. " affaire(s) dans le simulateur")
 end)
 
+test("l'export mecreant prend la faction du socle (#27)", function()
+    local lib, out = AzerothCommune
+    local vraie = lib.Faction
+    lib.Faction = function() return "Horde" end
+    local ok, err = pcall(function()
+        for _, e in ipairs(lib.Exports()) do if e.cle == "mecreant" then out = e.donnees() end end
+    end)
+    lib.Faction = vraie
+    assertTrue(ok, tostring(err))
+    assertEquals("Horde", out.faction)
+end)
+
 test("sacs lus par le socle (LibCommune#20)", function()
     local lib = AzerothCommune
     assertType("table", lib.Conteneurs(lib.EstSac))
