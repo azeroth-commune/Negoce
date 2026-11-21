@@ -17,6 +17,8 @@ Enum = { BagIndex = {} }
 C_Container, C_AuctionHouse, C_Item, C_Map = {}, {}, {}, {}
 C_Item.GetItemInfo = noop -- pas en cache : le catalogue des objets (faux lib:Lire) répond
 GetRealmName, UnitFactionGroup = function() return "Belegard" end, function() return "Alliance" end
+GetNormalizedRealmName = function() return "Belegard" end
+GetBuildInfo = function() return "1.16.1", "64000", "Nov 1 2026", 11601 end
 local MOI = "Player-1-0000BE1E"
 UnitGUID = function(u) if u == "player" then return MOI end end
 UnitName = function() return "Belegard", "Marteaudefer" end
@@ -287,6 +289,14 @@ assert(#rows == 1 and rows[1].id == 3857 and rows[1].price == 699 and rows[1].us
 assert(rows[1].bags == 30 and rows[1].bank == 10 and rows[1].owned == 40, "sacs + banque")
 fake["cours de l'HV"] = cours({}, nil)
 assert(#ns.sellRows() == 0, "sans scan de GameData pour ton HV : pas d'alerte")
+-- La maison de l'HV vient de la lib (lib.MaisonHV, sondée), plus d'un appel direct au royaume (Negoce#19).
+fake["cours de l'HV"] = cours({ [3857] = { min = 700, qty = 300, hist = coalUsual, sources = { min = "GameData", hist = "GameData" } } },
+  { time = 24 * H, scanned = "2026-11-19 12:00:00", items = {} })
+local vraieMaison = commune.MaisonHV
+commune.MaisonHV = function() return "Belegard-Horde" end
+assert(#ns.sellRows() == 0, "maison de la lib : pas le scan d'une autre maison")
+commune.MaisonHV = vraieMaison
+assert(not io.open("Negoce/Negoce.lua"):read("*a"):find("GetRealmName", 1, true), "Negoce.lua : appel direct au royaume")
 commune.Conteneurs = vraisConteneurs
 print("Négoce : alertes HV par la lib OK")
 
