@@ -301,7 +301,7 @@ print("Négoce : alertes HV OK")
 -- Scan de l'HV lu par le socle : ses alertes partent (lib:QuandReleve « cours de l'HV »).
 local realAlerts, fired = ns.ahAlerts, 0
 ns.ahAlerts = function() fired = fired + 1 end
-acns.marketScanned()
+AzerothCommune:Signaler("cours de l'HV") -- le scan signale lui-même, plus de crochet (AzerothCommune#41)
 ns.ahAlerts = realAlerts
 assert(fired == 1, "HV lu par le socle : alertes du Négoce")
 print("Négoce : alertes au scan de l'HV OK")
