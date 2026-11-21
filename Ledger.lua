@@ -212,11 +212,14 @@ function ns.ledgerSummary(days)
   for _, e in ipairs(NegoceDB.ledger or {}) do
     if e.t >= since then
       local key = e.id or e.name or "?"
-      local s = by[key] or { id = e.id, name = e.name, money = 0, bought = 0, spent = 0, sold = 0, earned = 0, posted = 0, back = 0, deposits = 0, last = 0 }
+      local s = by[key] or { key = key, id = e.id, name = e.name, money = 0, bought = 0, spent = 0, sold = 0, earned = 0,
+        posted = 0, back = 0, deposits = 0, refunds = 0, postings = 0, sales = 0, last = 0 }
       s.money, s.last = s.money + (e.money or 0), math.max(s.last, e.t)
       if e.kind == "achat_marchand" or e.kind == "achat_hv" then s.bought, s.spent = s.bought + e.qty, s.spent - e.money
-      elseif e.kind == "vente_hv" or e.kind == "vente_marchand" then s.sold, s.earned = s.sold + e.qty, s.earned + e.money
-      elseif e.kind == "mise_hv" then s.posted, s.deposits = s.posted + e.qty, s.deposits - e.money
+      elseif e.kind == "vente_hv" or e.kind == "vente_marchand" then
+        s.sold, s.earned, s.sales = s.sold + e.qty, s.earned + e.money, s.sales + 1
+        if e.kind == "vente_hv" then s.refunds = s.refunds + (e.deposit or 0) end
+      elseif e.kind == "mise_hv" then s.posted, s.deposits, s.postings = s.posted + e.qty, s.deposits - e.money, s.postings + 1
       elseif e.kind == "retour_hv" then s.back = s.back + e.qty end
       by[key] = s
       total = total + (e.money or 0)
@@ -225,10 +228,24 @@ function ns.ledgerSummary(days)
   local list = {}
   for _, s in pairs(by) do
     s.onSale = math.max(0, s.posted - s.back - s.sold) -- grossier : les ventes au marchand comptent aussi
+    s.lost = math.max(0, s.deposits - s.refunds) -- dépôts perdus : versés à la mise en vente, pas rendus par une vente
     list[#list + 1] = s
   end
   table.sort(list, function(a, b) return a.last > b.last end)
   return list, total
+end
+
+-- Tracé d'un objet (CONTEXT.md) : toutes ses opérations dans l'ordre, sur tout son historique quelle que soit la période
+-- choisie, et son bilan (ledgerSummary sans période). key : celle de ledgerSummary (id, sinon nom).
+function ns.ledgerTrace(key)
+  local entries = {}
+  for _, e in ipairs(NegoceDB.ledger or {}) do
+    if (e.id or e.name or "?") == key then entries[#entries + 1] = e end
+  end
+  for _, s in ipairs((ns.ledgerSummary())) do
+    if s.key == key then return entries, s end
+  end
+  return entries
 end
 
 local frame, byItem, ops
@@ -243,7 +260,8 @@ local function count(v) return (v and v > 0) and tostring(v) or "|cff666666–|r
 local function avg(total, n) if n and n > 0 then return total / n end end
 
 local BY_ITEM = {
-  { key = "item", title = "Objet", w = 170, asc = true, get = itemName, fmt = itemText, icon = itemIcon },
+  { key = "item", title = "Objet", w = 170, asc = true, get = itemName, fmt = itemText, icon = itemIcon,
+    tip = "Clic sur une ligne : le tracé de l'objet, sur tout son historique." },
   { key = "bought", title = "Acheté", w = 46, align = "RIGHT", get = function(s) return s.bought end, fmt = count },
   { key = "buyAvg", title = "Prix moy.", w = 60, align = "RIGHT", get = function(s) return avg(s.spent, s.bought) end,
     fmt = lib.ArgentCourt, tip = "Prix d'achat moyen à l'unité." },
@@ -286,8 +304,16 @@ local function refresh()
   for _, e in ipairs(NegoceDB.ledger or {}) do if e.t >= since then entries[#entries + 1] = e end end
   frame.status:SetText(("Bilan sur %s : %s — %d objet(s), %d opération(s)"):format(PERIODS[frame.period][2],
     lib.ArgentSigne(total), #list, #entries))
+  if frame.view == 3 then -- tracé : tout l'historique de l'objet, la période ne compte pas
+    local s
+    entries, s = ns.ledgerTrace(frame.trace)
+    s = s or { spent = 0, lost = 0, earned = 0, money = 0, postings = 0, sales = 0 }
+    frame.status:SetText(("%s, tout l'historique — coût %s · dépôts perdus %s · encaissé %s · bilan %s · %d mise(s) en vente pour %d vente(s)")
+      :format(s.id and ns.nomObjet(s.id) or (s.name or "?"), lib.ArgentCourt(s.spent), lib.ArgentCourt(s.lost),
+        lib.ArgentCourt(s.earned), lib.ArgentSigne(s.money), s.postings, s.sales))
+  end
   byItem:SetShown(frame.view == 1)
-  ops:SetShown(frame.view == 2)
+  ops:SetShown(frame.view ~= 1)
   if frame.view == 1 then byItem:SetData(list) else ops:SetData(entries) end
   for i, b in ipairs(frame.periodButtons) do b:SetEnabled(i ~= frame.period) end
   for i, b in ipairs(frame.viewButtons) do b:SetEnabled(i ~= frame.view) end
@@ -314,11 +340,14 @@ local function build()
     frame.viewButtons[i] = b
   end
   local w1, w2
-  byItem, w1 = lib.Tableau(frame, BY_ITEM, { store = NegoceDB.sort, name = "journal_objets", sort = "money", top = 70 })
+  byItem, w1 = lib.Tableau(frame, BY_ITEM, { store = NegoceDB.sort, name = "journal_objets", sort = "money", top = 70,
+    onClick = function(s) frame.trace, frame.view = s.key, 3; refresh() end }) -- clic : le tracé de l'objet
   ops, w2 = lib.Tableau(frame, OPS, { store = NegoceDB.sort, name = "journal_ops", sort = "t", top = 70 })
   frame:SetWidth(math.max(w1, w2) + 50)
   frame.status = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   frame.status:SetPoint("BOTTOMLEFT", 14, 10)
+  frame.status:SetPoint("BOTTOMRIGHT", -14, 10)
+  frame.status:SetJustifyH("LEFT")
   frame:SetScript("OnShow", refresh)
 end
 

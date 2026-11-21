@@ -157,6 +157,24 @@ assert(#sum == 1 and sum[1].bought == 100 and sum[1].sold == 60 and sum[1].onSal
 assert(total == -45000 - 3750 + 83550 and sum[1].money == total, "bilan = entrées − sorties")
 print("Négoce : journal OK")
 
+-- Tracé d'un objet (#15) : tout l'historique, même hors de la période ; dépôts perdus, mises en vente par vente.
+NegoceDB.ledger = {
+  { t = time() - 10 * 86400, kind = "achat_marchand", id = 2589, qty = 4, money = -400 },
+  { t = time() - 10 * 86400, kind = "mise_hv", id = 2589, qty = 4, money = -40, deposit = 40 },
+  { t = time() - 8 * 86400, kind = "retour_hv", id = 2589, qty = 4, money = 0 },
+  { t = time() - 8 * 86400, kind = "mise_hv", id = 2589, qty = 4, money = -40, deposit = 40 },
+  { t = time() - 2 * 86400, kind = "vente_hv", id = 2589, qty = 4, money = 950 + 40, deposit = 40 },
+  { t = time(), kind = "achat_marchand", id = 999, qty = 1, money = -5 },
+}
+local recent = ns.ledgerSummary(7)
+for _, s in ipairs(recent) do if s.key == 2589 then assert(s.spent == 0, "sur 7 jours, l'achat d'il y a 10 jours n'y est pas") end end
+local trace, s = ns.ledgerTrace(2589)
+assert(#trace == 5 and trace[1].kind == "achat_marchand" and trace[5].kind == "vente_hv", "tout l'historique, dans l'ordre")
+assert(s.spent == 400 and s.deposits == 80 and s.lost == 40 and s.earned == 990, "coût, dépôts perdus, encaissé")
+assert(s.money == -400 - 80 + 990 and s.postings == 2 and s.sales == 1, "bilan ; 2 mises en vente pour 1 vente")
+assert(#ns.ledgerTrace(12345) == 0 and select(2, ns.ledgerTrace(12345)) == nil, "objet absent : tracé vide")
+print("Négoce : tracé OK")
+
 -- Achat en gros : épices par lots de 5, 20 par appel, 3 cases libres ; on en veut 100 -> 3 piles puis « sacs pleins ».
 local calls, free, tick = {}, 3, nil
 MerchantFrame = { IsShown = function() return true end }
