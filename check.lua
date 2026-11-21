@@ -35,6 +35,8 @@ AzerothCommune.Lire = function(_, t)
   if fake[t] then return fake[t][1], fake[t][2] end
   return nil, "pas encore relevé"
 end
+-- La base du socle est chargée avant le Négoce, comme dans le jeu (ADDON_LOADED du socle, même forme vide).
+AzerothCommuneDB = { chars = {}, recipes = {}, trainers = {}, vendors = {}, errors = {}, lots = {} }
 local ns = {}
 local function load(file) assert(loadfile("Negoce/" .. file .. ".lua"))("Negoce", ns) end
 load("Negoce")
