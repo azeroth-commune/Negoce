@@ -11,6 +11,10 @@
 --     vente_hv         vendu à l'HV : inscrit dès l'onglet « Ventes » de l'HV (src = "hv", montants estimés), puis
 --                      corrigé par la facture du courrier (mail = true) : money = prix − part de l'HV + dépôt rendu
 --     retour_hv        annonce expirée ou annulée, revenue par courrier (le dépôt est perdu : déjà compté à la mise)
+--     fabrication      objet fabriqué (CONTEXT.md) : money = −(valeur des composants consommés), son coût de revient
+--     consommation     composant consommé par une fabrication : money = +sa valeur ; craft = l'objet fabriqué ; own, ownValue :
+--                      la part « utilisé par nous » (au-delà du stock à coût connu), au prix d'achat de la lib ; noPrice : sans prix
+--                      Les lignes d'une fabrication s'annulent : le total du Journal reste l'argent de la bourse.
 -- Les courriers ne sont lus que boîte aux lettres ouverte ; chaque courrier n'est compté qu'une fois.
 local _, ns = ...
 local G = GameDataAPI
@@ -205,6 +209,84 @@ f:SetScript("OnEvent", function(_, event, a1, a2)
 end)
 
 ---------------------------------------------------------------------------------------------------
+-- Fabrications : le coût de revient remonte sur l'objet fabriqué (Negoce#16, CONTEXT.md).
+-- Stock à coût connu, recalculé en rejouant le Journal (rien de sauvegardé) : achats et fabrications l'alimentent, ventes
+-- et consommations y puisent au coût moyen. ponytail: moyenne et dérive (courrier, échange) assumées, voir CONTEXT.md.
+local function knownStock()
+  local st = {}
+  for _, e in ipairs(NegoceDB.ledger or {}) do
+    if e.id and e.qty then
+      local s = st[e.id] or { qty = 0, cost = 0 }
+      st[e.id] = s
+      if e.kind == "achat_marchand" or e.kind == "achat_hv" or e.kind == "fabrication" then
+        s.qty, s.cost = s.qty + e.qty, s.cost - (e.money or 0)
+      elseif (e.kind == "vente_hv" or e.kind == "vente_marchand" or e.kind == "consommation") and s.qty > 0 then
+        local take = math.min(e.qty, s.qty)
+        s.qty, s.cost = s.qty - take, s.cost - s.cost * take / s.qty
+      end
+    end
+  end
+  return st
+end
+
+-- Une fabrication : qty × l'objet id, à partir des composants consommés { { id, qty }, … }. Chaque composant puise
+-- d'abord dans son stock à coût connu ; le reste est utilisé par nous, au prix d'achat de la lib à cet instant.
+function ns.ledgerCraft(id, qty, reagents)
+  local st, total, marchands = knownStock(), 0, lib:PrixMarchands()
+  for _, r in ipairs(reagents) do
+    local s = st[r.id] or { qty = 0, cost = 0 }
+    local take = math.min(r.qty, s.qty)
+    local value = take > 0 and math.floor(s.cost * take / s.qty + 0.5) or 0
+    local own, extra = r.qty - take, { craft = id }
+    if own > 0 then
+      local p = lib:PrixAchat(r.id, own, nil, marchands)
+      extra.own, extra.ownValue, extra.noPrice = own, math.floor((p or 0) + 0.5), p == nil or nil
+      value = value + extra.ownValue
+    end
+    log("consommation", r.id, r.qty, value, extra)
+    total = total + value
+  end
+  log("fabrication", id, qty, -total, { unit = qty > 0 and total / qty or nil })
+end
+
+-- En jeu : le sort de la recette réussi (UNIT_SPELLCAST_SUCCEEDED), puis la quantité réellement faite
+-- (TRADE_SKILL_ITEM_CRAFTED_RESULT, qui peut arriver juste avant) ; composants : la recette relevée par la lib, une fois
+-- par fabrication. Même schéma que Mastercraft (écrit pour Forever). Rien d'autre ici : tout est dans ledgerCraft.
+local pending, early
+local function finish()
+  local p = pending
+  pending = nil
+  if not p then return end
+  local reagents = {}
+  for _, rg in ipairs(p.recipe.reagents or {}) do
+    if rg.id and (rg.qty or 0) > 0 then reagents[#reagents + 1] = { id = rg.id, qty = rg.qty } end
+  end
+  ns.ledgerCraft(p.recipe.output, p.made or p.recipe.made_min or 1, reagents)
+end
+local craftFrame = CreateFrame("Frame")
+craftFrame:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+pcall(craftFrame.RegisterEvent, craftFrame, "TRADE_SKILL_ITEM_CRAFTED_RESULT")
+craftFrame:SetScript("OnEvent", function(_, event, a1, _, spellID)
+  local ok, err = pcall(function()
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+      if a1 ~= "player" or type(spellID) ~= "number" then return end
+      local d = ns.lire("recettes connues")
+      local r = d and d.recettes and d.recettes[spellID]
+      if not (r and r.output and r.reagents and #r.reagents > 0) then return end
+      finish()
+      local p = { recipe = r }
+      if early and early.id == r.output and GetTime() - early.at < 1 then p.made = early.qty end
+      pending, early = p, nil
+      C_Timer.After(1.5, function() if pending == p then finish() end end)
+    elseif type(a1) == "table" and type(a1.itemID) == "number" and (tonumber(a1.quantity) or 0) > 0 then
+      if pending and pending.recipe.output == a1.itemID then pending.made = (pending.made or 0) + a1.quantity
+      else early = { id = a1.itemID, qty = a1.quantity, at = GetTime() } end
+    end
+  end)
+  if not ok then NegoceDB.errors.ledger_craft = tostring(err) end
+end)
+
+---------------------------------------------------------------------------------------------------
 -- Bilan par objet : ce qui est entré et sorti, ce qui est encore en vente.
 function ns.ledgerSummary(days)
   local since = days and (time() - days * 86400) or 0
@@ -213,14 +295,16 @@ function ns.ledgerSummary(days)
     if e.t >= since then
       local key = e.id or e.name or "?"
       local s = by[key] or { key = key, id = e.id, name = e.name, money = 0, bought = 0, spent = 0, sold = 0, earned = 0,
-        posted = 0, back = 0, deposits = 0, refunds = 0, postings = 0, sales = 0, last = 0 }
+        posted = 0, back = 0, deposits = 0, refunds = 0, postings = 0, sales = 0, made = 0, craftCost = 0, used = 0, own = 0, last = 0 }
       s.money, s.last = s.money + (e.money or 0), math.max(s.last, e.t)
       if e.kind == "achat_marchand" or e.kind == "achat_hv" then s.bought, s.spent = s.bought + e.qty, s.spent - e.money
       elseif e.kind == "vente_hv" or e.kind == "vente_marchand" then
         s.sold, s.earned, s.sales = s.sold + e.qty, s.earned + e.money, s.sales + 1
         if e.kind == "vente_hv" then s.refunds = s.refunds + (e.deposit or 0) end
       elseif e.kind == "mise_hv" then s.posted, s.deposits, s.postings = s.posted + e.qty, s.deposits - e.money, s.postings + 1
-      elseif e.kind == "retour_hv" then s.back = s.back + e.qty end
+      elseif e.kind == "retour_hv" then s.back = s.back + e.qty
+      elseif e.kind == "fabrication" then s.made, s.craftCost = s.made + e.qty, s.craftCost - e.money
+      elseif e.kind == "consommation" then s.used, s.own = s.used + e.qty, s.own + (e.ownValue or 0) end
       by[key] = s
       total = total + (e.money or 0)
     end
@@ -229,6 +313,7 @@ function ns.ledgerSummary(days)
   for _, s in pairs(by) do
     s.onSale = math.max(0, s.posted - s.back - s.sold) -- grossier : les ventes au marchand comptent aussi
     s.lost = math.max(0, s.deposits - s.refunds) -- dépôts perdus : versés à la mise en vente, pas rendus par une vente
+    s.cost = s.spent + s.craftCost -- achats et coût de revient des fabrications
     list[#list + 1] = s
   end
   table.sort(list, function(a, b) return a.last > b.last end)
@@ -251,7 +336,7 @@ end
 local frame, byItem, ops
 local PERIODS = { { 1, "24 h" }, { 7, "7 jours" }, { 30, "30 jours" }, { nil, "tout" } }
 local KIND = { achat_marchand = "Achat marchand", vente_marchand = "Vente marchand", mise_hv = "Mise en vente",
-  achat_hv = "Achat HV", vente_hv = "Vente HV", retour_hv = "Retour HV" }
+  achat_hv = "Achat HV", vente_hv = "Vente HV", retour_hv = "Retour HV", fabrication = "Fabrication", consommation = "Consommation" }
 local function date(t) return t and t > 0 and _G.date("%d/%m %H:%M", t) or "–" end
 local function itemName(e) return e.id and (C_Item.GetItemNameByID(e.id) or e.name) or e.name or "" end
 local function itemText(_, e) return e.id and ns.nomObjet(e.id) or (e.name or "?") end
@@ -265,6 +350,8 @@ local BY_ITEM = {
   { key = "bought", title = "Acheté", w = 46, align = "RIGHT", get = function(s) return s.bought end, fmt = count },
   { key = "buyAvg", title = "Prix moy.", w = 60, align = "RIGHT", get = function(s) return avg(s.spent, s.bought) end,
     fmt = lib.ArgentCourt, tip = "Prix d'achat moyen à l'unité." },
+  { key = "made", title = "Fabr.", w = 40, align = "RIGHT", get = function(s) return s.made end, fmt = count,
+    tip = "Fabriqué : son coût de revient est la valeur des composants consommés." },
   { key = "sold", title = "Vendu", w = 46, align = "RIGHT", get = function(s) return s.sold end, fmt = count },
   { key = "sellAvg", title = "Prix moy.", w = 60, align = "RIGHT", get = function(s) return avg(s.earned, s.sold) end,
     fmt = lib.ArgentCourt, tip = "Encaissé en moyenne par unité vendue (part de l'HV déduite, dépôt rendu compris)." },
@@ -274,9 +361,9 @@ local BY_ITEM = {
     tip = "Estimation : mis en vente − revenus − vendus." },
   { key = "money", title = "Bilan", w = 70, align = "RIGHT", get = function(s) return s.money end, fmt = lib.ArgentSigne,
     tip = "Tout ce qui est entré moins tout ce qui est sorti pour cet objet." },
-  { key = "yield", title = "Rend.", w = 46, align = "RIGHT", get = function(s) return s.spent > 0 and s.money / s.spent or nil end,
+  { key = "yield", title = "Rend.", w = 46, align = "RIGHT", get = function(s) return s.cost > 0 and s.money / s.cost or nil end,
     fmt = function(v) return v and ((v >= 0 and "|cff59cc73" or "|cffe64d4d") .. ("%+d %%|r"):format(math.floor(v * 100 + 0.5))) or "–" end,
-    tip = "Bilan rapporté à ce qui a été dépensé en achats." },
+    tip = "Bilan rapporté au coût : achats et coût de revient des fabrications." },
   { key = "last", title = "Dernière", w = 74, align = "RIGHT", get = function(s) return s.last end, fmt = date },
 }
 
@@ -291,9 +378,13 @@ local OPS = {
   { key = "unit", title = "Prix/u", w = 60, align = "RIGHT",
     get = function(e) return (e.qty or 0) > 0 and math.abs(e.money or 0) / e.qty or nil end, fmt = lib.ArgentCourt },
   { key = "money", title = "Montant", w = 70, align = "RIGHT", get = function(e) return e.money end, fmt = lib.ArgentSigne },
-  { key = "src", title = "", w = 60, get = function(e) return e.kind == "vente_hv" and (e.mail and "facture" or "estimé") or nil end,
+  { key = "src", title = "", w = 96, get = function(e)
+      if e.kind == "vente_hv" then return e.mail and "facture" or "estimé" end
+      if e.kind == "consommation" and e.own then return e.noPrice and "sans prix" or ("utilisé par nous" .. (e.own < e.qty and " (part)" or "")) end
+    end,
     fmt = function(v) return v and ("|cff999999" .. v .. "|r") or "" end,
-    tip = "Vente HV : « estimé » tant que la facture du courrier n'a pas confirmé le montant." },
+    tip = "Vente HV : « estimé » tant que la facture du courrier n'a pas confirmé le montant. Consommation : « utilisé par nous » "
+      .. "= récolté, ramassé ou reçu, compté au prix d'achat du moment ; « sans prix » = ni marchand ni HV, compté 0." },
 }
 
 local function refresh()
@@ -307,9 +398,9 @@ local function refresh()
   if frame.view == 3 then -- tracé : tout l'historique de l'objet, la période ne compte pas
     local s
     entries, s = ns.ledgerTrace(frame.trace)
-    s = s or { spent = 0, lost = 0, earned = 0, money = 0, postings = 0, sales = 0 }
+    s = s or { cost = 0, lost = 0, earned = 0, money = 0, postings = 0, sales = 0 }
     frame.status:SetText(("%s, tout l'historique — coût %s · dépôts perdus %s · encaissé %s · bilan %s · %d mise(s) en vente pour %d vente(s)")
-      :format(s.id and ns.nomObjet(s.id) or (s.name or "?"), lib.ArgentCourt(s.spent), lib.ArgentCourt(s.lost),
+      :format(s.id and ns.nomObjet(s.id) or (s.name or "?"), lib.ArgentCourt(s.cost), lib.ArgentCourt(s.lost),
         lib.ArgentCourt(s.earned), lib.ArgentSigne(s.money), s.postings, s.sales))
   end
   byItem:SetShown(frame.view == 1)
