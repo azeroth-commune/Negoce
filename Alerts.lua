@@ -4,7 +4,7 @@
 --
 --   à vendre   ce que tu as (sacs du perso + sa banque vue la dernière fois) dont le moins cher en vente dépasse
 --              d'au moins 25 % son prix habituel = médiane des prix minimum des scans d'avant (l'historique des cours
---              de l'HV de la lib : AuctionDB sur 7 jours ou GameData ; au moins 4 scans sur 12 h, sinon on ne sait
+--              de l'HV du socle : AuctionDB sur 7 jours ou son scan ; au moins 4 scans sur 12 h, sinon on ne sait
 --              pas ce qui est « habituel »).
 --              Prix proposé : 1 pc sous le moins cher. On garde si la vente rapporte plus que le marchand et au
 --              moins 50 pa en tout (part de l'HV et dépôt 24 h déduits).
@@ -17,8 +17,7 @@
 -- ponytail: les sacs des rerolls ne comptent pas (pas sous la main à l'HV) ; les ajouter si tu fais tes ventes depuis
 -- un perso banque.
 local _, ns = ...
-local G = GameDataAPI
-local lib = LibStub("LibCommune-1.0") -- fenêtres, tableaux, montants, noms d'objets, sacs
+local lib = AzerothCommune -- fenêtres, tableaux, montants, noms d'objets, sacs
 
 local RISE, MIN_TOTAL, MIN_SCANS, MIN_HOURS, AH_CUT, FLIPS = 1.25, 5000, 4, 12, 0.05, 3
 
@@ -65,7 +64,7 @@ end
 local function ahOpen() return AuctionHouseFrame and AuctionHouseFrame:IsShown() end
 
 -- Les lignes « à vendre », recalculées à chaque changement des sacs (une vente faite disparaît de la liste). Il faut un
--- scan de GameData pour ton HV : le moins cher en vente maintenant, c'est lui. Sacs : lus en direct ; banque : la
+-- scan du socle pour ton HV : le moins cher en vente maintenant, c'est lui. Sacs : lus en direct ; banque : la
 -- dernière vue (lib:Lire « inventaires »).
 local function sellRows()
   local hv, m = ns.coursHV()
@@ -239,8 +238,8 @@ function ns.ahAlerts()
   pcall(PlaySound, SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959)
 end
 
--- Scan frais de l'HV, lu par GameData : on alerte tout de suite.
-hooksecurefunc(G, "marketScanned", function()
+-- Scan frais de l'HV, lu par le socle : on alerte tout de suite.
+lib:QuandReleve("cours de l'HV", function()
   local ok, err = pcall(ns.ahAlerts)
   NegoceDB.errors.alertes = (not ok) and tostring(err) or nil
 end)

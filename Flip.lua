@@ -1,11 +1,11 @@
 -- Négoce, « Mécréant » : acheter chez un marchand ce qu'il vend en illimité, le revendre à l'hôtel des ventes
 -- (les gens ont la flemme d'aller le chercher). Calcul seulement : acheter et mettre en vente restent à la main.
 --
--- Prix d'achat (lib:Lire « marchands », lot mixte) : ce que tu as vu chez un marchand, sinon la base cMaNGOS de GameData
+-- Prix d'achat (lib:Lire « marchands », lot mixte) : ce que tu as vu chez un marchand, sinon la base cMaNGOS du socle
 -- (VendorData.lua, prix sans remise de réputation : tu paieras un peu moins). Qui le vend sur Forever : QuestieDB (corrigé pour Forever),
 -- en ne gardant que les PNJ amicaux pour ta faction.
--- Cours et historique de l'HV : lib:Lire « cours de l'HV » (le scan de GameData fait foi ; l'historique, AuctionDB ou
--- GameData, c'est la lib qui choisit).
+-- Cours et historique de l'HV : lib:Lire « cours de l'HV » (le scan du socle fait foi ; l'historique, AuctionDB ou
+-- le socle, c'est lui qui choisit).
 --
 -- Le calcul, pour chaque objet :
 --   débit D       unités qui quittent l'HV par jour = somme des baisses de quantité entre scans successifs / durée
@@ -23,12 +23,12 @@
 --   confiance     A : 8 scans et plus sur 48 h et plus, prix stable (écart-type < 25 % de la moyenne) ;
 --                 B : 4 scans sur 12 h, écart < 50 % ; C sinon (à prendre avec des pincettes)
 local _, ns = ...
-local lib = LibStub("LibCommune-1.0") -- fenêtres, tableaux, montants, noms d'objets
+local lib = AzerothCommune -- fenêtres, tableaux, montants, noms d'objets
 
 local AH_CUT, MIN_MARGIN, WINDOW_DAYS, SHARE, MAX_STOCK_DAYS = 0.05, 0.15, 2, 0.5, 5
 -- Dépôt d'une annonce de 24 h : un pourcentage du prix de revente au marchand (20 % mesuré sur Forever le 18/11/2026,
 -- 30 % sur le WoW moderne), avec un minimum par annonce (1 pa au lancement de Forever, retiré depuis). Un objet empilable se poste en une annonce pour toute la quantité ; un objet non empilable,
--- une annonce par objet. Taux et minimum vérifiés auprès du jeu HV ouvert (depot des cours de l'HV, Commerce.lua de GameData).
+-- une annonce par objet. Taux et minimum vérifiés auprès du jeu HV ouvert (depot des cours de l'HV, Commerce.lua du socle).
 -- Rendu si l'objet se vend ; compté quand même, comme s'il était perdu : le calcul reste du côté sûr.
 -- Mesuré le 18/11/2026 (HV ouvert et tes propres mises en vente) : 20 % pour 24 h, et plus de minimum à 1 pa
 -- (80 épices douces = 16 pc de dépôt) : Blizzard l'a bien baissé.
@@ -365,7 +365,7 @@ function ns.flipOpportunities()
   local rate, minimum = depositRule(hv and hv.depot)
   local list, waiting, ahdb = {}, 0, false
   for id, c in pairs(candidates(lib:Lire("marchands"))) do
-    -- cur : ce qui est en vente maintenant (un objet absent du scan de GameData n'a pas de min) ; sinon le dernier point
+    -- cur : ce qui est en vente maintenant (un objet absent du scan du socle n'a pas de min) ; sinon le dernier point
     -- de l'historique
     local ligne = hv and hv.objet(id)
     local cur, h = ligne and ligne.min and ligne, ligne and ligne.hist
@@ -533,7 +533,7 @@ function refresh()
   frame.status:SetText(("À dépenser : %s%s — %d affaire(s) à ta portée — %s%s"):format(lib.Argent(money),
     reserve > 0 and (" (fond de roulement de " .. lib.Argent(reserve) .. " gardé)") or "", #list,
     m and ("HV du " .. m.scanned) or "HV jamais scanné",
-    ahdb and ", historique AuctionDB" or (" — |cffe6994dhistorique de GameData : %d objet(s) attendent un 2e scan de l'HV|r"):format(waiting)))
+    ahdb and ", historique AuctionDB" or (" — |cffe6994dhistorique d'Azeroth Commune : %d objet(s) attendent un 2e scan de l'HV|r"):format(waiting)))
   -- Filtre des notes (cases A / B / C), gardé dans NegoceDB.flip_grades.
   local keep, shown = NegoceDB.flip_grades or {}, {}
   for _, e in ipairs(list) do if keep[e.grade] ~= false then shown[#shown + 1] = e end end
