@@ -30,16 +30,15 @@ test("outils et exports du Négoce déclarés à la lib, plus rien dans GameData
     assertNil(GameDataAPI.exportList)
 end)
 
-test("exports du Négoce listés dans la fenêtre GameData", function()
-    SlashCmdList.GAMEDATA("export")
-    assertTrue(GameDataExportFrame:IsShown())
-    local textes, titres = {}, {}
-    for _, b in ipairs({ GameDataExportFrame.contenu:GetChildren() }) do textes[b:GetText()] = true end
-    for _, r in ipairs({ GameDataExportFrame.contenu:GetRegions() }) do if r.GetText and r:GetText() then titres[r:GetText()] = true end end
-    for _, l in ipairs({ "Mon perso", "Hôtel des ventes", "Mécréant", "Journal" }) do assertTrue(textes[l] or false) end
-    assertTrue(titres["GameData"] and titres["Négoce"] or false)
-    SlashCmdList.GAMEDATA("export")
-    assertTrue(not GameDataExportFrame:IsShown())
+test("exports du Négoce déclarés à la lib : /gdata export les liste", function()
+    local dits, vraiPrint = {}, print
+    print = function(...) dits[#dits + 1] = table.concat({ ... }, " ") end
+    local ok, err = pcall(SlashCmdList.GAMEDATA, "export")
+    print = vraiPrint
+    assertTrue(ok, tostring(err))
+    local tout = table.concat(dits, "\n")
+    assertTrue(tout:find("journal", 1, true) ~= nil, "clé journal : " .. tout)
+    assertTrue(tout:find("mecreant", 1, true) ~= nil, "clé mecreant : " .. tout)
 end)
 
 test("Mécréant, Journal et Alertes HV s'ouvrent", function()

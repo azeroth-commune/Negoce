@@ -99,7 +99,7 @@ f:SetScript("OnEvent", function(_, _, name) if name == "Negoce" then ns.onLoaded
 
 ---------------------------------------------------------------------------------------------------
 -- Points d'entrée : sa ligne du bouton de minicarte commun d'Azeroth Commune (LibCommune#3), qui ouvre Mécréant, avec
--- ses outils dessous ; ses exports, listés par la fenêtre de GameData (/gdata export journal | mecreant) ; /negoce.
+-- ses outils dessous ; ses exports, déclarés à la lib (Diagnostic les liste ; /gdata export journal | mecreant) ; /negoce.
 local function exportMecreant() -- ce que la fenêtre Mécréant propose, avec les PNJ et leur faction (diagnostic)
   local list = ns.flipOpportunities()
   local out = { faction = UnitFactionGroup("player"), money = GetMoney(), reserve = NegoceDB.flip_reserve,

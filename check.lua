@@ -33,7 +33,6 @@ end
 local gd = {}
 assert(loadfile("GameData/GameData.lua"))("GameData", gd)
 assert(loadfile("GameData/Commerce.lua"))("GameData", gd)
-assert(loadfile("GameData/Window.lua"))("GameData", gd)
 local ns = {}
 local function load(file) assert(loadfile("Negoce/" .. file .. ".lua"))("Negoce", ns) end
 load("Negoce")
