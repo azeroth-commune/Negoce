@@ -1,5 +1,5 @@
 -- Vérification hors jeu (non chargée par le TOC) : luajit Negoce/check.lua, depuis le dossier qui contient les add-ons.
--- Simule juste ce qu'il faut de l'API WoW ; LibCommune et GameData (dépôts voisins) sont chargés avant, comme dans le jeu.
+-- Simule juste ce qu'il faut de l'API WoW ; le socle Azeroth Commune (dépôt voisin) est chargé avant, comme dans le jeu.
 -- Les données relevées viennent d'un faux lib:Lire (fake[type] = { données, lot }) : le Négoce n'en lit pas d'autres.
 local noop = function() end
 CreateFrame = function() return { RegisterEvent = noop, SetScript = noop } end
@@ -23,59 +23,27 @@ local MOI = "Player-1-0000BE1E"
 UnitGUID = function(u) if u == "player" then return MOI end end
 UnitName = function() return "Belegard", "Marteaudefer" end
 
--- La lib commune (dépôt voisin, chargée avant comme dans le jeu) : fenêtres, tableaux, montants, noms d'objets.
-for f in io.open("LibCommune/LibCommune.toc"):read("*a"):gmatch("([%w_]+%.lua)") do assert(loadfile("LibCommune/" .. f))() end
+-- Le socle (dépôt voisin, chargé avant comme dans le jeu), fichiers dans l'ordre de sa TOC avec son espace de noms privé
+-- (acns) : fenêtres, tableaux, montants, noms d'objets, /ac.
+-- ponytail: VendorData.lua (généré, ignoré par git) est sauté : les marchands viennent du faux lib:Lire.
+local acns = {}
+for f in io.open("AzerothCommune/AzerothCommune.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
+  if f ~= "VendorData" then assert(loadfile("AzerothCommune/" .. f .. ".lua"))("AzerothCommune", acns) end
+end
 local fake = {}
-LibStub("LibCommune-1.0").Lire = function(_, t)
+AzerothCommune.Lire = function(_, t)
   if fake[t] then return fake[t][1], fake[t][2] end
   return nil, "pas encore relevé"
 end
-local gd = {}
-assert(loadfile("GameData/GameData.lua"))("GameData", gd)
-assert(loadfile("GameData/Commerce.lua"))("GameData", gd)
 local ns = {}
 local function load(file) assert(loadfile("Negoce/" .. file .. ".lua"))("Negoce", ns) end
 load("Negoce")
-
--- Migration : ce qui vivait dans GameDataDB passe dans NegoceDB, une seule fois ; rejouée, elle ne duplique rien.
-local function op(t, kind, qty, money) return { t = t, who = "Belegard-Test", kind = kind, id = 3857, qty = qty, money = money } end
-GameDataDB = { chars = {}, vendors = { [1] = {} }, deposit = { rate24 = 0.2 }, taxi = {},
-  ledger = { op(1, "achat_marchand", 20, -900), op(1, "achat_marchand", 20, -900), op(2, "mise_hv", 40, -100) },
-  ledger_sold = { [77] = 5 }, ledger_seen = { a = 5 }, flip_reserve = 50000, flip_absent = { [15011] = "Wagner" },
-  flip_grades = { C = false }, alerts_off = true, ah_spot = { map = 1453 }, bank_spot = { map = 1453 },
-  sort = { mecreant = { key = "gain" }, journal_objets = { key = "money" }, journal_ops = { key = "t" }, alertes = { key = "gain" } },
-  errors = { ledger_mail = "x", auction_alerts = "y", recipes = "garde" } }
-local saved = {} -- copie de ce qu'il y avait, pour rejouer la migration comme si GameDataDB n'avait pas été sauvé
-for k, v in pairs(GameDataDB) do saved[k] = v end
 NegoceDB = nil
 ns.onLoaded()
-assert(#NegoceDB.ledger == 3 and NegoceDB.ledger[3].kind == "mise_hv", "journal repris, dans l'ordre")
-assert(NegoceDB.flip_reserve == 50000 and NegoceDB.flip_absent[15011] and NegoceDB.alerts_off and NegoceDB.ah_spot and NegoceDB.bank_spot)
-assert(NegoceDB.ledger_sold[77] and NegoceDB.ledger_seen.a and NegoceDB.flip_grades.C == false)
-assert(NegoceDB.sort.mecreant.key == "gain" and NegoceDB.sort.journal_ops.key == "t", "tris des tableaux du négoce repris")
-for _, k in ipairs({ "ledger", "ledger_sold", "ledger_seen", "flip_reserve", "flip_absent", "flip_grades", "alerts_off",
-  "ah_spot", "bank_spot", "sort" }) do
-  assert(GameDataDB[k] == nil, "retiré de GameDataDB : " .. k)
-end
-assert(GameDataDB.errors.ledger_mail == nil and GameDataDB.errors.auction_alerts == nil and GameDataDB.errors.recipes == "garde")
-assert(GameDataDB.vendors[1] and GameDataDB.deposit and GameDataDB.taxi, "les données relevées restent dans GameData")
--- Une nouvelle opération, puis la migration rejouée sur l'ancien GameDataDB : rien en double, l'ordre tient.
-NegoceDB.ledger[#NegoceDB.ledger + 1] = op(9, "vente_hv", 40, 3000)
-NegoceDB.flip_reserve = 70000
-GameDataDB = saved
-ns.onLoaded()
-assert(#NegoceDB.ledger == 4 and NegoceDB.ledger[4].kind == "vente_hv", "rejouée : pas de doublon (" .. #NegoceDB.ledger .. ")")
-assert(NegoceDB.flip_reserve == 70000, "un réglage déjà dans NegoceDB gagne")
--- Une opération de l'ancien journal qui manquait (sauvegarde partielle) est reprise, avant les nouvelles.
-GameDataDB = { ledger = { op(1, "achat_marchand", 20, -900), op(1, "achat_marchand", 20, -900), op(1, "achat_marchand", 20, -900) } }
-ns.onLoaded()
-assert(#NegoceDB.ledger == 5 and NegoceDB.ledger[1].kind == "achat_marchand" and NegoceDB.ledger[5].kind == "vente_hv",
-  "3e achat identique repris, en tête")
-print("Négoce : migration depuis GameData OK")
 
--- Points d'entrée : /negoce, ses outils et ses exports déclarés à LibCommune (LibCommune#21), sans rien écrire dans GameData.
+-- Points d'entrée : /negoce, ses outils et ses exports déclarés au socle (LibCommune#21), sans rien écrire dans sa base.
 assert(SLASH_NEGOCE1 == "/negoce" and type(SlashCmdList.NEGOCE) == "function", "/negoce")
-local lib = LibStub("LibCommune-1.0")
+local lib = AzerothCommune
 local moi
 for _, r in ipairs(lib.regroupes) do if r.nom == "Négoce" then moi = r end end
 local tools = {}
@@ -84,8 +52,7 @@ assert(table.concat(tools, ",") == "Mécréant:NegoceFlipFrame,Journal:NegoceLed
 local cles = {}
 for _, e in ipairs(lib.Exports()) do if e.addon == "Négoce" then cles[#cles + 1] = e.cle end end
 assert(table.concat(cles, ",") == "mecreant,journal", "exports du Négoce dans la lib : " .. table.concat(cles, ","))
-assert(gd.hubTools == nil and gd.exports == nil and gd.exportList == nil, "plus rien du Négoce dans GameData")
-assert(not io.open("Negoce/Negoce.lua"):read("*a"):find("GameDataAPI%s*[%.%[]"), "Negoce.lua n'écrit plus dans GameDataAPI")
+assert(acns.hubTools == nil and acns.exports == nil and acns.exportList == nil, "plus rien du Négoce dans la base du socle")
 print("Négoce : points d'entrée OK")
 
 -- Mécréant : le plan d'achat d'un objet (prix sûr, débit, quantité).
@@ -179,7 +146,7 @@ print("Négoce : tracé OK")
 -- vente une fois, vendue. Prix d'achat de la lib bouchonné : minerai 10 pc, barre 40 pc, rien pour l'objet 5.
 C_Item = C_Item or {}
 C_Item.GetItemNameByID = C_Item.GetItemNameByID or function() end
-local libC = LibStub("LibCommune-1.0")
+local libC = AzerothCommune
 local vraiPrix, vraisMarchands = libC.PrixAchat, libC.PrixMarchands
 local PA = { [2770] = 10, [3577] = 40 }
 libC.PrixAchat = function(_, id, q) return PA[id] and PA[id] * q end
@@ -331,17 +298,17 @@ assert(not ns.sellSignal({ min = 500, qty = 300 }, coalUsual, 125, 40, 0.20, 24 
 assert(not ns.sellSignal({ min = 700, qty = 300 }, coalUsual, 125, 5, 0.20, 24 * H), "5 charbons : moins de 50 pa, pas d'alerte")
 assert(not ns.sellSignal({ min = 700, qty = 300 }, { coalUsual[1], coalUsual[2], coalUsual[5] }, 125, 40, 0.20, 24 * H), "2 scans : habituel inconnu")
 print("Négoce : alertes HV OK")
--- Scan de l'HV lu par GameData : ses alertes partent (crochet sur GameDataAPI.marketScanned).
+-- Scan de l'HV lu par le socle : ses alertes partent (lib:QuandReleve « cours de l'HV »).
 local realAlerts, fired = ns.ahAlerts, 0
 ns.ahAlerts = function() fired = fired + 1 end
-gd.marketScanned()
+acns.marketScanned()
 ns.ahAlerts = realAlerts
-assert(fired == 1, "HV lu par GameData : alertes du Négoce")
+assert(fired == 1, "HV lu par le socle : alertes du Négoce")
 print("Négoce : alertes au scan de l'HV OK")
 
 -- Alertes HV, de bout en bout par la lib : 30 charbons en sac (lus en direct), 10 à la banque (inventaires), cours
 -- et historique (cours de l'HV), revente au marchand (objets).
-local commune = LibStub("LibCommune-1.0")
+local commune = AzerothCommune
 local vraisConteneurs = commune.Conteneurs
 commune.Conteneurs = function(garder) return garder("Backpack") and { Backpack = { items = { { id = 3857, count = 30 } } } } or {} end
 fake.inventaires = { { persos = { ["Moi-Belegard"] = { bank = { Bank = { items = { { id = 3857, count = 10 } } } } } } }, {} }
@@ -356,7 +323,7 @@ local rows = ns.sellRows()
 assert(#rows == 1 and rows[1].id == 3857 and rows[1].price == 699 and rows[1].usual == 457.5, "alerte charbon par la lib")
 assert(rows[1].bags == 30 and rows[1].bank == 10 and rows[1].owned == 40, "sacs + banque")
 fake["cours de l'HV"] = cours({}, nil)
-assert(#ns.sellRows() == 0, "sans scan de GameData pour ton HV : pas d'alerte")
+assert(#ns.sellRows() == 0, "sans scan du socle pour ton HV : pas d'alerte")
 -- La maison de l'HV vient de la lib (lib.MaisonHV, sondée), plus d'un appel direct au royaume (Negoce#19).
 fake["cours de l'HV"] = cours({ [3857] = { min = 700, qty = 300, hist = coalUsual, sources = { min = "GameData", hist = "GameData" } } },
   { time = 24 * H, scanned = "2026-11-19 12:00:00", items = {} })
@@ -368,15 +335,15 @@ assert(not io.open("Negoce/Negoce.lua"):read("*a"):find("GetRealmName", 1, true)
 commune.Conteneurs = vraisConteneurs
 print("Négoce : alertes HV par la lib OK")
 
--- Sacs et date : plus pris dans GameData (LibCommune#20) ; les sacs passent par lib.Conteneurs / lib.EstSac.
-assert(gd.containers == nil and gd.isBag == nil and gd.isBank == nil, "GameData n'expose plus sa lecture des sacs")
+-- Sacs et date : plus pris dans la base (LibCommune#20) ; les sacs passent par lib.Conteneurs / lib.EstSac.
+assert(acns.containers == nil and acns.isBag == nil and acns.isBank == nil, "la base n'expose plus sa lecture des sacs")
 for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
   local src = io.open("Negoce/" .. f .. ".lua"):read("*a")
   for _, nom in ipairs({ "containers", "isBag", "isBank", "now" }) do
-    assert(not src:find("G%." .. nom .. "%f[^%w_]"), f .. ".lua lit encore " .. nom .. " dans GameData")
+    assert(not src:find("G%." .. nom .. "%f[^%w_]"), f .. ".lua lit encore " .. nom .. " dans la base")
   end
 end
-print("Négoce : sacs par la lib, plus par GameData OK")
+print("Négoce : sacs par le socle, plus par la base OK")
 
 -- Mécréant, de bout en bout par la lib : un marchand vu en jeu (charbon) et la base VendorData (épices, PNJ 1286) du lot
 -- mixte des marchands ; chaque affaire est celle que donne flipPlan sur les mêmes cours.
@@ -405,17 +372,17 @@ assert(by[2678].base and by[2678].npcs[1] == 1286 and by[2678].where == "PNJ 128
 assert(by[2678].unit == 2 and by[2678].qty == spice.qty and math.abs(by[2678].profit - spice.profit) < 0.01, "épices : le plan de flipPlan")
 print("Négoce : Mécréant par la lib OK")
 
--- /gdata export journal | mecreant : la commande de GameData trouve les exports déclarés par le Négoce (LibCommune#21).
+-- /ac export journal | mecreant : la commande du socle trouve les exports déclarés par le Négoce (LibCommune#21).
 local exporte = {}
 local exporter = lib.Exporter
 lib.Exporter = function(data, nom) exporte[#exporte + 1] = { data, nom } end
 NegoceDB.ledger = NegoceDB.ledger or {}
-SlashCmdList.GAMEDATA("export journal")
-SlashCmdList.GAMEDATA("export mecreant")
+SlashCmdList.AZEROTHCOMMUNE("export journal")
+SlashCmdList.AZEROTHCOMMUNE("export mecreant")
 lib.Exporter = exporter
-assert(exporte[2] and exporte[2][2] == "gamedata-mecreant" and type(exporte[2][1].deals) == "table", "/gdata export mecreant")
-assert(exporte[1] and exporte[1][2] == "gamedata-journal" and exporte[1][1].operations == NegoceDB.ledger, "/gdata export journal, nom de l'image comme avant")
-print("Négoce : exports par /gdata export OK")
+assert(exporte[2] and exporte[2][2] == "ac-mecreant" and type(exporte[2][1].deals) == "table", "/ac export mecreant")
+assert(exporte[1] and exporte[1][2] == "ac-journal" and exporte[1][1].operations == NegoceDB.ledger, "/ac export journal, image « ac-journal »")
+print("Négoce : exports par /ac export OK")
 
 -- Détection d'une fabrication (#16) : sort de la recette réussi, puis quantité faite → ledgerCraft avec les composants
 -- de la recette relevée par la lib. (L'événement réel se vérifie en jeu.)

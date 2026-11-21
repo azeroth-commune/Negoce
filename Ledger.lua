@@ -17,8 +17,7 @@
 --                      Les lignes d'une fabrication s'annulent : le total du Journal reste l'argent de la bourse.
 -- Les courriers ne sont lus que boîte aux lettres ouverte ; chaque courrier n'est compté qu'une fois.
 local _, ns = ...
-local G = GameDataAPI
-local lib = LibStub("LibCommune-1.0") -- fenêtres, tableaux, montants, noms d'objets
+local lib = AzerothCommune -- fenêtres, tableaux, montants, noms d'objets
 
 local MAX = 5000
 local DURATION_FACTOR = { 0.5, 1, 2 } -- 12 h, 24 h, 48 h, par rapport au dépôt de 24 h
@@ -46,7 +45,7 @@ end
 local sellPrice = ns.sellPrice
 
 -- Dépôt selon la règle mesurée (Flip.lua) : 20 % du prix de revente pour 24 h sur Forever, plus de minimum à 1 pa ;
--- taux et minimum relevés par GameData (depot des cours de l'HV).
+-- taux et minimum relevés par le socle (depot des cours de l'HV).
 local function deposit(id, duration, qty)
   local hv = ns.lire("cours de l'HV")
   local d = hv and hv.depot or {}

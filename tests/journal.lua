@@ -1,6 +1,6 @@
 -- Journal dans wow-ui-sim (tools/sim.sh test Negoce) : la fenêtre s'ouvre, un clic sur un objet montre son tracé.
 local function outil(libelle)
-    for _, r in ipairs(LibStub("LibCommune-1.0").regroupes) do
+    for _, r in ipairs(AzerothCommune.regroupes) do
         if r.nom == "Négoce" then for _, t in ipairs(r.outils) do if t.libelle == libelle then return t end end end
     end
 end
