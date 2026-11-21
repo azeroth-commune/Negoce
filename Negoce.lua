@@ -12,7 +12,7 @@
 local _, ns = ...
 -- Ce que le Négoce lit : GameData ne relève que les types auxquels un add-on a souscrit (GameData#4).
 local lib = LibStub and LibStub("LibCommune-1.0", true)
-if lib and lib.Souscrire then for _, t in ipairs({ "inventaires", "cours de l'HV", "objets", "marchands", "prix des vols" }) do lib:Souscrire(t) end end
+if lib and lib.Souscrire then for _, t in ipairs({ "inventaires", "cours de l'HV", "objets", "marchands", "prix des vols", "recettes connues" }) do lib:Souscrire(t) end end
 
 -- Les données d'un type (lib:Lire), nil tant qu'il n'est pas relevé.
 function ns.lire(t) return lib and lib.Lire and (lib:Lire(t)) or nil end

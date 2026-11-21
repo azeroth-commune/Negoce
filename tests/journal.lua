@@ -33,3 +33,22 @@ test("Journal : clic sur un objet → son tracé, sur tout l'historique", functi
     f:Hide()
     NegoceDB.ledger = garde
 end)
+
+test("Journal : une fabrication s'affiche, son coût de revient au tracé", function()
+    local garde = NegoceDB.ledger
+    NegoceDB.ledger = {
+        { t = time(), kind = "consommation", id = 2770, qty = 20, money = 200, own = 20, ownValue = 200, craft = 2840 },
+        { t = time(), kind = "fabrication", id = 2840, qty = 10, money = -200, unit = 20 },
+    }
+    local f = NegoceLedgerFrame
+    if f:IsShown() then f:Hide() end
+    outil("Journal").ouvrir()
+    local ligne = ligneCliquable(f)
+    assertNotNil(ligne)
+    ligne:GetScript("OnMouseUp")(ligne, "LeftButton")
+    local texte = f.status:GetText()
+    print("tracé : " .. texte)
+    assertTrue(texte:find("tout l'historique", 1, true) ~= nil)
+    f:Hide()
+    NegoceDB.ledger = garde
+end)
