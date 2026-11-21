@@ -278,7 +278,7 @@ commune.Conteneurs = function(garder) return garder("Backpack") and { Backpack =
 fake.inventaires = { { persos = { ["Moi-Belegard"] = { bank = { Bank = { items = { { id = 3857, count = 10 } } } } } } }, {} }
 local function cours(lignes, scan)
   return { { objet = function(id) return lignes[id] end, depot = { rate24 = 0.2, checked = "x" },
-    hv = { ["Belegard-Alliance"] = scan } }, { provenance = "relevé direct" } }
+    hv = { [commune.MaisonHV()] = scan } }, { provenance = "relevé direct" } }
 end
 fake["cours de l'HV"] = cours({ [3857] = { min = 700, qty = 300, hist = coalUsual, sources = { min = "GameData", hist = "GameData" } },
   [2678] = { qty = 0, hist = coalUsual, sources = { hist = "GameData" } } }, -- plus en vente : pas d'alerte
