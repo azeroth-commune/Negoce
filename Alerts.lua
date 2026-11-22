@@ -202,6 +202,7 @@ local function build()
   frame:RegisterEvent("AUCTION_HOUSE_SHOW")
   frame:RegisterEvent("AUCTION_HOUSE_CLOSED")
   frame:SetScript("OnEvent", refresh)
+  ns.onglets(frame, 3)
 end
 
 local function showBesideAH()

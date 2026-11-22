@@ -598,6 +598,7 @@ local function build()
   frame:RegisterEvent("MERCHANT_SHOW")
   frame:RegisterEvent("MERCHANT_CLOSED")
   frame:SetScript("OnEvent", function() if frame:IsShown() then tbl:Refresh() end end)
+  ns.onglets(frame, 1)
 end
 
 function ns.toggleFlipWindow()

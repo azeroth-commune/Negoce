@@ -421,30 +421,36 @@ local function refresh()
   byItem:SetShown(frame.view == 1)
   ops:SetShown(frame.view ~= 1)
   if frame.view == 1 then byItem:SetData(list) else ops:SetData(entries) end
-  for i, b in ipairs(frame.periodButtons) do b:SetEnabled(i ~= frame.period) end
-  for i, b in ipairs(frame.viewButtons) do b:SetEnabled(i ~= frame.view) end
+  -- Le tracé d'un objet (vue 3) n'est ni l'une ni l'autre vue : aucun onglet du haut choisi, un clic y ramène.
+  if frame.view == 3 then for _, t in ipairs(frame.vues.Tabs) do PanelTemplates_DeselectTab(t) end
+  else PanelTemplates_SetTab(frame.vues, frame.view) end
 end
 
 local function build()
   frame = lib.Fenetre("NegoceLedgerFrame", "Journal", 600, 460)
   frame.period, frame.view = 2, 1
-  frame.periodButtons, frame.viewButtons = {}, {}
-  for i, p in ipairs(PERIODS) do
-    local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    b:SetSize(76, 20)
-    b:SetPoint("TOPLEFT", 14 + (i - 1) * 80, -40)
-    b:SetText(p[2])
-    b:SetScript("OnClick", function() frame.period = i; refresh() end)
-    frame.periodButtons[i] = b
-  end
+  -- La période : un menu déroulant, la période choisie écrite dessus (skill ui-addon).
+  local period = CreateFrame("DropdownButton", nil, frame, "WowStyle1DropdownTemplate")
+  period:SetWidth(110)
+  period:SetPoint("TOPLEFT", 14, -38)
+  period:SetupMenu(function(_, root)
+    for i, p in ipairs(PERIODS) do
+      root:CreateRadio(p[2], function(k) return frame.period == k end, function(k) frame.period = k; refresh() end, i)
+    end
+  end)
+  -- Les deux vues : des onglets en haut, après la période (leur propre cadre : les onglets du bas sont ceux de la fenêtre).
+  frame.vues = CreateFrame("Frame", nil, frame)
+  frame.vues:SetAllPoints()
+  frame.vues.Tabs = {}
   for i, label in ipairs({ "Par objet", "Opérations" }) do
-    local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    b:SetSize(90, 20)
-    b:SetPoint("TOPRIGHT", -14 - (2 - i) * 94, -40)
-    b:SetText(label)
-    b:SetScript("OnClick", function() frame.view = i; refresh() end)
-    frame.viewButtons[i] = b
+    local t = CreateFrame("Button", nil, frame.vues, "PanelTopTabButtonTemplate")
+    t:SetID(i)
+    t:SetText(label)
+    t:SetScript("OnClick", function() frame.view = i; refresh() end)
+    frame.vues.Tabs[i] = t
   end
+  frame.vues.Tabs[1]:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 140, -66)
+  PanelTemplates_SetNumTabs(frame.vues, 2) -- (accroche le 2e à droite du 1er)
   local w1, w2
   byItem, w1 = lib.Tableau(frame, BY_ITEM, { store = NegoceDB.sort, name = "journal_objets", sort = "money", top = 70,
     onClick = function(s) frame.trace, frame.view = s.key, 3; refresh() end }) -- clic : le tracé de l'objet
@@ -455,6 +461,7 @@ local function build()
   frame.status:SetPoint("BOTTOMRIGHT", -14, 10)
   frame.status:SetJustifyH("LEFT")
   frame:SetScript("OnShow", refresh)
+  ns.onglets(frame, 2)
 end
 
 function ns.toggleLedgerWindow()

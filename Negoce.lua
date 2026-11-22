@@ -14,6 +14,33 @@ local _, ns = ...
 local lib = AzerothCommune
 for _, t in ipairs({ "inventaires", "cours de l'HV", "objets", "marchands", "prix des vols", "recettes connues" }) do lib:Souscrire(t) end
 
+-- Mécréant, Journal et Alertes HV : une seule fenêtre pour le joueur, avec des onglets en bas (skill ui-addon). Un onglet
+-- ouvre sa fenêtre à la place de celle-ci, qui se ferme. ns.onglets(fenetre, n) : n = le rang de cette fenêtre.
+local ONGLETS = { { "Mécréant", "NegoceFlipFrame", "toggleFlipWindow" }, { "Journal", "NegoceLedgerFrame", "toggleLedgerWindow" },
+  { "Alertes HV", "NegoceAlertFrame", "toggleAlertWindow" } }
+function ns.onglets(frame, n)
+  frame.Tabs = {}
+  for i, o in ipairs(ONGLETS) do
+    local t = CreateFrame("Button", nil, frame, "PanelTabButtonTemplate")
+    t:SetID(i)
+    t:SetText(o[1])
+    t:SetScript("OnClick", function()
+      if i == n then return end
+      local x, y = frame:GetLeft(), frame:GetTop()
+      local autre = _G[o[2]]
+      if not (autre and autre:IsShown()) then ns[o[3]]() end
+      autre = _G[o[2]]
+      autre:ClearAllPoints()
+      autre:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+      frame:Hide()
+    end)
+    frame.Tabs[i] = t
+  end
+  frame.Tabs[1]:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 10, 2)
+  PanelTemplates_SetNumTabs(frame, #ONGLETS)
+  PanelTemplates_SetTab(frame, n)
+end
+
 -- Les données d'un type (lib:Lire), nil tant qu'il n'est pas relevé.
 function ns.lire(t) return (lib:Lire(t)) end
 
