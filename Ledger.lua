@@ -7,7 +7,8 @@
 --     achat_marchand   acheté chez un marchand (BuyMerchantItem)
 --     vente_marchand   vendu à un marchand (clic droit sur un objet, marchand ouvert)
 --     mise_hv          mis en vente à l'HV : money = −dépôt ; unit, duration
---     achat_hv         acheté à l'HV (objets en lot : ConfirmCommoditiesPurchase, au prix annoncé par le jeu)
+--     achat_hv         acheté à l'HV : objet en lot à ConfirmCommoditiesPurchase (prix annoncé par le jeu), puis confirmé
+--                      par le courrier « Vente gagnée » (mail = true) ; objet à l'unité : par ce courrier seulement
 --     vente_hv         vendu à l'HV : inscrit dès l'onglet « Ventes » de l'HV (src = "hv", montants estimés), puis
 --                      corrigé par la facture du courrier (mail = true) : money = prix − part de l'HV + dépôt rendu
 --     retour_hv        annonce expirée ou annulée, revenue par courrier (le dépôt est perdu : déjà compté à la mise)
@@ -158,6 +159,15 @@ local function matchSale(id, name, qty)
   end
 end
 
+-- Le courrier d'un achat HV (« Vente gagnée ») : un objet en lot est déjà inscrit à la confirmation d'achat, on le marque
+-- seulement ; un objet à l'unité (arme, armure…) n'est vu que là.
+local function matchBuy(id, name, qty)
+  for i = #(NegoceDB.ledger or {}), 1, -1 do
+    local e = NegoceDB.ledger[i]
+    if e.kind == "achat_hv" and not e.mail and e.qty == qty and ((id and e.id == id) or e.name == name) then return e end
+  end
+end
+
 local function scanMail()
   NegoceDB.ledger_seen = NegoceDB.ledger_seen or {}
   local seen = NegoceDB.ledger_seen
@@ -175,6 +185,12 @@ local function scanMail()
         local e = matchSale(id, name, count or 1)
         if e then e.money, e.gross, e.cut, e.deposit, e.mail = money or 0, bid, cut, dep, true
         else log("vente_hv", id, count or 1, money or 0, { name = name, gross = bid, cut = cut, deposit = dep, mail = true }) end
+      elseif kind == "buyer" and (bid or 0) > 0 then
+        seen[key] = time()
+        local id, qty = idByName(name), count or 1
+        local e = matchBuy(id, name, qty)
+        if e then e.mail = true
+        else log("achat_hv", id, qty, -bid, { name = name, unit = bid / math.max(1, qty), mail = true }) end
       elseif (itemCount or 0) > 0 and (money or 0) == 0 and not kind then
         for _, pat in ipairs(returned) do
           local itemName = pat and subject:match(pat)

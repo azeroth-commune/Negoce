@@ -279,6 +279,23 @@ sales = {}
 for _, e in ipairs(NegoceDB.ledger) do if e.kind == "vente_hv" then sales[#sales + 1] = e end end
 assert(#sales == 1 and sales[1].money == 11986, "doublon à 0 purgé")
 print("Négoce : facture relue après prise de l'or OK")
+-- Achat HV d'un objet à l'unité : seul le courrier « Vente gagnée » le voit (0 or, l'objet joint, prix dans la facture).
+GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente gagnée : Arc court lourd", 0, 0, 29.5, 1 end
+GetInboxInvoiceInfo = function() return "buyer", "Arc court lourd", "Vendeur", 1500, 1500, 0, 0, nil, nil, nil, 1 end
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+local buys = {}
+for _, e in ipairs(NegoceDB.ledger) do if e.kind == "achat_hv" and e.name == "Arc court lourd" then buys[#buys + 1] = e end end
+assert(#buys == 1 and buys[1].money == -1500 and buys[1].mail, "achat à l'unité inscrit une fois par son courrier")
+-- Objet en lot : déjà inscrit à la confirmation d'achat, son courrier le confirme sans doublon.
+NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time(), kind = "achat_hv", id = 3857, name = "Charbon", qty = 20, money = -900 }
+GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente gagnée : Charbon", 0, 0, 29.4, 1 end
+GetInboxInvoiceInfo = function() return "buyer", "Charbon", "Vendeur", 900, 900, 0, 0, nil, nil, nil, 20 end
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+buys = {}
+for _, e in ipairs(NegoceDB.ledger) do if e.kind == "achat_hv" and e.name == "Charbon" then buys[#buys + 1] = e end end
+assert(#buys == 1 and buys[1].mail and buys[1].money == -900, "achat en lot confirmé, pas doublé : " .. #buys)
+print("Négoce : achats HV par le courrier OK")
 
 -- Marchand signalé absent (clic droit dans Mécréant) : écarté des PNJ proposés. La faction vient du socle (#27).
 local vraieFaction, faction = lib.Faction, "Alliance"
