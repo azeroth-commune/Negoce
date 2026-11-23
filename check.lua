@@ -25,7 +25,7 @@ UnitName = function() return "Belegard", "Marteaudefer" end
 
 -- Le socle (dépôt voisin, chargé avant comme dans le jeu), fichiers dans l'ordre de sa TOC avec son espace de noms privé
 -- (acns) : fenêtres, tableaux, montants, noms d'objets, /ac.
--- ponytail: VendorData.lua (généré, ignoré par git) est sauté : les marchands viennent du faux lib:Lire.
+-- ponytail: VendorData.lua (généré) est sauté : les marchands viennent du faux lib:Lire.
 local acns = {}
 for f in io.open("AzerothCommune/AzerothCommune.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
   if f ~= "VendorData" then assert(loadfile("AzerothCommune/" .. f .. ".lua"))("AzerothCommune", acns) end
@@ -50,66 +50,17 @@ local moi
 for _, r in ipairs(lib.regroupes) do if r.nom == "Négoce" then moi = r end end
 local tools = {}
 for _, t in ipairs(moi.outils) do tools[#tools + 1] = t.libelle .. ":" .. t.fenetre end
-assert(table.concat(tools, ",") == "Mécréant:NegoceFlipFrame,Journal:NegoceLedgerFrame,Alertes HV:NegoceAlertFrame", table.concat(tools, ","))
+assert(table.concat(tools, ",") == "Journal:NegoceLedgerFrame", table.concat(tools, ","))
 local cles = {}
 for _, e in ipairs(lib.Exports()) do if e.addon == "Négoce" then cles[#cles + 1] = e.cle end end
-assert(table.concat(cles, ",") == "mecreant,journal", "exports du Négoce dans la lib : " .. table.concat(cles, ","))
+assert(table.concat(cles, ",") == "journal", "exports du Négoce dans la lib : " .. table.concat(cles, ","))
 assert(acns.hubTools == nil and acns.exports == nil and acns.exportList == nil, "plus rien du Négoce dans la base du socle")
 print("Négoce : points d'entrée OK")
-
--- Mécréant : le plan d'achat d'un objet (prix sûr, débit, quantité).
-load("Flip")
-local H = 3600
-local hist = { { 0, 1000, 2000 }, { 16 * H, 1100, 1500 }, { 32 * H, 1200, 1800 }, { 48 * H, 1300, 1200 } } -- 1 100 partis en 48 h
-local plan = ns.flipPlan(450, 1, { min = 1400, qty = 1285 }, hist)
-assert(plan and math.abs(plan.safe - 1075) < 0.01, "prix sûr = 1er quartile des minimums")
-assert(math.abs(plan.perDay - 550) < 0.01 and math.abs(plan.net - (1075 * 0.95 - 450)) < 0.01)
-assert(plan.qty == 293 and plan.grade == "B", "moitié de 2 jours de débit, réduite par le stock (" .. tostring(plan.qty) .. ")")
-assert(ns.flipPlan(450, 20, { min = 1400, qty = 1285 }, hist).qty == 280, "arrondi aux lots du marchand")
-assert(ns.flipPlan(450, 1, { min = 900, qty = 1285 }, hist).safe == 899, "creux actuel : un cuivre sous le moins cher")
-assert(ns.flipPlan(450, 1, { min = 1400, qty = 5000 }, hist) == nil, "plus de 5 jours de stock : saturé")
-assert(ns.flipPlan(1000, 1, { min = 1400, qty = 100 }, hist) == nil, "marge sous 15 %")
-local alone = ns.flipPlan(450, 1, { min = 1400, qty = 100 }, nil)
-assert(alone and not alone.qty and alone.grade == "C", "sans historique : marge seulement, pas de quantité")
-print("Négoce : Mécréant OK")
-
--- Trajet : le marchand le plus rapide parmi les plus proches, vols au prix noté chez le maître de vol.
-CreateVector2D = function(x, y) return { GetXY = function() return x, y end } end
-C_Map = C_Map or {}
-C_Map.GetWorldPosFromMapPos = function(map, v) local x, y = v:GetXY() return 0, CreateVector2D(x * 1000, y * 1000) end
-fake["prix des vols"] = { { ["Forgefer"] = { ["Hurlevent"] = 1500 } }, { provenance = "relevé direct" } }
-ShortestPathForever = { API = { EstimateDetail = function(_, _, _, map, x)
-  if x > 0.5 then return { seconds = 900, legs = { { mode = "walk" } } } end                         -- loin, à pied
-  return { seconds = 300, legs = { { mode = "walk" }, { mode = "flight", to = "Hurlevent" } } }      -- proche, un vol
-end } }
-local t = ns.travelFor({ point = { 1, 0.2, 0.2, "Garyl" } }, { 1, 0.1, 0.1 })
-assert(t and t.seconds == 2 * 300 + 120 and t.flights == 2 and t.flightCost == 3000 and not t.guessed, "aller-retour, 2 vols notés")
-fake["prix des vols"] = nil
-assert(ns.travelFor({ point = { 1, 0.2, 0.2 } }, { 1, 0.1, 0.1 }).guessed, "prix de vol inconnu : estimé")
--- Emplacement d'un PNJ sans Questie : zone QuestieDB (1519) -> carte 1453, table décodée depuis QuestieDB.
-LibQuestieDB = { Support = { Get = function() return { private = {
-  areaIdToUiMapId = "return { [1519] = 1453, [2257] = 7 }", areaIdToUiMapIdOverride = "return { [2257] = 0 }" } } end } }
-NpcDB = { spawns = function(npc) return npc == 1286 and { [1519] = { { 64.6, 71.3 } }, [2257] = { { 1, 1 } } } or nil end }
-local viaNpc = ns.travelFor({ npcs = { 1286 } }, { 1453, 0.6, 0.7 })
-assert(viaNpc and viaNpc.point[1] == 1453 and math.abs(viaNpc.point[2] - 0.646) < 1e-9, "marchand placé sans Questie (tram ignoré)")
-print("Négoce : trajet OK")
-
--- Budget : 293 charbons à 4 pa 50 = 13 po 18 ; avec 5 po on en prend 111, gain recalculé ; un lot hors de prix : écarté.
-local deal = ns.flipPlan(450, 1, { min = 1400, qty = 1285 }, hist)
-assert(ns.capToBudget(deal, 50000) and deal.qty == 111 and deal.capped and deal.cost == 111 * 450, "ramené à ton or")
-assert(math.abs(deal.profit - 111 * deal.net) < 0.01)
-local lotDeal = ns.flipPlan(450, 20, { min = 1400, qty = 1285 }, hist)
-assert(not ns.capToBudget(lotDeal, 5000), "un lot de 20 à 90 pa avec 50 pa : hors de portée")
-print("Négoce : budget OK")
--- Dépôt : charbon (revente 125, pile de 10) = 30 % de 125 = 37,5 par unité, minimum 1 pa pour l'annonce entière ;
--- pioche (revente 16, non empilable) = une annonce par pioche, donc 1 pa chacune.
-local withDep = ns.flipPlan(450, 1, { min = 1400, qty = 1285 }, hist, { sell = 125, stack = 10, rate = 0.30, min = 100 })
-assert(math.abs(withDep.net - (1075 * 0.95 - 450 - 37.5)) < 0.01, "dépôt au taux")
-assert(math.abs(ns.profitOf(withDep, 2) - (2 * (withDep.net + 37.5) - 100)) < 0.01, "2 charbons : une annonce au minimum 1 pa")
-assert(math.abs(ns.profitOf(withDep, 100) - 100 * withDep.net) < 0.01, "100 charbons : le taux dépasse le minimum")
-local pick = ns.flipPlan(9, 1, { min = 300, qty = 50 }, hist, { sell = 16, stack = 1, rate = 0.30, min = 100 })
-assert(pick and pick.deposit == 100, "non empilable : 1 pa par objet")
-print("Négoce : dépôt OK")
+-- Mécréant et les Alertes HV retirés (#31) : leurs données sauvegardées sont purgées au chargement.
+NegoceDB.flip_reserve, NegoceDB.ah_spot, NegoceDB.alerts_off, NegoceDB.sort.mecreant = 50000, { 1, 0.5, 0.5 }, true, { key = "profit" }
+ns.onLoaded()
+assert(NegoceDB.flip_reserve == nil and NegoceDB.ah_spot == nil and NegoceDB.alerts_off == nil and NegoceDB.sort.mecreant == nil, "purge")
+print("Négoce : données de Mécréant et des Alertes purgées OK")
 
 -- Journal : bilan par objet (achat chez le marchand, mise en vente, vente lue dans le courrier).
 C_Container, C_AuctionHouse = C_Container or {}, C_AuctionHouse or {}
@@ -222,11 +173,6 @@ assert(#calls == 3 and calls[1] == 20 and calls[3] == 20, "3 piles de 20")
 assert(printed[#printed]:find("60 acheté") and printed[#printed]:find("sacs pleins"), printed[#printed])
 print("Négoce : achat en gros OK")
 
--- Charbon réel (18/11/2026) : couche bon marché à 4-4,6 pa, l'étage haut à 13,5 pa ne part pas -> écarté (4 pa < achat).
-local coalHist = { { 0, 440, 3000, 1349 }, { 12 * 3600, 450, 2500, 1349 }, { 24 * 3600, 400, 2030, 1349 } }
-local coalNow = { min = 400, qty = 2179, tiers = { { price = 400, qty = 14 }, { price = 465, qty = 300 }, { price = 1349, qty = 800 } } }
-assert(ns.flipPlan(450, 1, coalNow, coalHist, { sell = 125, stack = 10, rate = 0.20, min = 1 }) == nil, "charbon écarté")
-print("Négoce : charbon écarté OK")
 
 -- Ventes vues dans l'onglet « Ventes » de l'HV : 26 charbons à 4 pa 63 (total 12 038), inscrits tout de suite.
 Enum = Enum or {}
@@ -297,74 +243,12 @@ for _, e in ipairs(NegoceDB.ledger) do if e.kind == "achat_hv" and e.name == "Ch
 assert(#buys == 1 and buys[1].mail and buys[1].money == -900, "achat en lot confirmé, pas doublé : " .. #buys)
 print("Négoce : achats HV par le courrier OK")
 
--- Marchand signalé absent (clic droit dans Mécréant) : écarté des PNJ proposés. La faction vient du socle (#27).
-local vraieFaction, faction = lib.Faction, "Alliance"
-lib.Faction = function() return faction end
-ItemDB = { vendors = function() return { 15011, 1286, 2000 } end }
-local amis = { [15011] = "AH", [1286] = "AH", [2000] = "H" }
-NpcDB.friendlyToFaction = function(npc) return amis[npc] end
-NegoceDB.flip_absent = { [15011] = "Wagner Hammerstrike" }
-local vend = ns.questieVendors(3857)
-assert(#vend == 1 and vend[1] == 1286, "Wagner écarté, le PNJ de la Horde aussi")
-faction = "Horde"
-vend = ns.questieVendors(3857)
-assert(#vend == 2 and vend[1] == 1286 and vend[2] == 2000, "Horde : les PNJ amicaux pour la Horde, par lib.Faction")
-lib.Faction = vraieFaction
-print("Négoce : marchands absents, faction par le socle OK")
-
 -- Tout relevé passe par le socle : plus de UnitFactionGroup dans le code chargé (#27).
 for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
   assert(not io.open("Negoce/" .. f .. ".lua"):read("*a"):find("UnitFactionGroup", 1, true), f .. ".lua lit UnitFactionGroup")
 end
-print("Négoce : faction lue par le socle seulement OK")
-
--- Alertes HV : charbon habituellement à ~4 pa 60, 40 en sac.
-CreateFrame = function() return { RegisterEvent = noop, SetScript = noop } end
-load("Alerts")
-local H = 3600
-local coalUsual = { { 0, 460, 2000 }, { 6 * H, 450, 1900 }, { 12 * H, 470, 1800 }, { 18 * H, 455, 1700 }, { 24 * H, 700, 300 } }
-local s = ns.sellSignal({ min = 700, qty = 300 }, coalUsual, 125, 40, 0.20, 24 * H)
-assert(s and s.price == 699 and s.usual == 457.5 and s.owned == 40, "charbon à 7 pa : alerte")
-assert(not ns.sellSignal({ min = 500, qty = 300 }, coalUsual, 125, 40, 0.20, 24 * H), "4 pa 99 : pas assez au-dessus")
-assert(not ns.sellSignal({ min = 700, qty = 300 }, coalUsual, 125, 5, 0.20, 24 * H), "5 charbons : moins de 50 pa, pas d'alerte")
-assert(not ns.sellSignal({ min = 700, qty = 300 }, { coalUsual[1], coalUsual[2], coalUsual[5] }, 125, 40, 0.20, 24 * H), "2 scans : habituel inconnu")
-print("Négoce : alertes HV OK")
--- Scan de l'HV lu par le socle : ses alertes partent (lib:QuandReleve « cours de l'HV »).
-local realAlerts, fired = ns.ahAlerts, 0
-ns.ahAlerts = function() fired = fired + 1 end
-AzerothCommune:Signaler("cours de l'HV") -- le scan signale lui-même, plus de crochet (AzerothCommune#41)
-ns.ahAlerts = realAlerts
-assert(fired == 1, "HV lu par le socle : alertes du Négoce")
-print("Négoce : alertes au scan de l'HV OK")
-
--- Alertes HV, de bout en bout par la lib : 30 charbons en sac (lus en direct), 10 à la banque (inventaires), cours
--- et historique (cours de l'HV), revente au marchand (objets).
-local commune = AzerothCommune
-local vraisConteneurs = commune.Conteneurs
-commune.Conteneurs = function(garder) return garder("Backpack") and { Backpack = { items = { { id = 3857, count = 30 } } } } or {} end
-fake.inventaires = { { persos = { ["Moi-Belegard"] = { bank = { Bank = { items = { { id = 3857, count = 10 } } } } } } }, {} }
-local function cours(lignes, scan)
-  return { { objet = function(id) return lignes[id] end, depot = { rate24 = 0.2, checked = "x" },
-    hv = { [commune.MaisonHV()] = scan } }, { provenance = "relevé direct" } }
-end
-fake["cours de l'HV"] = cours({ [3857] = { min = 700, qty = 300, hist = coalUsual, sources = { min = "GameData", hist = "GameData" } },
-  [2678] = { qty = 0, hist = coalUsual, sources = { hist = "GameData" } } }, -- plus en vente : pas d'alerte
-  { time = 24 * H, scanned = "2026-11-19 12:00:00", items = {} })
-local rows = ns.sellRows()
-assert(#rows == 1 and rows[1].id == 3857 and rows[1].price == 699 and rows[1].usual == 457.5, "alerte charbon par la lib")
-assert(rows[1].bags == 30 and rows[1].bank == 10 and rows[1].owned == 40, "sacs + banque")
-fake["cours de l'HV"] = cours({}, nil)
-assert(#ns.sellRows() == 0, "sans scan du socle pour ton HV : pas d'alerte")
--- La maison de l'HV vient de la lib (lib.MaisonHV, sondée), plus d'un appel direct au royaume (Negoce#19).
-fake["cours de l'HV"] = cours({ [3857] = { min = 700, qty = 300, hist = coalUsual, sources = { min = "GameData", hist = "GameData" } } },
-  { time = 24 * H, scanned = "2026-11-19 12:00:00", items = {} })
-local vraieMaison = commune.MaisonHV
-commune.MaisonHV = function() return "Belegard-Horde" end
-assert(#ns.sellRows() == 0, "maison de la lib : pas le scan d'une autre maison")
-commune.MaisonHV = vraieMaison
 assert(not io.open("Negoce/Negoce.lua"):read("*a"):find("GetRealmName", 1, true), "Negoce.lua : appel direct au royaume")
-commune.Conteneurs = vraisConteneurs
-print("Négoce : alertes HV par la lib OK")
+print("Négoce : faction lue par le socle seulement OK")
 
 -- Sacs et date : plus pris dans la base (LibCommune#20) ; les sacs passent par lib.Conteneurs / lib.EstSac.
 assert(acns.containers == nil and acns.isBag == nil and acns.isBank == nil, "la base n'expose plus sa lecture des sacs")
@@ -376,46 +260,13 @@ for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
 end
 print("Négoce : sacs par le socle, plus par la base OK")
 
--- Mécréant, de bout en bout par la lib : un marchand vu en jeu (charbon) et la base VendorData (épices, PNJ 1286) du lot
--- mixte des marchands ; chaque affaire est celle que donne flipPlan sur les mêmes cours.
-local spiceHist = { { 0, 60, 500 }, { 16 * H, 55, 400 }, { 32 * H, 65, 450 }, { 48 * H, 60, 300 } }
-fake.marchands = { {
-  [5001] = { name = "Garyl", zone = "Elwynn", subzone = "Comté-de-l'Or", map = 1429, x = 40, y = 60,
-    items = { { id = 3857, price = 450, stack = 1 }, { id = 2678, price = 99, stack = 5, limited = true } } },
-  [1286] = { provenance = "source externe", items = { { id = 2678, price = 10, stack = 5 } } },
-}, {} } -- lot sans provenance (GameData d'avant les lots) : les marchands vus en jeu
-fake["cours de l'HV"] = cours({
-  [3857] = { min = 1400, qty = 1285, hist = hist, sources = { min = "GameData", hist = "AuctionDB" } },
-  [2678] = { min = 60, qty = 300, hist = spiceHist, sources = { min = "GameData", hist = "GameData" } } },
-  { time = 48 * H, scanned = "2026-11-19 12:00:00", items = {} })
-ItemDB, C_Map.GetBestMapForUnit = nil, noop -- sans Questie : les PNJ de la base ; position inconnue : pas de trajet
-C_Container.GetContainerNumFreeSlots = function() return 100, 0 end
-NegoceDB.flip_reserve = 0
-local deals, m, ahdb, _, money, waiting = ns.flipOpportunities()
-local by = {}
-for _, e in ipairs(deals) do by[e.id] = e end
-assert(#deals == 2 and m.scanned == "2026-11-19 12:00:00" and ahdb and money == 1000000 and waiting == 0, #deals .. " affaire(s)")
-local coal = ns.flipPlan(450, 1, { min = 1400, qty = 1285 }, hist, { sell = 125, stack = 10, rate = 0.2, min = 1 })
-assert(by[3857].where == "Garyl, Comté-de-l'Or" and not by[3857].base and by[3857].point[1] == 1429, "charbon : vu en jeu")
-assert(by[3857].qty == coal.qty and math.abs(by[3857].profit - coal.profit) < 0.01, "charbon : le plan de flipPlan")
-local spice = ns.flipPlan(2, 5, { min = 60, qty = 300 }, spiceHist, { sell = 1, stack = 20, rate = 0.2, min = 1 })
-assert(by[2678].base and by[2678].npcs[1] == 1286 and by[2678].where == "PNJ 1286", "épices : base, le PNJ de la base")
-assert(by[2678].unit == 2 and by[2678].qty == spice.qty and math.abs(by[2678].profit - spice.profit) < 0.01, "épices : le plan de flipPlan")
-print("Négoce : Mécréant par la lib OK")
-
--- /ac export journal | mecreant : la commande du socle trouve les exports déclarés par le Négoce (LibCommune#21).
+-- /ac export journal : la commande du socle trouve les exports déclarés par le Négoce (LibCommune#21).
 local exporte = {}
 local exporter = lib.Exporter
 lib.Exporter = function(data, nom) exporte[#exporte + 1] = { data, nom } end
 NegoceDB.ledger = NegoceDB.ledger or {}
 SlashCmdList.AZEROTHCOMMUNE("export journal")
-local vraieFaction = lib.Faction
-lib.Faction = function() return "Horde" end
-SlashCmdList.AZEROTHCOMMUNE("export mecreant")
-lib.Faction = vraieFaction
 lib.Exporter = exporter
-assert(exporte[2] and exporte[2][1].faction == "Horde", "export mecreant : la faction du socle")
-assert(exporte[2] and exporte[2][2] == "ac-mecreant" and type(exporte[2][1].deals) == "table", "/ac export mecreant")
 assert(exporte[1] and exporte[1][2] == "ac-journal" and exporte[1][1].operations == NegoceDB.ledger, "/ac export journal, image « ac-journal »")
 print("Négoce : exports par /ac export OK")
 

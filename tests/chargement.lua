@@ -15,9 +15,8 @@ test("outils et exports du Négoce déclarés au socle", function()
     local lib = AzerothCommune
     local moi
     for _, r in ipairs(lib.regroupes) do if r.nom == "Négoce" then moi = r end end
-    local labels = {}
-    for _, t in ipairs(moi.outils) do labels[t.libelle] = true end
-    assertTrue(labels["Mécréant"] and labels["Journal"] and labels["Alertes HV"])
+    assertEquals(1, #moi.outils)
+    assertEquals("Journal", moi.outils[1].libelle)
 end)
 
 test("exports du Négoce déclarés au socle : /ac export les liste", function()
@@ -28,39 +27,13 @@ test("exports du Négoce déclarés au socle : /ac export les liste", function()
     assertTrue(ok, tostring(err))
     local tout = table.concat(dits, "\n")
     assertTrue(tout:find("journal", 1, true) ~= nil, "clé journal : " .. tout)
-    assertTrue(tout:find("mecreant", 1, true) ~= nil, "clé mecreant : " .. tout)
+    assertTrue(tout:find("mecreant", 1, true) == nil, "plus de clé mecreant : " .. tout)
 end)
 
-test("Mécréant, Journal et Alertes HV s'ouvrent", function()
-    for _, cmd in ipairs({ "mecreant", "journal", "opportunites" }) do SlashCmdList.NEGOCE(cmd) end
-    assertTrue(NegoceFlipFrame:IsShown())
-    assertTrue(NegoceLedgerFrame:IsShown())
-    assertTrue(NegoceAlertFrame:IsShown())
-    for _, cmd in ipairs({ "mecreant", "journal", "opportunites" }) do SlashCmdList.NEGOCE(cmd) end
-end)
-
-test("Mécréant calcule par lib:Lire, avec les vrais accesseurs du socle (export mecreant)", function()
-    local out
-    for _, e in ipairs(AzerothCommune.Exports()) do if e.cle == "mecreant" then out = e.donnees() end end
-    assertType("table", out.deals)
-    print("Mécréant : " .. #out.deals .. " affaire(s) dans le simulateur")
-end)
-
-test("l'export mecreant prend la faction du socle (#27)", function()
-    local lib, out = AzerothCommune
-    local vraie = lib.Faction
-    lib.Faction = function() return "Horde" end
-    local ok, err = pcall(function()
-        for _, e in ipairs(lib.Exports()) do if e.cle == "mecreant" then out = e.donnees() end end
-    end)
-    lib.Faction = vraie
-    assertTrue(ok, tostring(err))
-    assertEquals("Horde", out.faction)
-end)
-
-test("sacs lus par le socle (LibCommune#20)", function()
-    local lib = AzerothCommune
-    assertType("table", lib.Conteneurs(lib.EstSac))
+test("Mécréant et Alertes HV retirés : ni fenêtre ni commande", function()
+    for _, cmd in ipairs({ "mecreant", "opportunites", "alertes", "absents" }) do SlashCmdList.NEGOCE(cmd) end
+    assertNil(NegoceFlipFrame)
+    assertNil(NegoceAlertFrame)
 end)
 
 test("Journal : une opération sous le GUID du perso et une d'avant (ancien texte) s'affichent", function()

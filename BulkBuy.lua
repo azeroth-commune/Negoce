@@ -12,7 +12,6 @@ local function merchantIndex(id)
     if GetMerchantItemID(i) == id then return i end
   end
 end
-ns.merchantIndex = merchantIndex
 
 -- Unités de cet objet qui tiennent encore dans les sacs (cases vides des sacs ordinaires + piles entamées).
 function ns.freeUnits(id, stack)

@@ -45,7 +45,7 @@ end
 
 local sellPrice = ns.sellPrice
 
--- Dépôt selon la règle mesurée (Flip.lua) : 20 % du prix de revente pour 24 h sur Forever, plus de minimum à 1 pa ;
+-- Dépôt selon la règle mesurée : 20 % du prix de revente pour 24 h sur Forever, plus de minimum à 1 pa ;
 -- taux et minimum relevés par le socle (depot des cours de l'HV).
 local function deposit(id, duration, qty)
   local hv = ns.lire("cours de l'HV")
@@ -438,7 +438,7 @@ local function build()
       root:CreateRadio(p[2], function(k) return frame.period == k end, function(k) frame.period = k; refresh() end, i)
     end
   end)
-  -- Les deux vues : des onglets en haut, après la période (leur propre cadre : les onglets du bas sont ceux de la fenêtre).
+  -- Les deux vues : des onglets en haut, après la période.
   frame.vues = CreateFrame("Frame", nil, frame)
   frame.vues:SetAllPoints()
   frame.vues.Tabs = {}
@@ -461,7 +461,6 @@ local function build()
   frame.status:SetPoint("BOTTOMRIGHT", -14, 10)
   frame.status:SetJustifyH("LEFT")
   frame:SetScript("OnShow", refresh)
-  ns.onglets(frame, 2)
 end
 
 function ns.toggleLedgerWindow()

@@ -2,11 +2,9 @@
 ## Title: Négoce
 ## Category: Auction House
 ## Category-frFR: Ventes
-## Notes: Exploration privée du négoce à l'hôtel des ventes : Mécréant (acheter chez un marchand, revendre à l'HV), Journal de tes opérations, Alertes HV, achat en lot chez un marchand (Alt + clic). Lit les données relevées par le socle Azeroth Commune (et ses fournisseurs). /negoce
+## Notes: Exploration privée du négoce à l'hôtel des ventes : Journal de tes opérations, achat en lot chez un marchand (Alt + clic). Lit les données relevées par le socle Azeroth Commune (et ses fournisseurs). /negoce
 ## Dependencies: AzerothCommune
 ## SavedVariables: NegoceDB
 Negoce.lua
-Flip.lua
 Ledger.lua
-Alerts.lua
 BulkBuy.lua
