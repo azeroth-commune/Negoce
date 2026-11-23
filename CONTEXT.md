@@ -28,6 +28,43 @@ _Avoid_: autoconsommation
 Toutes les opérations d'un objet, dans l'ordre et sur tout son historique, avec son bilan et le nombre de mises en vente par vente.
 _Avoid_: historique, timeline
 
+### Le négoce à l'HV
+
+**Achat-revente**:
+Acheter à l'HV ce qui est en vente sous son cours habituel, pour le remettre en vente au cours.
+_Avoid_: flip (Mécréant achète chez un marchand, pas à l'HV)
+
+**Moment**:
+Un jour de la semaine et une tranche horaire : les prix de l'HV ont leurs habitudes (plus cher en semaine, moins cher le week-end, selon l'heure).
+
+**Cours habituel**:
+La médiane des prix les plus bas d'un objet au même moment de la semaine, ou sur les 7 derniers jours quand ce moment manque de relevés.
+_Avoid_: prix moyen, prix du marché
+
+**Prix de revente**:
+Le premier quartile des prix les plus bas au même moment : le marché est resté au-dessus trois fois sur quatre ; c'est le prix d'une mise en vente qui part.
+
+**Séance**:
+Une visite à l'HV : le bilan des ordres précédents, puis la liste des ordres calculés sur le scan du moment.
+
+**Ordre**:
+Un coup à jouer pendant une séance (acheter jusqu'à un prix et une quantité, mettre en vente à un prix, garder, baisser ou solder, envoyer de l'or au perso banque) ; il ne vaut que pour cette séance.
+_Avoid_: move, conseil
+
+**Lot**:
+Les unités achetées à l'HV pour un ordre d'achat ; son résultat, ce que rapportent les ventes de cet objet qui suivent (dans l'ordre, jusqu'à sa quantité), moins l'achat et les dépôts. Seul le résultat d'un lot fait bouger la mise.
+
+**Rendez-vous**:
+Un moment à venir où un objet devrait être bon à acheter ou à vendre, annoncé en fin de séance ; indicatif, rien n'est programmé.
+
+**Mise**:
+L'or que les ordres peuvent engager, ce que le joueur peut se permettre de perdre : grandit de la moitié de chaque gain réalisé, baisse de chaque perte, jamais regonflée par le mis de côté.
+_Avoid_: capital, fond de roulement
+
+**Mis de côté**:
+L'autre moitié de chaque gain réalisé, retirée du jeu pour de bon.
+_Avoid_: réserve (le fond de roulement de Mécréant)
+
 ## Limites connues
 
 - Le stock à coût connu fait la moyenne quand il mélange du récolté et de l'acheté, et dérive quand des objets partent par courrier ou par échange.
