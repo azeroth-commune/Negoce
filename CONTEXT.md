@@ -2,6 +2,10 @@
 
 Acheter, fabriquer, revendre, et juger après coup ce qui a rapporté.
 
+## Règle : le joueur clique
+
+Le négoce à l'HV est une activité normale du jeu ; ce qui est interdit, c'est l'automatisation. Rien dans le Négoce ni dans `tools/negoce.py` n'achète, ne met en vente ni n'annule à la place du joueur : l'outil calcule hors du jeu (sauvegarde du socle, prix publics de forever-ah), le joueur clique chaque achat et chaque mise en vente. Pas non plus de vente d'or contre de l'argent réel.
+
 ## Language
 
 ### Le Journal
