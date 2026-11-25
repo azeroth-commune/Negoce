@@ -360,7 +360,7 @@ local function count(v) return (v and v > 0) and tostring(v) or "|cff666666–|r
 local function avg(total, n) if n and n > 0 then return total / n end end
 
 local BY_ITEM = {
-  { key = "item", title = "Objet", w = 170, asc = true, get = itemName, fmt = itemText, icon = itemIcon,
+  { key = "item", title = "Objet", w = 170, asc = true, extensible = true, get = itemName, fmt = itemText, icon = itemIcon,
     tip = "Clic sur une ligne : le tracé de l'objet, sur tout son historique." },
   { key = "bought", title = "Acheté", w = 46, align = "RIGHT", get = function(s) return s.bought end, fmt = count },
   { key = "buyAvg", title = "Prix moy.", w = 60, align = "RIGHT", get = function(s) return avg(s.spent, s.bought) end,
@@ -388,7 +388,8 @@ local OPS = {
     fmt = function(v) return v end },
   { key = "kind", title = "Opération", w = 96, asc = true, get = function(e) return KIND[e.kind] or e.kind end,
     fmt = function(v, e) return (e.money or 0) >= 0 and v or ("|cffcccccc" .. v .. "|r") end },
-  { key = "item", title = "Objet", w = 170, asc = true, get = itemName, fmt = itemText, icon = itemIcon },
+  { key = "item", title = "Objet", w = 170, asc = true, extensible = true, get = itemName, fmt = itemText,
+    icon = itemIcon },
   { key = "qty", title = "Qté", w = 40, align = "RIGHT", get = function(e) return e.qty end },
   { key = "unit", title = "Prix/u", w = 60, align = "RIGHT",
     get = function(e) return (e.qty or 0) > 0 and math.abs(e.money or 0) / e.qty or nil end, fmt = lib.ArgentCourt },
@@ -458,7 +459,7 @@ local function build()
   frame:SetWidth(math.max(w1, w2) + 50)
   frame.status = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   frame.status:SetPoint("BOTTOMLEFT", 14, 10)
-  frame.status:SetPoint("BOTTOMRIGHT", -14, 10)
+  frame.status:SetPoint("BOTTOMRIGHT", -26, 10) -- pas sous la poignée
   frame.status:SetJustifyH("LEFT")
   frame:SetScript("OnShow", refresh)
 end
