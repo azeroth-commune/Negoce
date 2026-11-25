@@ -428,7 +428,7 @@ local function refresh()
 end
 
 local function build()
-  frame = lib.Fenetre("NegoceLedgerFrame", "Journal", 600, 460)
+  frame = lib.Fenetre("NegoceLedgerFrame", "Journal", 600, 300) -- 300 : le tableau défile
   frame.period, frame.view = 2, 1
   -- La période : un menu déroulant, la période choisie écrite dessus (skill ui-addon).
   local period = CreateFrame("DropdownButton", nil, frame, "WowStyle1DropdownTemplate")
