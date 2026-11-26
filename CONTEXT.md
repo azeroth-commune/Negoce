@@ -64,6 +64,12 @@ Les unités achetées à l'HV pour un ordre d'achat ; son résultat, ce que rapp
 **Rendez-vous**:
 Un moment à venir où un objet devrait être bon à acheter ou à vendre, annoncé en fin de séance quand il s'écarte d'au moins 10 % de son niveau ; indicatif, rien n'est programmé, et le gain réel est plutôt la moitié de l'écart annoncé.
 
+**Famille**:
+Les objets dont les prix bougent ensemble : même classe, même sous-classe, même tranche de 10 niveaux. Une famille n'engage jamais plus de 40 % de la mise, lots en cours compris.
+
+**Solder**:
+Vendre un lot au prix du moins cher sans attendre la revente : quand il est revenu 3 fois (1 fois pour ce qui se vend à l'unité), ou quand, passé 72 h, son stock dépasse une journée de ventes à notre part de la tête de file. Jamais au creux avant 72 h.
+
 **Mise**:
 L'or que les ordres peuvent engager, ce que le joueur peut se permettre de perdre : grandit de la moitié de chaque gain réalisé, baisse de chaque perte, jamais regonflée par le mis de côté.
 _Avoid_: capital, fond de roulement
