@@ -39,14 +39,17 @@ Acheter à l'HV ce qui est en vente sous son cours habituel, pour le remettre en
 _Avoid_: flip (Mécréant achète chez un marchand, pas à l'HV)
 
 **Moment**:
-Un jour de la semaine et une tranche horaire : les prix de l'HV ont leurs habitudes (plus cher en semaine, moins cher le week-end, selon l'heure).
+Une tranche horaire (et, une fois établi sur 6 semaines, un jour de la semaine) : les prix de l'HV ont leurs habitudes. Le cycle de l'heure est celui de tout le marché (profil commun par palier de prix : le moins cher le soir et la nuit, quand l'offre s'empile ; le plus cher en fin de matinée et début d'après-midi) ; objet par objet, quelques jours de relevés ne donnent que du bruit.
 
 **Cours habituel**:
-La médiane des prix les plus bas d'un objet au même moment de la semaine, ou sur les 7 derniers jours quand ce moment manque de relevés.
+Le niveau d'un objet ramené au moment présent : médiane de ses prix les plus bas sur les 72 dernières heures (moments retirés), corrigée de la moitié de sa propre pente sur 7 jours (bornée à ±10 %). Une mémoire courte : en déflation, une médiane sur 7 jours prend la baisse pour une affaire.
 _Avoid_: prix moyen, prix du marché
 
 **Prix de revente**:
-Le premier quartile des prix les plus bas au même moment : le marché est resté au-dessus trois fois sur quatre ; c'est le prix d'une mise en vente qui part.
+Le premier quartile des prix les plus bas des 7 jours, avancé le long de la pente de l'objet, au meilleur moment des 3 jours à venir : le marché devrait rester au-dessus trois fois sur quatre ; c'est le prix d'une mise en vente qui part.
+
+**Afflux d'offre**:
+La quantité en vente d'un objet à 1,5 fois ou plus sa médiane des 72 h : du stock bon marché qui s'empile, signe d'un changement de niveau plutôt que d'une pression passagère ; on n'achète pas. À l'inverse, un creux dont le stock bon marché part est le meilleur achat.
 
 **Séance**:
 Une visite à l'HV : le bilan des ordres précédents, puis la liste des ordres calculés sur le scan du moment.
@@ -59,7 +62,7 @@ _Avoid_: move, conseil
 Les unités achetées à l'HV pour un ordre d'achat ; son résultat, ce que rapportent les ventes de cet objet qui suivent (dans l'ordre, jusqu'à sa quantité), moins l'achat et les dépôts. Seul le résultat d'un lot fait bouger la mise.
 
 **Rendez-vous**:
-Un moment à venir où un objet devrait être bon à acheter ou à vendre, annoncé en fin de séance ; indicatif, rien n'est programmé.
+Un moment à venir où un objet devrait être bon à acheter ou à vendre, annoncé en fin de séance quand il s'écarte d'au moins 10 % de son niveau ; indicatif, rien n'est programmé, et le gain réel est plutôt la moitié de l'écart annoncé.
 
 **Mise**:
 L'or que les ordres peuvent engager, ce que le joueur peut se permettre de perdre : grandit de la moitié de chaque gain réalisé, baisse de chaque perte, jamais regonflée par le mis de côté.
