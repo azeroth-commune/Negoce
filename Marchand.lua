@@ -412,5 +412,10 @@ ev:SetScript("OnEvent", function(_, event, a1)
     if a and event == "AUCTION_HOUSE_AUCTION_CREATED" then a.o.reste = math.max(0, a.o.reste - a.q) end
     if a then rechercher(a.o.id, true) end
     rafraichir()
-  else rafraichir() end -- sacs à jour
+  else -- sacs à jour : un ordre sans prix (pile verrouillée pendant sa pose, objet arrivé depuis) est recherché
+    if hvOuverte then
+      for _, o in ipairs(ordres()) do if o.reste > 0 and not marche[o.id] then rechercher(o.id) end end
+    end
+    rafraichir()
+  end
 end)

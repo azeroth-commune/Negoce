@@ -354,3 +354,38 @@ test("erreur de l'HV après un clic : l'attente se libère, l'objet est recherch
     finir()
     assertTrue(ok, tostring(err))
 end)
+
+test("pile verrouillée pendant la pose : quand les sacs changent, l'objet sans prix est recherché", function()
+    local ok, err = pcall(function()
+        preparer()
+        reponseMarchandise(A, { { 120, 50 } })
+        reponseMarchandise(B_, { { 250, 40 } })
+        reponseObjet(C, { { 80, 1 } })
+        reponseObjet(D, { { 80, 1 } })
+        reponseMarchandise(E, {})
+        reponseMarchandise(G, { { 150, 5 } })
+        bouton(G):Click() -- 4 posés sur 9
+        local info = C_Container.GetContainerItemInfo
+        bouchon(C_Container, "GetContainerItemInfo", function(bag, slot) -- la pile posée, encore verrouillée
+            local it = info(bag, slot)
+            if it and it.itemID == G then return { itemID = G, stackCount = 4, isLocked = true } end
+            return it
+        end)
+        local n = #requetes
+        FireEvent("AUCTION_HOUSE_AUCTION_CREATED", 1)
+        pret()
+        assertEquals(n, #requetes, "pile verrouillée : pas de recherche")
+        bouchon(C_Container, "GetContainerItemInfo", function(bag, slot) -- 5 de plus reçus (courrier), libres
+            local it = info(bag, slot)
+            if it and it.itemID == G then return { itemID = G, stackCount = 5 } end
+            return it
+        end)
+        FireEvent("BAG_UPDATE_DELAYED")
+        pret()
+        assertEquals(G, requetes[#requetes], "recherché quand les sacs changent")
+        reponseMarchandise(G, { { 150, 5 } })
+        assertEquals("Poser 5 × " .. P(150), bouton(G):GetText())
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
