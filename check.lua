@@ -173,6 +173,18 @@ assert(#calls == 3 and calls[1] == 20 and calls[3] == 20, "3 piles de 20")
 assert(printed[#printed]:find("60 acheté") and printed[#printed]:find("sacs pleins"), printed[#printed])
 print("Négoce : achat en gros OK")
 
+-- Mode marchand (#41) : la ligne de la séance, une seule version lue (le reste passe par le simulateur, tests/marchand.lua).
+strtrim = strtrim or function(t) return (t:gsub("^%s+", ""):gsub("%s+$", "")) end
+load("Marchand")
+local o = ns.lireLigneMarchand(" NEGOCE1 V=2589:20:150,2592:5:30000 ")
+assert(#o == 2 and o[1].id == 2589 and o[1].qte == 20 and o[1].plancher == 150 and o[1].reste == 20 and o[2].plancher == 30000)
+assert(#ns.lireLigneMarchand("NEGOCE1 V=") == 0, "liste vide : la séance n'a rien à vendre")
+for _, l in ipairs({ "NEGOCE0 V=1:1:1", "NEGOCE2 V=1:1:1", "V=1:1:1", "NEGOCE1 V=1:1", "NEGOCE1 V=1:0:5", "NEGOCE1 A=1:1:1" }) do
+  local r, pourquoi = ns.lireLigneMarchand(l)
+  assert(r == nil and pourquoi, l)
+end
+print("Négoce : ligne du mode marchand OK")
+
 
 -- Ventes vues dans l'onglet « Ventes » de l'HV : 26 charbons à 4 pa 63 (total 12 038), inscrits tout de suite.
 Enum = Enum or {}

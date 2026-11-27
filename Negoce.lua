@@ -3,7 +3,8 @@
 -- connues), jamais les tables du socle ni d'AuctionDB (Negoce#1). Ses outils et ses exports sont déclarés au socle (lib.Regrouper).
 --   Journal (Ledger.lua)        tes achats, ventes, mises en vente et retours, avec le bilan par objet
 --   Achat en lot (BulkBuy.lua)  Alt + clic sur un article du marchand
--- Données propres (NegoceDB) : le journal, les tris des tableaux.
+--   Mode marchand (Marchand.lua) sur le perso de négoce : les ordres de vente de la séance, dans une fenêtre à l'HV
+-- Données propres (NegoceDB) : le journal, les tris des tableaux, le mode marchand de chaque perso.
 local _, ns = ...
 -- Ce que le Négoce lit : le socle ne relève que les types auxquels un add-on a souscrit (GameData#4).
 local lib = AzerothCommune
@@ -45,6 +46,7 @@ f:SetScript("OnEvent", function(_, _, name) if name == "Negoce" then ns.onLoaded
 -- export, déclaré au socle (Diagnostic le liste ; /ac export journal) ; /negoce.
 lib.Regrouper({ nom = "Négoce", dossier = "Negoce", icone = "Interface\\Icons\\INV_Misc_Coin_02",
   ouvrir = function() ns.toggleLedgerWindow() end, store = function() return NegoceDB end,
+  reglages = function(page, ancre) ns.reglagesMarchand(page, ancre) end,
   outils = {
     { libelle = "Journal", ouvrir = function() ns.toggleLedgerWindow() end, fenetre = "NegoceLedgerFrame" },
   },
@@ -58,7 +60,8 @@ SlashCmdList.NEGOCE = function(msg)
   local cmd = (msg or ""):match("^%s*(%S*)"):lower()
   if cmd == "journal" then return ns.toggleLedgerWindow() end
   if cmd == "stop" then return ns.stopBulkBuy() end
-  print("Négoce : /negoce journal | stop (achat en lot)")
+  if cmd == "marchand" then return ns.basculerMarchand() end
+  print("Négoce : /negoce journal | stop (achat en lot) | marchand (ce perso fait le négoce : ses ventes à l'HV)")
   print("  Alt + clic sur un article du marchand : achat en lot. Export : /ac export journal")
   for name, err in pairs(NegoceDB.errors) do print("  erreur", name, err) end
 end
