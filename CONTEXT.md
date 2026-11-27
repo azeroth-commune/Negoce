@@ -55,8 +55,19 @@ La quantité en vente d'un objet à 1,5 fois ou plus sa médiane des 72 h : du s
 Une visite à l'HV : le bilan des ordres précédents, puis la liste des ordres calculés sur le scan du moment.
 
 **Ordre**:
-Un coup à jouer pendant une séance (acheter jusqu'à un prix et une quantité, mettre en vente à un prix, garder, baisser ou solder, envoyer de l'or au perso banque) ; il ne vaut que pour cette séance.
+Un coup à jouer pendant une séance (acheter jusqu'à un prix et une quantité, mettre en vente au-dessus d'un plancher, garder, baisser ou solder, envoyer de l'or au perso banque) ; il ne vaut que pour cette séance.
 _Avoid_: move, conseil
+
+**Perso de négoce**:
+Le perso, choisi par le joueur, qui tient la mise et les lots et fait toutes les ventes à l'HV (aujourd'hui Durgan) ; le Journal tourne sur tous les persos, le mode marchand seulement sur lui.
+
+**Mode marchand**:
+Ce que le Négoce montre seulement sur le perso de négoce : à l'HV, les ordres de la séance, un bouton par ordre qui le pose en un clic.
+_Avoid_: mode trader
+
+**Plancher**:
+Le prix sous lequel un ordre de vente ne vend pas, fixé par la séance, qui décide seule de vendre ou non : la mise en vente se fait à l'HV, au moment du clic, au moins cher en vente (aligné, ou 1 pc dessous pour ce qui se vend à l'unité), sans jamais descendre sous le plancher ; un marché plus bas que lui, et l'annonce est posée au plancher, au-dessus du moins cher (c'est le cas voulu d'une mise en vente à la revente).
+_Avoid_: prix minimum, prix de vente
 
 **Lot**:
 Les unités achetées à l'HV pour un ordre d'achat ; son résultat, ce que rapportent les ventes de cet objet qui suivent (dans l'ordre, jusqu'à sa quantité), moins l'achat et les dépôts. Seul le résultat d'un lot fait bouger la mise.
