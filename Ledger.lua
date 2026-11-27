@@ -80,11 +80,22 @@ end)
 
 ---------------------------------------------------------------------------------------------------
 -- Hôtel des ventes
+-- Une mise en vente n'est inscrite qu'une fois créée par le jeu (AUCTION_HOUSE_AUCTION_CREATED, #44) : en attente d'ici
+-- là, oubliée si le jeu la refuse (AUCTION_HOUSE_POST_ERROR), si l'HV ferme, ou si elle attendait une confirmation
+-- (AUCTION_HOUSE_POST_WARNING, maintenance) et qu'une nouvelle pose la remplace (le jeu ne garde que la dernière).
+-- ponytail: une création = la pose la plus ancienne en attente ; si le jeu envoyait une création par annonce pour un
+-- PostItem de plusieurs objets alors qu'une autre pose attend, elle lui serait comptée (poses une par une : jamais vu).
+local poses = {} -- { { id, qty, money, extra, aConfirmer } }, dans l'ordre des appels
+local function poser(id, qty, dep, extra)
+  for i = #poses, 1, -1 do if poses[i].aConfirmer then table.remove(poses, i) end end
+  poses[#poses + 1] = { id = id, qty = qty, money = -dep, extra = extra }
+end
+
 hooksecurefunc(C_AuctionHouse, "PostCommodity", function(item, duration, quantity, unitPrice)
   pcall(function()
     local id = C_Item.GetItemID(item)
     local dep = C_AuctionHouse.CalculateCommodityDeposit(id, duration, quantity) or deposit(id, duration, quantity)
-    log("mise_hv", id, quantity, -dep, { unit = unitPrice, duration = duration, deposit = dep })
+    poser(id, quantity, dep, { unit = unitPrice, duration = duration, deposit = dep })
   end)
 end)
 
@@ -92,7 +103,7 @@ hooksecurefunc(C_AuctionHouse, "PostItem", function(item, duration, quantity, bi
   pcall(function()
     local id = C_Item.GetItemID(item)
     local dep = deposit(id, duration, 1) * quantity -- objet non empilable : une annonce par objet
-    log("mise_hv", id, quantity, -dep, { unit = buyout or bid, duration = duration, deposit = dep })
+    poser(id, quantity, dep, { unit = buyout or bid, duration = duration, deposit = dep })
   end)
 end)
 
@@ -216,8 +227,18 @@ local f = CreateFrame("Frame")
 f:RegisterEvent("MAIL_INBOX_UPDATE")
 f:RegisterEvent("COMMODITY_PRICE_UPDATED")
 f:RegisterEvent("OWNED_AUCTIONS_UPDATED")
+for _, e in ipairs({ "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_POST_WARNING", "AUCTION_HOUSE_CLOSED" }) do
+  f:RegisterEvent(e)
+end
 f:SetScript("OnEvent", function(_, event, a1, a2)
-  if event == "COMMODITY_PRICE_UPDATED" then
+  if event == "AUCTION_HOUSE_AUCTION_CREATED" then
+    local p = table.remove(poses, 1)
+    if p then log("mise_hv", p.id, p.qty, p.money, p.extra) end
+  elseif event == "AUCTION_HOUSE_POST_ERROR" then table.remove(poses, 1)
+  elseif event == "AUCTION_HOUSE_POST_WARNING" then
+    if poses[#poses] then poses[#poses].aConfirmer = true end
+  elseif event == "AUCTION_HOUSE_CLOSED" then poses = {}
+  elseif event == "COMMODITY_PRICE_UPDATED" then
     if buying then quote[buying] = a2 end -- prix total de l'achat en cours
   elseif event == "OWNED_AUCTIONS_UPDATED" then
     local ok, err = pcall(scanOwned)

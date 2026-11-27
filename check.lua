@@ -215,10 +215,23 @@ print("Négoce : perso du journal par GUID OK")
 -- Dépôt d'une mise en vente que le jeu ne chiffre pas : taux du dépôt relevé (cours de l'HV) × revente (objets).
 fake.objets = { { [3857] = { name = "Charbon", price = 125, stack = 10 }, [2678] = { name = "Epices douces", price = 1, stack = 20 } }, {} }
 fake["cours de l'HV"] = { { objet = function() end, depot = { rate24 = 0.2, checked = "x" }, hv = {} }, {} }
+local n0 = #NegoceDB.ledger
 C_AuctionHouse.PostCommodity(3857, 2, 10, 500)
+assert(#NegoceDB.ledger == n0, "pas inscrite avant que le jeu ne la crée")
+lf.fn(lf, "AUCTION_HOUSE_AUCTION_CREATED")
 local posted = NegoceDB.ledger[#NegoceDB.ledger]
 assert(posted.kind == "mise_hv" and posted.deposit == 250, "dépôt : 20 % de 125 × 10 (" .. tostring(posted.deposit) .. ")")
 print("Négoce : dépôt du journal par la lib OK")
+-- Mise en vente inscrite à sa création (#44) : refusée, abandonnée à la confirmation ou HV fermée, rien au Journal.
+n0 = #NegoceDB.ledger
+C_AuctionHouse.PostCommodity(3857, 2, 3, 500); lf.fn(lf, "AUCTION_HOUSE_POST_ERROR"); lf.fn(lf, "AUCTION_HOUSE_AUCTION_CREATED")
+assert(#NegoceDB.ledger == n0, "refusée : rien")
+C_AuctionHouse.PostCommodity(3857, 2, 4, 500); lf.fn(lf, "AUCTION_HOUSE_POST_WARNING") -- confirmation abandonnée…
+C_AuctionHouse.PostCommodity(3857, 2, 5, 500); lf.fn(lf, "AUCTION_HOUSE_AUCTION_CREATED") -- … une autre pose la remplace
+assert(#NegoceDB.ledger == n0 + 1 and NegoceDB.ledger[#NegoceDB.ledger].qty == 5, "seule la pose créée")
+C_AuctionHouse.PostCommodity(3857, 2, 6, 500); lf.fn(lf, "AUCTION_HOUSE_CLOSED"); lf.fn(lf, "AUCTION_HOUSE_AUCTION_CREATED")
+assert(#NegoceDB.ledger == n0 + 1, "HV fermée : oubliée")
+print("Négoce : mise en vente inscrite à sa création OK")
 -- Facture du courrier (#7) : elle confirme la vente de l'onglet HV ; or pris, l'argent du courrier passe à 0 et sa clé
 -- change : relue, elle ne doit pas inscrire une deuxième vente à 0.
 local mailMoney = 11986
