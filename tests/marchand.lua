@@ -120,3 +120,160 @@ test("⚙ → Vider la liste", function()
     hv(false)
     mode(false)
 end)
+
+---------------------------------------------------------------------------------------------------
+-- Prix et mise en vente en un clic (#42) : sacs, statut marchandise, recherches et réponses de l'HV simulés ici.
+local B = {} -- bouchons posés par un test, levés à la fin
+local function bouchon(t, k, v) B[#B + 1] = { t, k, t[k] }; t[k] = v end
+local function lever() for i = #B, 1, -1 do B[i][1][B[i][2]] = B[i][3] end; B = {} end
+
+-- Chaque appel de mise en vente, noté (hooksecurefunc : le crochet du Journal reste en place).
+local poses = {}
+hooksecurefunc(C_AuctionHouse, "PostCommodity", function(loc, duree, q, prix) poses[#poses + 1] = { "PostCommodity", loc, duree, q, prix } end)
+hooksecurefunc(C_AuctionHouse, "PostItem", function(loc, duree, q, mise, rachat) poses[#poses + 1] = { "PostItem", loc, duree, q, rachat } end)
+
+-- sac = { { id, quantité }, … } : une pile par objet dans le sac 0 ; marchandises = { [id] = true } (le reste se vend à l'unité).
+local requetes
+local function monde(sac, marchandises)
+    local cases = {}
+    for i, s in ipairs(sac) do cases[i] = { itemID = s[1], stackCount = s[2] } end
+    local function idDe(loc) local _, slot = loc:GetBagAndSlot() return cases[slot] and cases[slot].itemID end
+    bouchon(C_Container, "GetContainerNumSlots", function(bag) return bag == 0 and #cases or 0 end)
+    bouchon(C_Container, "GetContainerItemInfo", function(bag, slot) return bag == 0 and cases[slot] or nil end)
+    bouchon(C_AuctionHouse, "GetItemCommodityStatus", function(loc)
+        return marchandises[idDe(loc)] and Enum.ItemCommodityStatus.Commodity or Enum.ItemCommodityStatus.Item
+    end)
+    bouchon(C_Item, "GetItemID", function(loc) return type(loc) == "table" and loc.GetBagAndSlot and idDe(loc) or loc end)
+    bouchon(C_AuctionHouse, "CalculateCommodityDeposit", function(_, _, q) return 12 * q end)
+    bouchon(C_AuctionHouse, "CalculateItemDeposit", function() return 40 end)
+    bouchon(C_AuctionHouse, "IsThrottledMessageSystemReady", function() return true end)
+    requetes = {}
+    bouchon(C_AuctionHouse, "SendSearchQuery", function(cle) requetes[#requetes + 1] = cle.itemID end)
+    poses = {}
+end
+
+-- La réponse de l'HV à la recherche d'un objet : annonces = { { prix unitaire, quantité, à moi }, … }.
+local function reponseMarchandise(id, annonces)
+    bouchon(C_AuctionHouse, "GetNumCommoditySearchResults", function(i) return i == id and #annonces or 0 end)
+    bouchon(C_AuctionHouse, "GetCommoditySearchResultInfo", function(i, k)
+        local a = i == id and annonces[k]
+        return a and { itemID = id, unitPrice = a[1], quantity = a[2], containsOwnerItem = a[3] or false, numOwnerItems = a[3] and a[2] or 0 }
+    end)
+    FireEvent("COMMODITY_SEARCH_RESULTS_UPDATED", id)
+end
+local function reponseObjet(id, annonces)
+    bouchon(C_AuctionHouse, "GetNumItemSearchResults", function(k) return k.itemID == id and #annonces or 0 end)
+    bouchon(C_AuctionHouse, "GetItemSearchResultInfo", function(k, i)
+        local a = k.itemID == id and annonces[i]
+        return a and { itemKey = k, buyoutAmount = a[1], quantity = 1, containsOwnerItem = a[3] or false }
+    end)
+    FireEvent("ITEM_SEARCH_RESULTS_UPDATED", C_AuctionHouse.MakeItemKey(id))
+end
+
+local function bouton(id)
+    for _, l in ipairs(lignes()) do if l.id == id then return l.poser end end
+end
+local function ligne(id)
+    for _, l in ipairs(lignes()) do if l.id == id then return l end end
+end
+local P = AzerothCommune.Argent
+
+local A, B_, C, D, E, F, G = 2589, 2592, 2771, 4306, 2318, 5000, 2319
+local function preparer()
+    mode(true)
+    monde({ { A, 20 }, { B_, 10 }, { C, 3 }, { D, 3 }, { E, 10 }, { G, 4 } }, { [A] = true, [B_] = true, [E] = true, [G] = true })
+    hv(true)
+    coller(("NEGOCE1 V=%d:6:100,%d:5:300,%d:3:50,%d:3:50,%d:4:100,%d:2:100,%d:9:100"):format(A, B_, C, D, E, F, G))
+end
+local function finir() hv(false); mode(false); lever() end
+
+test("recherches une à une, puis le prix et l'état sur chaque bouton", function()
+    local ok, err = pcall(function()
+        preparer()
+        assertEquals(1, #requetes, "une recherche à la fois")
+        assertEquals(A, requetes[1])
+        assertEquals("Recherche...", bouton(A):GetText())
+        assertTrue(not bouton(A):IsEnabled(), "pas de prix : pas de pose")
+        reponseMarchandise(A, { { 120, 50 }, { 130, 10 } })         -- moins cher au-dessus du plancher : aligné
+        assertEquals(B_, requetes[2], "la suivante après la réponse")
+        reponseMarchandise(B_, { { 250, 40 } })                     -- sous le plancher : au plancher, au-dessus
+        reponseObjet(C, { { 80, 1, true }, { 90, 1 } })             -- l'annonce la moins chère est à moi : pas de coupe
+        reponseObjet(D, { { 80, 1 }, { 95, 1 } })                   -- à l'unité : 1 pc dessous
+        reponseMarchandise(E, {})                                   -- personne : le plancher
+        reponseMarchandise(F, { { 500, 1 } })
+        reponseMarchandise(G, { { 150, 5 } })                       -- 4 dans les sacs pour 9 : plafonné
+        assertEquals(table.concat({ A, B_, C, D, E, F, G }, ","), table.concat(requetes, ","))
+        assertEquals("Poser 6 × " .. P(120), bouton(A):GetText())
+        assertEquals("Poser 5 × " .. P(300) .. " (au-dessus)", bouton(B_):GetText())
+        assertEquals("Poser 1 / 3 à " .. P(80), bouton(C):GetText())
+        assertEquals("Poser 1 / 3 à " .. P(79), bouton(D):GetText())
+        assertEquals("Poser 4 × " .. P(100), bouton(E):GetText())
+        assertEquals("pas dans les sacs", bouton(F):GetText())
+        assertTrue(not bouton(F):IsEnabled(), "absent des sacs : grisé")
+        assertEquals("Poser 4 × " .. P(150) .. " (sacs)", bouton(G):GetText())
+        assertTrue(bouton(A):IsEnabled())
+        -- Le dépôt dans la bulle du bouton.
+        bouton(A):GetScript("OnEnter")(bouton(A))
+        local bulle = {}
+        for i = 1, GameTooltip:NumLines() do bulle[#bulle + 1] = _G["GameTooltipTextLeft" .. i]:GetText() or "" end
+        GameTooltip:Hide()
+        bulle = table.concat(bulle, "\n")
+        assertTrue(bulle:find("Dépôt (24 h) : " .. P(72), 1, true) ~= nil, bulle)
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
+test("clic : un seul PostCommodity (quantité, prix, 24 h), puis fait et au Journal", function()
+    local ok, err = pcall(function()
+        preparer()
+        reponseMarchandise(A, { { 120, 50 } })
+        local n = #(NegoceDB.ledger or {})
+        bouton(A):Click()
+        assertEquals(1, #poses, "un clic, un appel")
+        local p = poses[1]
+        assertEquals("PostCommodity", p[1])
+        assertEquals(2, p[3], "24 h")
+        assertEquals(6, p[4])
+        assertEquals(120, p[5])
+        assertEquals(A, C_Item.GetItemID(p[2]), "l'objet pris dans les sacs")
+        assertTrue(not bouton(A):IsEnabled(), "en attente de la pose")
+        local e = NegoceDB.ledger[#NegoceDB.ledger]
+        assertEquals(n + 1, #NegoceDB.ledger)
+        assertEquals("mise_hv", e.kind)
+        assertEquals(A, e.id)
+        assertEquals(72, e.deposit)
+        FireEvent("AUCTION_HOUSE_AUCTION_CREATED", 1)
+        FireEvent("AUCTION_HOUSE_THROTTLED_SYSTEM_READY") -- le jeu accepte la recherche suivante
+        assertEquals(A, requetes[#requetes], "l'objet recherché à nouveau")
+        assertEquals("0 / 6", ligne(A).qte:GetText())
+        assertEquals("fait", bouton(A):GetText():sub(1, 4))
+        assertTrue(not bouton(A):IsEnabled())
+        bouton(A):Click()
+        assertEquals(1, #poses, "fait : plus rien à poser")
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
+test("à l'unité : un clic pose un exemplaire, 1 / N descend", function()
+    local ok, err = pcall(function()
+        preparer()
+        reponseMarchandise(A, {}); reponseMarchandise(B_, {}); reponseObjet(C, {})
+        reponseObjet(D, { { 80, 1 } })
+        bouton(D):Click()
+        assertEquals(1, #poses)
+        assertEquals("PostItem", poses[1][1])
+        assertEquals(2, poses[1][3])
+        assertEquals(1, poses[1][4])
+        assertEquals(79, poses[1][5])
+        FireEvent("AUCTION_HOUSE_AUCTION_CREATED", 2)
+        FireEvent("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+        assertEquals(D, requetes[#requetes])
+        reponseObjet(D, { { 79, 1, true }, { 80, 1 } }) -- notre annonce est la moins chère : pas de coupe
+        assertEquals("Poser 1 / 2 à " .. P(79), bouton(D):GetText())
+        assertEquals("2 / 3", ligne(D).qte:GetText())
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
