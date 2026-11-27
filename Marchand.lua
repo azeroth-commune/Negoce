@@ -4,7 +4,8 @@
 -- cuivre) ; « Coller la séance » la lit : une ligne valide remplace la liste, une ligne invalide est refusée et la liste
 -- gardée. Une seule version lue (bêta : l'ancienne est refusée, on relance la séance).
 -- Chaque ordre a son bouton, qui pose en un clic au bon prix (#42) ; un clic = un seul appel PostCommodity ou PostItem
--- (règle « le joueur clique » : ni envoi en chaîne, ni minuteur qui pose). Le Journal accroche déjà ces deux appels.
+-- (ou à sa confirmation demandée par le jeu ; règle « le joueur clique » : ni envoi en chaîne, ni minuteur qui pose), en 8 h.
+-- Le Journal accroche déjà les deux appels de mise en vente.
 -- Perso de négoce : /negoce marchand, ou la case de la page Négoce des options ; par perso (GUID), gardé dans NegoceDB :
 --   NegoceDB.marchand[GUID] = { actif = true, ordres = { { id, qte, plancher, reste }, … } }   (reste : pas encore posé)
 local _, ns = ...
@@ -45,18 +46,56 @@ end
 -- donné par le jeu), sans coupe quand le moins cher est à soi ; personne en vente : le plancher. Jamais d'état « attendre » :
 -- la séance a décidé de vendre. Le moins cher vient des recherches de l'HV lancées par l'add-on (pas une action protégée),
 -- une à la fois, au rythme que le jeu accepte.
-local DUREE = 2 -- 24 h
+local DUREE = 2 -- Forever : 1 = 2 h, 2 = 8 h, 3 = 24 h ; 8 h, la durée pratiquée (celle du taux de dépôt relevé par le socle)
 local f, hvOuverte
 local marche = {} -- id → { bas, aMoi, marchandise } : la dernière réponse de l'HV, oubliée à sa fermeture
-local file, enCours, attente = {}, nil, nil -- recherches à faire ; celle envoyée ; la pose envoyée, pas encore confirmée
+-- Recherches à faire ; celle envoyée ; la pose envoyée, pas encore faite : { o, q, d, confirmer = le jeu demande une
+-- confirmation (avertissement de maintenance), que le clic suivant donne }.
+local file, enCours, attente = {}, nil, nil
 local rafraichir -- plus bas
 
+-- Combien d'exemplaires dans les sacs, et où en prendre un (pas un objet verrouillé : celui d'une pose en cours).
+local function sacs(id)
+  local n, loc = 0, nil
+  for bag = 0, NUM_BAG_SLOTS or 4 do
+    for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+      local it = C_Container.GetContainerItemInfo(bag, slot)
+      if it and it.itemID == id and not it.isLocked then
+        n, loc = n + (it.stackCount or 1), loc or ItemLocation:CreateFromBagAndSlot(bag, slot)
+      end
+    end
+  end
+  return n, loc
+end
+
+-- Comme l'HV du jeu (ses fenêtres de vente) : une marchandise par son id ; ce qui se vend à l'unité par la clé de l'objet
+-- des sacs, l'équipement sans niveau ni suffixe par la recherche de vente. Pas dans les sacs : pas de recherche.
+local TRI = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
+local function envoyer(id)
+  local _, loc = sacs(id)
+  if not loc then return false end
+  if C_AuctionHouse.GetItemCommodityStatus(loc) == Enum.ItemCommodityStatus.Commodity then
+    C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), TRI, true)
+    return true
+  end
+  local cle = C_AuctionHouse.GetItemKeyFromItem(loc)
+  local info = cle and C_AuctionHouse.GetItemKeyInfo(cle)
+  if info and info.isEquipment then
+    cle.itemLevel, cle.itemSuffix = 0, 0 -- AuctionHouseUtil.ConvertItemSellItemKey
+    C_AuctionHouse.SendSellSearchQuery(cle, TRI, true)
+  else
+    C_AuctionHouse.SendSearchQuery(cle or C_AuctionHouse.MakeItemKey(id), TRI, true)
+  end
+  return true
+end
+
 local function pompe()
-  if not hvOuverte or enCours or not file[1] then return end
+  if not hvOuverte or enCours then return end
   if C_AuctionHouse.IsThrottledMessageSystemReady and not C_AuctionHouse.IsThrottledMessageSystemReady() then return end
-  enCours = table.remove(file, 1)
-  C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(enCours),
-    { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }, true)
+  while file[1] and not enCours do
+    local id = table.remove(file, 1)
+    if envoyer(id) then enCours = id end
+  end
 end
 
 -- Rechercher un objet (devant : avant les autres, celui qu'on vient de poser), ou sans id tous les ordres pas encore posés.
@@ -97,23 +136,11 @@ local function lireObjet(cle)
   return { bas = bas, aMoi = aMoi, marchandise = false }
 end
 
--- Combien d'exemplaires dans les sacs, et où en prendre un (pas un objet verrouillé : celui d'une pose en cours).
-local function sacs(id)
-  local n, loc = 0, nil
-  for bag = 0, NUM_BAG_SLOTS or 4 do
-    for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-      local it = C_Container.GetContainerItemInfo(bag, slot)
-      if it and it.itemID == id and not it.isLocked then
-        n, loc = n + (it.stackCount or 1), loc or ItemLocation:CreateFromBagAndSlot(bag, slot)
-      end
-    end
-  end
-  return n, loc
-end
-
 -- L'état d'un ordre, écrit sur son bouton ; d (nil : rien à poser) : ce que fera le clic.
 local FAIT = "fait |TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
+local CONFIRMER = "Confirmer (maintenance)"
 local function etat(o)
+  if attente and attente.confirmer and attente.o == o then return CONFIRMER, attente.d end
   if o.reste <= 0 then return FAIT end
   local n, loc = sacs(o.id)
   if n == 0 then return "pas dans les sacs" end
@@ -133,14 +160,24 @@ local function etat(o)
   return texte, d
 end
 
--- Le clic : un seul appel, au prix affiché, en 24 h. La quantité restante baisse quand le jeu confirme la pose
--- (AUCTION_HOUSE_AUCTION_CREATED) ; d'ici là, plus de prix : le bouton attend la nouvelle recherche.
+-- Le clic : un seul appel, au prix affiché, en 8 h. Si le jeu demande une confirmation (needsConfirmation :
+-- l'avertissement de maintenance hebdomadaire ; le dialogue du jeu ne confirme que ses propres poses), le bouton devient
+-- « Confirmer (maintenance) » et le clic suivant fait l'appel de confirmation. La quantité restante baisse quand le jeu
+-- confirme la pose (AUCTION_HOUSE_AUCTION_CREATED) ; d'ici là, plus de prix : le bouton attend la nouvelle recherche.
 local function poser(o)
   local _, d = etat(o)
-  if not d or attente then return end
-  if d.marchandise then C_AuctionHouse.PostCommodity(d.loc, DUREE, d.q, d.prix)
-  else C_AuctionHouse.PostItem(d.loc, DUREE, 1, nil, d.prix) end
-  attente, marche[o.id] = { o = o, q = d.q }, nil
+  if not d then return end
+  if attente then
+    if not (attente.confirmer and attente.o == o) then return end
+    attente.confirmer = nil
+    if d.marchandise then C_AuctionHouse.ConfirmPostCommodity(d.loc, DUREE, d.q, d.prix)
+    else C_AuctionHouse.ConfirmPostItem(d.loc, DUREE, 1, nil, d.prix) end
+    return rafraichir()
+  end
+  local confirmer
+  if d.marchandise then confirmer = C_AuctionHouse.PostCommodity(d.loc, DUREE, d.q, d.prix)
+  else confirmer = C_AuctionHouse.PostItem(d.loc, DUREE, 1, nil, d.prix) end
+  attente, marche[o.id] = { o = o, q = d.q, d = d, confirmer = confirmer or nil }, nil
   rafraichir()
 end
 
@@ -149,10 +186,13 @@ local function bulleBouton(self)
   local texte, d = etat(o)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip:SetText(texte)
-  if d then
+  if d and texte == CONFIRMER then
+    GameTooltip:AddLine(("Le jeu demande de confirmer la mise en vente (maintenance hebdomadaire) : clic pour poser %d à %s.")
+      :format(d.q, lib.Argent(d.prix)), 1, 1, 1, true)
+  elseif d then
     local depot = d.marchandise and C_AuctionHouse.CalculateCommodityDeposit(o.id, DUREE, d.q)
       or C_AuctionHouse.CalculateItemDeposit(d.loc, DUREE, 1)
-    GameTooltip:AddLine("Dépôt (24 h) : " .. lib.Argent(depot), 1, 1, 1)
+    GameTooltip:AddLine("Dépôt (8 h) : " .. lib.Argent(depot), 1, 1, 1)
     GameTooltip:AddLine(d.m.bas and ("Moins cher en vente : %s%s"):format(lib.Argent(d.m.bas), d.m.aMoi and " (à toi : pas de coupe)" or "")
       or "Personne n'en vend : au plancher", 0.8, 0.8, 0.8)
     GameTooltip:AddLine(("Plancher %s ; %d dans tes sacs"):format(lib.Argent(o.plancher), d.n), 0.8, 0.8, 0.8)
@@ -237,7 +277,7 @@ function rafraichir()
     l.plancher:SetText(lib.ArgentCourt(o.plancher))
     local texte, d = etat(o)
     l.poser:SetText(texte)
-    l.poser:SetEnabled(d ~= nil and not attente)
+    l.poser:SetEnabled(d ~= nil and (not attente or texte == CONFIRMER))
     l:Show()
   end
   for i = #liste + 1, #f.lignes do f.lignes[i]:Hide() end
@@ -351,7 +391,8 @@ end
 
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED",
-  "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "BAG_UPDATE_DELAYED" }) do
+  "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR",
+  "BAG_UPDATE_DELAYED" }) do
   ev:RegisterEvent(e)
 end
 ev:SetScript("OnEvent", function(_, event, a1)
@@ -365,7 +406,7 @@ ev:SetScript("OnEvent", function(_, event, a1)
   elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
     enCours = nil -- le jeu accepte la recherche suivante (une réponse en retard est lue quand même)
     pompe()
-  elseif event == "AUCTION_HOUSE_AUCTION_CREATED" or event == "AUCTION_HOUSE_POST_ERROR" then
+  elseif event == "AUCTION_HOUSE_AUCTION_CREATED" or event == "AUCTION_HOUSE_POST_ERROR" or event == "AUCTION_HOUSE_SHOW_ERROR" then
     local a = attente
     attente = nil
     if a and event == "AUCTION_HOUSE_AUCTION_CREATED" then a.o.reste = math.max(0, a.o.reste - a.q) end
