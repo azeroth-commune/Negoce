@@ -175,6 +175,7 @@ print("Négoce : achat en gros OK")
 
 -- Mode marchand (#41) : la ligne de la séance, une seule version lue (le reste passe par le simulateur, tests/marchand.lua).
 strtrim = strtrim or function(t) return (t:gsub("^%s+", ""):gsub("%s+$", "")) end
+Enum.AuctionHouseSortOrder = Enum.AuctionHouseSortOrder or { Price = 0 }
 load("Marchand")
 local o = ns.lireLigneMarchand(" NEGOCE1 V=2589:20:150,2592:5:30000 ")
 assert(#o == 2 and o[1].id == 2589 and o[1].qte == 20 and o[1].plancher == 150 and o[1].reste == 20 and o[2].plancher == 30000)

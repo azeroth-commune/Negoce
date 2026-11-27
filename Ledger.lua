@@ -21,7 +21,7 @@ local _, ns = ...
 local lib = AzerothCommune -- fenêtres, tableaux, montants, noms d'objets
 
 local MAX = 5000
-local DURATION_FACTOR = { 0.5, 1, 2 } -- 12 h, 24 h, 48 h, par rapport au dépôt de 24 h
+local DURATION_FACTOR = { 0.5, 1, 3 } -- Forever : 2 h, 8 h, 24 h, par rapport au dépôt de 8 h (rapports mesurés au Journal)
 
 local function log(kind, id, qty, money, extra)
   NegoceDB.ledger = NegoceDB.ledger or {}
@@ -45,7 +45,7 @@ end
 
 local sellPrice = ns.sellPrice
 
--- Dépôt selon la règle mesurée : 20 % du prix de revente pour 24 h sur Forever, plus de minimum à 1 pa ;
+-- Dépôt selon la règle mesurée : 20 % du prix de revente pour 8 h sur Forever, plus de minimum à 1 pa ;
 -- taux et minimum relevés par le socle (depot des cours de l'HV).
 local function deposit(id, duration, qty)
   local hv = ns.lire("cours de l'HV")
