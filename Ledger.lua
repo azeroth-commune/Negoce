@@ -135,7 +135,7 @@ local function idByName(name)
 end
 
 local function subjectPattern(fmt)
-  return fmt and ("^" .. fmt:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", "(.+)") .. "$")
+  return fmt and ("^" .. fmt:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", "(.+)") .. "$")
 end
 
 -- Onglet « Ventes » de l'HV : une annonce vendue y apparaît tout de suite (bien avant le courrier), avec son prix de

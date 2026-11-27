@@ -269,6 +269,17 @@ buys = {}
 for _, e in ipairs(NegoceDB.ledger) do if e.kind == "achat_hv" and e.name == "Carquois" then buys[#buys + 1] = e end end
 assert(#buys == 3, "courriers identiques : un achat chacun, " .. #buys)
 GetInboxNumItems = function() return 1 end
+-- Annonce revenue (#7) : le sujet suit AUCTION_EXPIRED_MAIL_SUBJECT, pas de facture, l'objet joint ; inscrite une fois.
+AUCTION_EXPIRED_MAIL_SUBJECT = "Vente aux enchères expirée : %s"
+GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente aux enchères expirée : Charbon", 0, 0, 29.6, 1 end
+GetInboxInvoiceInfo = function() return nil end
+GetInboxItem = function() return "Charbon", 3857, nil, 7 end
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+local rets = {}
+for _, e in ipairs(NegoceDB.ledger) do if e.kind == "retour_hv" and e.name == "Charbon" then rets[#rets + 1] = e end end
+assert(#rets == 1 and rets[1].qty == 7, "annonce revenue inscrite une fois : " .. #rets)
+print("Négoce : annonce revenue inscrite OK")
 -- Objet en lot : déjà inscrit à la confirmation d'achat, son courrier le confirme sans doublon.
 NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time(), kind = "achat_hv", id = 3857, name = "Charbon", qty = 20, money = -900 }
 GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente gagnée : Charbon", 0, 0, 29.4, 1 end
