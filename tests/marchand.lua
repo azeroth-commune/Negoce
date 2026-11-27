@@ -136,6 +136,7 @@ hooksecurefunc(C_AuctionHouse, "PostItem", function(loc, duree, q, mise, rachat)
 -- equipement = { [id] = true }. requetes : les objets recherchés dans l'ordre ; comment[id] : « recherche » ou « vente »
 -- (SendSellSearchQuery) ; cles[id] : la clé envoyée (celle de l'objet des sacs porte itemLevel = 7).
 local requetes, comment, cles
+local liste -- les objets de la liste de l'HV du jeu (SearchForItemKeys), la dernière fois
 local function monde(sac, marchandises, equipement)
     equipement = equipement or {}
     local cases = {}
@@ -156,6 +157,8 @@ local function monde(sac, marchandises, equipement)
     local function noter(mode) return function(cle) requetes[#requetes + 1] = cle.itemID; comment[cle.itemID], cles[cle.itemID] = mode, cle end end
     bouchon(C_AuctionHouse, "SendSearchQuery", noter("recherche"))
     bouchon(C_AuctionHouse, "SendSellSearchQuery", noter("vente"))
+    liste = nil
+    bouchon(C_AuctionHouse, "SearchForItemKeys", function(k) liste = {}; for _, c in ipairs(k) do liste[#liste + 1] = c.itemID end end)
     poses = {}
     -- Ce que renvoient les deux appels de mise en vente (needsConfirmation) : non, sauf si un test le change (confirmer()).
     for _, nom in ipairs({ "PostCommodity", "PostItem" }) do
@@ -206,6 +209,9 @@ local function preparer()
     monde({ { A, 20 }, { B_, 10 }, { C, 3 }, { D, 3 }, { E, 10 }, { G, 4 } }, { [A] = true, [B_] = true, [E] = true, [G] = true }, { [D] = true })
     hv(true)
     coller(("NEGOCE1 V=%d:6:100,%d:5:300,%d:3:50,%d:3:50,%d:4:100,%d:2:100,%d:9:100"):format(A, B_, C, D, E, F, G))
+    assertEquals(0, #requetes, "d'abord la liste de l'HV filtrée sur nos objets")
+    assertEquals(table.concat({ A, B_, C, D, E, F, G }, ","), table.concat(liste or {}, ","), "la liste : nos 7 ordres")
+    FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED") -- la liste est montrée : les recherches objet par objet
 end
 local function finir() hv(false); mode(false); lever() end
 

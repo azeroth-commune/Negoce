@@ -71,7 +71,23 @@ end
 -- Comme l'HV du jeu (ses fenêtres de vente) : une marchandise par son id ; ce qui se vend à l'unité par la clé de l'objet
 -- des sacs, l'équipement sans niveau ni suffixe par la recherche de vente. Pas dans les sacs : pas de recherche.
 local TRI = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
+-- La liste de l'HV du jeu (onglet Acheter) filtrée sur nos objets restant à vendre : le moins cher et la quantité en vente
+-- de chacun ; un clic dans la liste montre ses paliers. Même recherche que les favoris du jeu (SearchForItemKeys).
+-- ponytail: clé par id (niveau d'objet 0) : un équipement peut ne pas y paraître ; sa clé des sacs si ça se voit en jeu.
+local LISTE = "liste"
+local function montrerListe()
+  local cles = {}
+  for _, o in ipairs(ordres()) do if o.reste > 0 then cles[#cles + 1] = C_AuctionHouse.MakeItemKey(o.id) end end
+  if #cles == 0 or not C_AuctionHouse.SearchForItemKeys then return false end
+  if AuctionHouseFrame and AuctionHouseFrame.SetDisplayMode and AuctionHouseFrameDisplayMode then
+    AuctionHouseFrame:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+  end
+  C_AuctionHouse.SearchForItemKeys(cles, TRI)
+  return true
+end
+
 local function envoyer(id)
+  if id == LISTE then return montrerListe() end
   local _, loc = sacs(id)
   if not loc then return false end
   if C_AuctionHouse.GetItemCommodityStatus(loc) == Enum.ItemCommodityStatus.Commodity then
@@ -101,6 +117,7 @@ end
 -- Rechercher un objet (devant : avant les autres, celui qu'on vient de poser), ou sans id tous les ordres pas encore posés.
 local function rechercher(id, devant)
   if not id then
+    rechercher(LISTE)
     for _, o in ipairs(ordres()) do if o.reste > 0 then rechercher(o.id) end end
     return
   end
@@ -288,6 +305,7 @@ ns.rafraichirMarchand = rafraichir
 
 local function remplacer(liste)
   perso(true).ordres, file = liste, {}
+  if enCours == LISTE then enCours = nil end -- la liste de l'HV est refaite avec les nouveaux ordres
   rafraichir()
   rechercher()
 end
@@ -392,7 +410,7 @@ end
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED",
   "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR",
-  "BAG_UPDATE_DELAYED" }) do
+  "BAG_UPDATE_DELAYED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" }) do
   ev:RegisterEvent(e)
 end
 ev:SetScript("OnEvent", function(_, event, a1)
@@ -403,6 +421,8 @@ ev:SetScript("OnEvent", function(_, event, a1)
   elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then surReponse(a1, lireMarchandise(a1))
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
     if type(a1) == "table" and a1.itemID then surReponse(a1.itemID, lireObjet(a1)) end
+  elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
+    if enCours == LISTE then enCours = nil; pompe() end -- la liste est montrée : les recherches objet par objet
   elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
     enCours = nil -- le jeu accepte la recherche suivante (une réponse en retard est lue quand même)
     pompe()
