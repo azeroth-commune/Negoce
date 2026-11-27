@@ -171,11 +171,16 @@ end
 local function scanMail()
   NegoceDB.ledger_seen = NegoceDB.ledger_seen or {}
   local seen = NegoceDB.ledger_seen
+  local rang = {}
   local returned = { subjectPattern(AUCTION_EXPIRED_MAIL_SUBJECT), subjectPattern(AUCTION_REMOVED_MAIL_SUBJECT) }
   for i = 1, GetInboxNumItems() do
     local _, _, _, subject, money, _, daysLeft, itemCount = GetInboxHeaderInfo(i)
     -- clé stable d'une session à l'autre : sujet, argent et heure d'expiration du courrier
     local key = ("%s|%.0f|%.0f"):format(subject or "", money or 0, math.floor((time() + (daysLeft or 0) * 86400) / 3600))
+    -- courriers identiques (21 objets à l'unité achetés dans l'heure, 27/11/2026) : le n-ième garde un numéro
+    -- ponytail: un identique arrivé après en avoir retiré d'autres dans la même heure peut passer inaperçu
+    rang[key] = (rang[key] or 0) + 1
+    if rang[key] > 1 then key = key .. "#" .. rang[key] end
     if subject and not seen[key] then
       local kind, name, _, bid, _, dep, cut, _, _, _, count = GetInboxInvoiceInfo(i)
       -- facture à 0 : l'or a été pris, elle a déjà été comptée avec son argent (sa clé a changé depuis, #7)

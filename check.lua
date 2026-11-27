@@ -233,6 +233,16 @@ lf.fn(lf, "MAIL_INBOX_UPDATE")
 local buys = {}
 for _, e in ipairs(NegoceDB.ledger) do if e.kind == "achat_hv" and e.name == "Arc court lourd" then buys[#buys + 1] = e end end
 assert(#buys == 1 and buys[1].money == -1500 and buys[1].mail, "achat à l'unité inscrit une fois par son courrier")
+-- Trois courriers identiques (même objet à l'unité, même heure) : trois achats, et toujours trois une fois relus.
+GetInboxNumItems = function() return 3 end
+GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente gagnée : Carquois", 0, 0, 29.5, 1 end
+GetInboxInvoiceInfo = function() return "buyer", "Carquois", "Vendeur", 3000, 3000, 0, 0, nil, nil, nil, 1 end
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+buys = {}
+for _, e in ipairs(NegoceDB.ledger) do if e.kind == "achat_hv" and e.name == "Carquois" then buys[#buys + 1] = e end end
+assert(#buys == 3, "courriers identiques : un achat chacun, " .. #buys)
+GetInboxNumItems = function() return 1 end
 -- Objet en lot : déjà inscrit à la confirmation d'achat, son courrier le confirme sans doublon.
 NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time(), kind = "achat_hv", id = 3857, name = "Charbon", qty = 20, money = -900 }
 GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente gagnée : Charbon", 0, 0, 29.4, 1 end
