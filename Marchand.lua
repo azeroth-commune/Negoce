@@ -239,6 +239,20 @@ end
 -- pourquoi (dit dans la bulle).
 local EXPIRE = "expiré : relance la séance"
 local raisons = {} -- ordre → pourquoi le dernier achat n'a pas abouti (devis annulé…), dit dans la bulle jusqu'au clic suivant
+-- Achats envoyés au jeu (PlaceBid, ou Confirmer d'une marchandise) : comptés quand le jeu les confirme, même après une erreur
+-- étrangère, la fermeture de l'HV ou un nouveau collage ; d'ici là (60 s au plus), retirés de ce qui reste à acheter.
+local envoyes = {} -- auctionID, ou "marchandise" → { o, q, t }
+local function enVol(o)
+  local n = 0
+  for _, e in pairs(envoyes) do if e.o == o and GetTime() - e.t < 60 then n = n + e.q end end
+  return n
+end
+local function compter(cle)
+  local e = envoyes[cle]
+  if not e then return end
+  envoyes[cle], e.o.reste = nil, math.max(0, e.o.reste - e.q)
+  rechercher(e.o.id, true)
+end
 local function etatAchat(o)
   if attente and attente.o == o then
     if attente.devis and not attente.confirme then
@@ -248,6 +262,8 @@ local function etatAchat(o)
   end
   if o.reste <= 0 then return FAIT end
   if expire() then return EXPIRE end
+  local reste = o.reste - enVol(o)
+  if reste <= 0 then return "Achat..." end
   local m = marche[o.id]
   if not m then return "Recherche..." end
   if m.marchandise then
@@ -255,7 +271,7 @@ local function etatAchat(o)
     -- (les moins chères d'abord) ; P, le prix de la dernière unité prise.
     local argent, bas, n, total, P = GetMoney(), nil, 0, 0, nil
     for _, x in ipairs(m.annonces) do
-      local dispo = math.min(x.q - x.miens, o.reste - n)
+      local dispo = math.min(x.q - x.miens, reste - n)
       if x.q > x.miens then
         bas = bas or x.prix
         if x.prix > o.prixMax or dispo <= 0 then break end
@@ -270,24 +286,22 @@ local function etatAchat(o)
     if n == 0 then return "pas assez d'or", nil, nil, ("Il faut %s pour une, tu as %s."):format(lib.Argent(bas), lib.Argent(argent)) end
     return ("Acheter %d à ≤ %s"):format(n, lib.Argent(P)), { q = n, total = total, marchandise = true }
   end
-  -- Objet à l'unité : la moins chère des annonces ≤ prix max, pas à moi, dont la quantité ne dépasse pas le reste.
-  -- Ce qui ne s'empile pas : une annonce = une unité, quantity d'une ligne de l'HV étant le nombre d'annonces identiques
-  -- (11 carquois à 39 pa 29, constaté le 28/11) ; PlaceBid en achète une, au buyoutAmount, comme le bouton du jeu.
-  local unite = (C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(o.id) or 1) <= 1
+  -- Objet à l'unité (ne s'empile pas) : la moins chère des annonces ≤ prix max, pas à moi. Une annonce = une unité,
+  -- quantity d'une ligne de l'HV étant le nombre d'annonces identiques (11 carquois à 39 pa 29, constaté le 28/11) ;
+  -- PlaceBid en achète une, au buyoutAmount, comme le bouton du jeu.
+  -- ponytail: une pile hors marchandise (rare) n'est pas achetée d'ici : montant de PlaceBid inconnu (jamais payer trop) ;
+  -- à ouvrir si un ordre en tombe là et que le scénario en jeu dit ce que vaut buyoutAmount d'une pile.
+  if (C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(o.id) or 1) > 1 then
+    return "pile hors marchandise : HV du jeu"
+  end
   local bas, a
   for _, x in ipairs(m.annonces) do
-    if not x.aMoi then
-      bas = bas or x.prix
-      if x.prix > o.prixMax then break end
-      if unite or x.q <= o.reste then a = x; break end
-    end
+    if not x.aMoi then bas = bas or x.prix; if x.prix <= o.prixMax then a = x end; break end
   end
   if not a then
-    if bas and bas <= o.prixMax then return "annonces plus grosses que le reste" end
     return "rien sous le prix max" .. (bas and (" (moins cher : %s)"):format(lib.ArgentCourt(bas)) or "")
   end
-  -- ponytail: une pile hors marchandise (rare) : annonce entière à prix à l'unité × quantité, à vérifier en jeu si ça arrive.
-  local d = unite and { a = a, q = 1, total = a.prix } or { a = a, q = a.q, total = a.prix * a.q }
+  local d = { a = a, q = 1, total = a.prix }
   if GetMoney() < d.total then
     return "pas assez d'or", nil, nil, ("Il faut %s, tu as %s."):format(lib.Argent(d.total), lib.Argent(GetMoney()))
   end
@@ -313,7 +327,7 @@ local function acheter(o)
   if not d or (attente and not suite) then return end
   if suite then -- le devis est là : confirmer, s'il vaut encore
     if C_AuctionHouse.GetQuoteDurationRemaining() <= 0 then return abandonner("Devis expiré : redemande-le.") end
-    attente.confirme = true
+    attente.confirme, envoyes.marchandise = true, { o = o, q = attente.q, t = GetTime() }
     C_AuctionHouse.ConfirmCommoditiesPurchase(o.id, attente.q)
     return rafraichir()
   end
@@ -322,6 +336,7 @@ local function acheter(o)
     C_AuctionHouse.StartCommoditiesPurchase(o.id, d.q)
     attente = { o = o, q = d.q, achat = true, marchandise = true }
   else
+    envoyes[d.a.auctionID] = { o = o, q = d.q, t = GetTime() }
     C_AuctionHouse.PlaceBid(d.a.auctionID, d.total)
     attente = { o = o, q = d.q, achat = true, auctionID = d.a.auctionID }
   end
@@ -461,13 +476,19 @@ local function onglet(i)
   rafraichir()
 end
 local function ongletDefaut()
-  for _, o in ipairs(achats()) do if o.reste > 0 then return 1 end end
+  for _, o in ipairs(achats()) do if aAcheter(o.id) then return 1 end end
   return 2
 end
 
 -- Une ligne lue remplace les sections qu'elle porte, et montre leur onglet (les deux : comme à l'HV).
 local function remplacer(sections)
   local p = perso(true)
+  -- Un devis pas encore confirmé est abandonné (n'achète rien) ; un achat envoyé sera compté à sa réponse.
+  if sections.A and attente and attente.marchandise and not attente.confirme then
+    C_AuctionHouse.CancelCommoditiesPurchase()
+    attente = nil
+  end
+  raisons = {}
   if sections.V then p.ordres = sections.V end
   if sections.A then p.achats, p.achatsColles = sections.A, time() end
   file = {}
@@ -597,7 +618,8 @@ end
 ev:SetScript("OnEvent", function(_, event, a1, a2)
   if event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
     hvOuverte = event == "AUCTION_HOUSE_SHOW"
-    marche, file, enCours, attente = {}, {}, nil, nil
+    if attente and attente.marchandise and not attente.confirme then C_AuctionHouse.CancelCommoditiesPurchase() end
+    marche, file, enCours, attente, raisons = {}, {}, nil, nil, {}
     placer()
   elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then surReponse(a1, lireMarchandise(a1))
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
@@ -610,17 +632,25 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
   elseif event == "AUCTION_HOUSE_AUCTION_CREATED" or event == "AUCTION_HOUSE_POST_ERROR" or event == "AUCTION_HOUSE_SHOW_ERROR"
     or event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
     -- La réponse à la pose ou à l'achat en attente (une erreur libère l'un ou l'autre) ; l'achat d'un autre : rien.
+    -- Un achat d'objet envoyé est compté à sa confirmation, même en retard (envoyes).
     local a, achat = attente, event == "AUCTION_HOUSE_PURCHASE_COMPLETED"
+    if achat then compter(a1) end
     if a and (event == "AUCTION_HOUSE_SHOW_ERROR" or (achat and a.achat and a.auctionID == a1) or (not achat and not a.achat)) then
-      if a.marchandise then return abandonner("Le jeu a refusé l'achat.") end
+      if a.marchandise then -- confirmé : la réponse viendra par COMMODITY_PURCHASE_*
+        if not a.confirme then return abandonner("Le jeu a refusé l'achat.") end
+        return rafraichir()
+      end
       attente = nil
-      if event == "AUCTION_HOUSE_AUCTION_CREATED" or achat then a.o.reste = math.max(0, a.o.reste - a.q) end
-      rechercher(a.o.id, true)
+      if event == "AUCTION_HOUSE_AUCTION_CREATED" then a.o.reste = math.max(0, a.o.reste - a.q) end
+      if not achat then rechercher(a.o.id, true) end
     end
     rafraichir()
   elseif event == "COMMODITY_PRICE_UPDATED" then -- le devis : prix à l'unité, total
     local a = attente
     if not (a and a.marchandise and not a.confirme) then return end
+    -- le devis d'un achat lancé dans l'HV du jeu (sa fenêtre d'achat est ouverte) n'est pas le nôtre
+    if AuctionHouseFrame and AuctionHouseFrame.BuyDialog and AuctionHouseFrame.BuyDialog:IsShown() then return end
+    if type(a2) ~= "number" then return abandonner("Devis illisible : achète dans l'HV du jeu.") end
     if a2 > a.q * a.o.prixMax then
       return abandonner(("Devis de %s pour %d, plus que %d × le prix max : annulé (des annonces sont parties entre-temps).")
         :format(lib.Argent(a2), a.q, a.q))
@@ -632,14 +662,17 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     end)
     rafraichir()
   elseif event == "COMMODITY_PURCHASE_SUCCEEDED" or event == "COMMODITY_PURCHASE_FAILED" or event == "COMMODITY_PRICE_UNAVAILABLE" then
+    -- Seul un achat confirmé d'ici est compté (envoyes.marchandise, même HV fermée) ; un succès avant notre Confirmer est
+    -- l'achat d'un autre (l'HV du jeu).
+    if event == "COMMODITY_PURCHASE_SUCCEEDED" then compter("marchandise")
+    elseif event == "COMMODITY_PURCHASE_FAILED" then envoyes.marchandise = nil end
     local a = attente
-    -- Un succès avant notre Confirmer est l'achat d'un autre (l'HV du jeu) : pas compté.
-    if not (a and a.marchandise) or (event == "COMMODITY_PURCHASE_SUCCEEDED" and not a.confirme) then return end
-    if event ~= "COMMODITY_PURCHASE_SUCCEEDED" then
-      return abandonner(event == "COMMODITY_PURCHASE_FAILED" and "L'achat a échoué (le prix a changé ?)." or "Le jeu n'a pas de prix (plus assez en vente).")
+    if a and a.marchandise and (a.confirme or event ~= "COMMODITY_PURCHASE_SUCCEEDED") then
+      if event ~= "COMMODITY_PURCHASE_SUCCEEDED" then
+        return abandonner(event == "COMMODITY_PURCHASE_FAILED" and "L'achat a échoué (le prix a changé ?)." or "Le jeu n'a pas de prix (plus assez en vente).")
+      end
+      attente = nil
     end
-    attente, a.o.reste = nil, math.max(0, a.o.reste - a.q)
-    rechercher(a.o.id, true)
     rafraichir()
   else -- sacs (ou bourse) à jour : un ordre sans prix (pile verrouillée pendant sa pose, objet arrivé depuis) est recherché
     if hvOuverte then
