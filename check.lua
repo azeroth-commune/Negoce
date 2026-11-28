@@ -205,6 +205,7 @@ C_AuctionHouse.GetOwnedAuctionInfo = function() return { auctionID = 77, status 
 NegoceDB.ledger, NegoceDB.ledger_sold = { { t = time(), kind = "mise_hv", id = 3857, qty = 26, money = -650, deposit = 650 } }, {}
 local frames2 = {}
 C_AuctionHouse.PostCommodity, C_AuctionHouse.CalculateCommodityDeposit = noop, noop
+C_AuctionHouse.StartCommoditiesPurchase, C_AuctionHouse.ConfirmCommoditiesPurchase = noop, noop -- crochetables par le Journal
 C_Item.GetItemID = function(item) return item end
 CreateFrame = function() local fr = { RegisterEvent = function(self, e) self[e] = true end }; fr.SetScript = function(self, _, fn) self.fn = fn end; frames2[#frames2 + 1] = fr; return fr end
 load("Ledger")
@@ -301,6 +302,39 @@ buys = {}
 for _, e in ipairs(NegoceDB.ledger) do if e.kind == "achat_hv" and e.name == "Charbon" then buys[#buys + 1] = e end end
 assert(#buys == 1 and buys[1].mail and buys[1].money == -900, "achat en lot confirmé, pas doublé : " .. #buys)
 print("Négoce : achats HV par le courrier OK")
+
+-- Achat HV au rappel du socle (#52) : marchandise puis objet à l'unité, inscrits à la confirmation, au prix du rappel.
+-- (le Journal est chargé deux fois par ce fichier : seul le dernier rappel est le vivant)
+local function achatSocle(id, qte, prix) acns.rappelsAchat[#acns.rappelsAchat](id, qte, prix, MOI) end
+local function achats(id)
+  local r = {}
+  for _, e in ipairs(NegoceDB.ledger) do if e.kind == "achat_hv" and e.id == id then r[#r + 1] = e end end
+  return r
+end
+achatSocle(4306, 10, 700)
+buys = achats(4306)
+assert(#buys == 1 and buys[1].qty == 10 and buys[1].money == -700 and buys[1].unit == 70 and buys[1].who == MOI and not buys[1].mail,
+  "achat en lot inscrit au rappel du socle : " .. #buys)
+achatSocle(2592, 1, 1500)
+buys = achats(2592)
+assert(#buys == 1 and buys[1].money == -1500 and buys[1].unit == 1500, "objet à l'unité inscrit au rappel du socle")
+-- La facture « Vente gagnée » qui suit marque l'achat sans le doubler.
+GetInboxNumItems = function() return 1 end
+GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente gagnée : Drap de laine", 0, 0, 29.3, 1 end
+GetInboxInvoiceInfo = function() return "buyer", "Drap de laine", "Vendeur", 1500, 1500, 0, 0, nil, nil, nil, 1 end
+C_Item.GetItemNameByID = function(id) return id == 2592 and "Drap de laine" or nil end
+for _, e in ipairs(NegoceDB.ledger) do if e.id == 2592 then e.name = "Drap de laine" end end
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+buys = achats(2592)
+assert(#buys == 1 and buys[1].mail, "facture : marque sans doubler, " .. #buys)
+-- Devis puis ConfirmCommoditiesPurchase seul (échec : le socle ne compte rien) n'inscrit plus rien.
+C_AuctionHouse.StartCommoditiesPurchase(3000)
+lf.fn(lf, "COMMODITY_PRICE_UPDATED", 100, 500)
+C_AuctionHouse.ConfirmCommoditiesPurchase(3000, 5)
+assert(#achats(3000) == 0, "Confirm sans réussite : rien")
+achatSocle(3001, 2, nil) -- devis manqué par le socle : rien ici, la facture l'inscrira
+assert(#achats(3001) == 0, "rappel sans prix : rien")
+print("Négoce : achats HV au rappel du socle OK")
 
 -- Tout relevé passe par le socle : plus de UnitFactionGroup dans le code chargé (#27).
 for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
