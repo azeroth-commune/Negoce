@@ -271,24 +271,27 @@ local function etatAchat(o)
     return ("Acheter %d à ≤ %s"):format(n, lib.Argent(P)), { q = n, total = total, marchandise = true }
   end
   -- Objet à l'unité : la moins chère des annonces ≤ prix max, pas à moi, dont la quantité ne dépasse pas le reste.
+  -- Ce qui ne s'empile pas : une annonce = une unité, quantity d'une ligne de l'HV étant le nombre d'annonces identiques
+  -- (11 carquois à 39 pa 29, constaté le 28/11) ; PlaceBid en achète une, au buyoutAmount, comme le bouton du jeu.
+  local unite = (C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(o.id) or 1) <= 1
   local bas, a
   for _, x in ipairs(m.annonces) do
     if not x.aMoi then
       bas = bas or x.prix
       if x.prix > o.prixMax then break end
-      if x.q <= o.reste then a = x; break end
+      if unite or x.q <= o.reste then a = x; break end
     end
   end
   if not a then
     if bas and bas <= o.prixMax then return "annonces plus grosses que le reste" end
     return "rien sous le prix max" .. (bas and (" (moins cher : %s)"):format(lib.ArgentCourt(bas)) or "")
   end
-  -- ponytail: PlaceBid au prix de l'annonce entière (prix à l'unité × quantité) ; juste pour 1, à vérifier en jeu au-delà.
-  local d = { a = a, q = a.q, total = a.prix * a.q }
+  -- ponytail: une pile hors marchandise (rare) : annonce entière à prix à l'unité × quantité, à vérifier en jeu si ça arrive.
+  local d = unite and { a = a, q = 1, total = a.prix } or { a = a, q = a.q, total = a.prix * a.q }
   if GetMoney() < d.total then
     return "pas assez d'or", nil, nil, ("Il faut %s, tu as %s."):format(lib.Argent(d.total), lib.Argent(GetMoney()))
   end
-  return ("Acheter %d à %s (%d / %d)"):format(a.q, lib.Argent(a.prix), o.reste, o.qte), d
+  return ("Acheter %d à %s (%d / %d)"):format(d.q, lib.Argent(a.prix), o.reste, o.qte), d
 end
 
 -- Retour au clic 1 : l'achat en attente est abandonné (le devis annulé : n'achète rien), l'objet recherché à nouveau.

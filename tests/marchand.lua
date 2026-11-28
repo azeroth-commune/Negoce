@@ -479,7 +479,10 @@ end)
 -- Acheter un objet à l'unité (#48) : un clic = un PlaceBid au prix d'achat immédiat.
 local bids -- chaque PlaceBid, noté
 local argent = 1000000
-local function preparerAchat(ligne)
+local pile = 20 -- taille de pile des objets achetés (1 : ne s'empile pas)
+local function preparerAchat(ligne, taille)
+    pile = taille or 20
+    bouchon(C_Item, "GetItemMaxStackSizeByID", function() return pile end)
     mode(true)
     monde({}, {}) -- rien dans les sacs : les achats se cherchent quand même
     bids = {}
@@ -531,6 +534,23 @@ test("achat d'objet : un clic = un PlaceBid sur la moins chère ≤ prix max, pa
         FireEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 78)
         assertEquals("fait", bouton(C):GetText():sub(1, 4))
         assertTrue(not bouton(C):IsEnabled())
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
+test("ne s'empile pas : une ligne de l'HV = des annonces identiques d'une unité, un clic en achète une au buyoutAmount", function()
+    local ok, err = pcall(function()
+        preparerAchat(("NEGOCE1 A=%d:20:900"):format(C), 1)
+        -- 35 annonces d'une unité à 879 regroupées (Negoce#45) : plus que le reste, achetables quand même
+        reponseObjet(C, { { 879, 35, false, 90 }, { 950, 4 } })
+        assertEquals("Acheter 1 à " .. P(879) .. " (20 / 20)", bouton(C):GetText())
+        bouton(C):Click()
+        assertEquals(1, #bids)
+        assertEquals(90, bids[1][1])
+        assertEquals(879, bids[1][2], "le buyoutAmount, comme le bouton d'achat du jeu")
+        FireEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 90)
+        assertEquals("19 / 20", ligne(C).qte:GetText(), "une unité achetée")
     end)
     finir()
     assertTrue(ok, tostring(err))
