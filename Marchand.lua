@@ -24,6 +24,13 @@ end
 local function actif() local p = perso() return p and p.actif or false end
 local function ordres() local p = perso() return p and p.ordres or {} end
 local function achats() local p = perso() return p and p.achats or {} end
+-- Un ordre d'achat vaut 12 h après son collage (glossaire : prix max) ; au-delà, ses achats ne feraient plus partie d'un lot.
+local function expire() local p = perso() return time() - (p and p.achatsColles or 0) > 12 * 3600 end
+local function aAcheter(id)
+  if expire() then return false end
+  for _, o in ipairs(achats()) do if o.id == id and o.reste > 0 then return true end end
+  return false
+end
 
 -- La ligne de la séance → ses sections, seulement celles qu'elle porte ({ V = ventes, A = achats }), ou nil et la raison.
 local PRIX = { V = "plancher", A = "prixMax" }
@@ -78,7 +85,8 @@ local function sacs(id)
 end
 
 -- Comme l'HV du jeu (ses fenêtres de vente) : une marchandise par son id ; ce qui se vend à l'unité par la clé de l'objet
--- des sacs, l'équipement sans niveau ni suffixe par la recherche de vente. Pas dans les sacs : pas de recherche.
+-- des sacs, l'équipement sans niveau ni suffixe par la recherche de vente. Pas dans les sacs : pas de recherche, sauf pour
+-- un ordre d'achat, cherché par son id : la réponse de l'HV dit s'il est une marchandise ou non.
 local TRI = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
 -- La liste de l'HV du jeu (onglet Acheter) filtrée sur nos objets restant à vendre : le moins cher et la quantité en vente
 -- de chacun ; un clic dans la liste montre ses paliers. Même recherche que les favoris du jeu (SearchForItemKeys).
@@ -87,6 +95,7 @@ local LISTE = "liste"
 local function montrerListe()
   local cles = {}
   for _, o in ipairs(ordres()) do if o.reste > 0 then cles[#cles + 1] = C_AuctionHouse.MakeItemKey(o.id) end end
+  for _, o in ipairs(achats()) do if aAcheter(o.id) then cles[#cles + 1] = C_AuctionHouse.MakeItemKey(o.id) end end
   if #cles == 0 or not C_AuctionHouse.SearchForItemKeys then return false end
   if AuctionHouseFrame and AuctionHouseFrame.SetDisplayMode and AuctionHouseFrameDisplayMode then
     AuctionHouseFrame:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
@@ -98,7 +107,12 @@ end
 local function envoyer(id)
   if id == LISTE then return montrerListe() end
   local _, loc = sacs(id)
-  if not loc then return false end
+  if not loc then
+    if not aAcheter(id) then return false end
+    -- ponytail: clé par id (niveau d'objet 0) : un équipement peut ne rien rendre ; sa clé complète si ça se voit en jeu.
+    C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), TRI, true)
+    return true
+  end
   if C_AuctionHouse.GetItemCommodityStatus(loc) == Enum.ItemCommodityStatus.Commodity then
     C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), TRI, true)
     return true
@@ -128,6 +142,7 @@ local function rechercher(id, devant)
   if not id then
     rechercher(LISTE)
     for _, o in ipairs(ordres()) do if o.reste > 0 then rechercher(o.id) end end
+    for _, o in ipairs(achats()) do if aAcheter(o.id) then rechercher(o.id) end end
     return
   end
   if id == enCours then return end
@@ -138,30 +153,37 @@ end
 
 local function surReponse(id, m)
   for _, o in ipairs(ordres()) do if o.id == id then marche[id] = m end end
+  for _, o in ipairs(achats()) do if o.id == id then marche[id] = m end end
   if id == enCours then enCours = nil end
   rafraichir()
   pompe()
 end
+-- La réponse lue : le moins cher (bas, à moi ou non) et les annonces par prix croissant { prix, q, miens | aMoi, auctionID }.
+local function parPrix(a, b) return a.prix < b.prix end
 local function lireMarchandise(id)
-  local bas, aMoi
+  local bas, aMoi, annonces = nil, nil, {}
   for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) or 0 do
     local r = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
     if r and r.unitPrice and (not bas or r.unitPrice < bas) then
       bas, aMoi = r.unitPrice, r.containsOwnerItem or (r.numOwnerItems or 0) > 0
     end
+    if r and r.unitPrice then annonces[#annonces + 1] = { prix = r.unitPrice, q = r.quantity or 0, miens = r.numOwnerItems or 0 } end
   end
-  return { bas = bas, aMoi = aMoi, marchandise = true }
+  table.sort(annonces, parPrix)
+  return { bas = bas, aMoi = aMoi, marchandise = true, annonces = annonces }
 end
 local function lireObjet(cle)
-  local bas, aMoi
+  local bas, aMoi, annonces = nil, nil, {}
   for i = 1, C_AuctionHouse.GetNumItemSearchResults(cle) or 0 do
     local r = C_AuctionHouse.GetItemSearchResultInfo(cle, i)
     -- buyoutAmount est déjà le prix d'une unité ; quantity, le nombre en vente à ce prix (diviser : 11 carquois à 39 pa 29
-    -- lus 2 pa 31 le 28/11, même constat dans Mastercraft/Prices.lua)
+    -- lus 2 pa 31 le 28/11, même constat dans Mastercraft/Prices.lua). Sans buyoutAmount (enchère seule) : pas pour nous.
     local prix = r and r.buyoutAmount
     if prix and (not bas or prix < bas) then bas, aMoi = prix, r.containsOwnerItem end
+    if prix then annonces[#annonces + 1] = { prix = prix, q = r.quantity or 1, aMoi = r.containsOwnerItem, auctionID = r.auctionID } end
   end
-  return { bas = bas, aMoi = aMoi, marchandise = false }
+  table.sort(annonces, parPrix)
+  return { bas = bas, aMoi = aMoi, marchandise = false, annonces = annonces }
 end
 
 -- L'état d'un ordre, écrit sur son bouton ; d (nil : rien à poser) : ce que fera le clic.
@@ -209,16 +231,65 @@ local function poser(o)
   rafraichir()
 end
 
--- Ordres d'achat (#47) : lus et montrés, pas encore achetés (tranche suivante).
+---------------------------------------------------------------------------------------------------
+-- Ordres d'achat (glossaire : prix max) : chaque clic achète au moins cher en vente, jamais au-dessus du prix max.
+-- L'état d'un ordre d'achat : texte du bouton, d (nil : rien à acheter), suite (le clic continue l'achat en attente),
+-- pourquoi (dit dans la bulle).
+local EXPIRE = "expiré : relance la séance"
 local function etatAchat(o)
+  if attente and attente.o == o then return "Achat..." end
   if o.reste <= 0 then return FAIT end
-  return "achat : bientôt"
+  if expire() then return EXPIRE end
+  local m = marche[o.id]
+  if not m then return "Recherche..." end
+  if m.marchandise then return "marchandise : bientôt" end
+  -- Objet à l'unité : la moins chère des annonces ≤ prix max, pas à moi, dont la quantité ne dépasse pas le reste.
+  local bas, a
+  for _, x in ipairs(m.annonces) do
+    if not x.aMoi then
+      bas = bas or x.prix
+      if x.prix > o.prixMax then break end
+      if x.q <= o.reste then a = x; break end
+    end
+  end
+  if not a then
+    if bas and bas <= o.prixMax then return "annonces plus grosses que le reste" end
+    return "rien sous le prix max" .. (bas and (" (moins cher : %s)"):format(lib.Argent(bas)) or "")
+  end
+  -- ponytail: PlaceBid au prix de l'annonce entière (prix à l'unité × quantité) ; juste pour 1, à vérifier en jeu au-delà.
+  local d = { a = a, q = a.q, total = a.prix * a.q }
+  if GetMoney() < d.total then
+    return "pas assez d'or", nil, nil, ("Il faut %s, tu as %s."):format(lib.Argent(d.total), lib.Argent(GetMoney()))
+  end
+  return ("Acheter %d à %s (%d / %d)"):format(a.q, lib.Argent(a.prix), o.reste, o.qte), d
 end
+
+-- Le clic : un seul PlaceBid, au prix d'achat immédiat (règle « le joueur clique »). Le reste baisse quand le jeu confirme
+-- l'achat (AUCTION_HOUSE_PURCHASE_COMPLETED), puis l'objet est recherché aussitôt ; une erreur libère le bouton.
+local function acheter(o)
+  local _, d, suite = etatAchat(o)
+  if not d or (attente and not suite) then return end
+  C_AuctionHouse.PlaceBid(d.a.auctionID, d.total)
+  attente, marche[o.id] = { o = o, q = d.q, achat = true, auctionID = d.a.auctionID }, nil
+  rafraichir()
+end
+
 local function etatOrdre(o) if o.prixMax then return etatAchat(o) end return etat(o) end
-local function cliquer(o) if not o.prixMax then poser(o) end end
+local function cliquer(o) if o.prixMax then acheter(o) else poser(o) end end
+
+local function bulleAchat(self, o)
+  local texte, d, _, pourquoi = etatAchat(o)
+  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  GameTooltip:SetText(texte)
+  if pourquoi then GameTooltip:AddLine(pourquoi, 1, 0.82, 0, true) end
+  if d then GameTooltip:AddLine("Coût : " .. lib.Argent(d.total), 1, 1, 1) end
+  GameTooltip:AddLine(("Prix max %s ; %d / %d à acheter"):format(lib.Argent(o.prixMax), o.reste, o.qte), 0.8, 0.8, 0.8)
+  GameTooltip:Show()
+end
 
 local function bulleBouton(self)
   local o = self:GetParent().ordre
+  if o.prixMax then return bulleAchat(self, o) end
   local texte, d = etatOrdre(o)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip:SetText(texte)
@@ -464,7 +535,7 @@ end
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED",
   "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR",
-  "BAG_UPDATE_DELAYED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" }) do
+  "BAG_UPDATE_DELAYED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "PLAYER_MONEY" }) do
   ev:RegisterEvent(e)
 end
 ev:SetScript("OnEvent", function(_, event, a1)
@@ -480,13 +551,17 @@ ev:SetScript("OnEvent", function(_, event, a1)
   elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
     enCours = nil -- le jeu accepte la recherche suivante (une réponse en retard est lue quand même)
     pompe()
-  elseif event == "AUCTION_HOUSE_AUCTION_CREATED" or event == "AUCTION_HOUSE_POST_ERROR" or event == "AUCTION_HOUSE_SHOW_ERROR" then
-    local a = attente
-    attente = nil
-    if a and event == "AUCTION_HOUSE_AUCTION_CREATED" then a.o.reste = math.max(0, a.o.reste - a.q) end
-    if a then rechercher(a.o.id, true) end
+  elseif event == "AUCTION_HOUSE_AUCTION_CREATED" or event == "AUCTION_HOUSE_POST_ERROR" or event == "AUCTION_HOUSE_SHOW_ERROR"
+    or event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
+    -- La réponse à la pose ou à l'achat en attente (une erreur libère l'un ou l'autre) ; l'achat d'un autre : rien.
+    local a, achat = attente, event == "AUCTION_HOUSE_PURCHASE_COMPLETED"
+    if a and (event == "AUCTION_HOUSE_SHOW_ERROR" or (achat and a.achat and a.auctionID == a1) or (not achat and not a.achat)) then
+      attente = nil
+      if event == "AUCTION_HOUSE_AUCTION_CREATED" or achat then a.o.reste = math.max(0, a.o.reste - a.q) end
+      rechercher(a.o.id, true)
+    end
     rafraichir()
-  else -- sacs à jour : un ordre sans prix (pile verrouillée pendant sa pose, objet arrivé depuis) est recherché
+  else -- sacs (ou bourse) à jour : un ordre sans prix (pile verrouillée pendant sa pose, objet arrivé depuis) est recherché
     if hvOuverte then
       for _, o in ipairs(ordres()) do if o.reste > 0 and not marche[o.id] then rechercher(o.id) end end
     end
