@@ -147,7 +147,9 @@ local function lireObjet(cle)
   local bas, aMoi
   for i = 1, C_AuctionHouse.GetNumItemSearchResults(cle) or 0 do
     local r = C_AuctionHouse.GetItemSearchResultInfo(cle, i)
-    local prix = r and r.buyoutAmount and math.floor(r.buyoutAmount / math.max(1, r.quantity or 1))
+    -- buyoutAmount est déjà le prix d'une unité ; quantity, le nombre en vente à ce prix (diviser : 11 carquois à 39 pa 29
+    -- lus 2 pa 31 le 28/11, même constat dans Mastercraft/Prices.lua)
+    local prix = r and r.buyoutAmount
     if prix and (not bas or prix < bas) then bas, aMoi = prix, r.containsOwnerItem end
   end
   return { bas = bas, aMoi = aMoi, marchandise = false }

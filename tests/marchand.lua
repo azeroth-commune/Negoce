@@ -190,7 +190,7 @@ local function reponseObjet(id, annonces)
     bouchon(C_AuctionHouse, "GetNumItemSearchResults", function(k) return k.itemID == id and #annonces or 0 end)
     bouchon(C_AuctionHouse, "GetItemSearchResultInfo", function(k, i)
         local a = k.itemID == id and annonces[i]
-        return a and { itemKey = k, buyoutAmount = a[1], quantity = 1, containsOwnerItem = a[3] or false }
+        return a and { itemKey = k, buyoutAmount = a[1], quantity = a[2], containsOwnerItem = a[3] or false }
     end)
     FireEvent("ITEM_SEARCH_RESULTS_UPDATED", C_AuctionHouse.MakeItemKey(id))
 end
@@ -226,7 +226,7 @@ test("recherches une à une, puis le prix et l'état sur chaque bouton", functio
         assertEquals(B_, requetes[2], "la suivante après la réponse")
         reponseMarchandise(B_, { { 250, 40 } })                     -- sous le plancher : au plancher, au-dessus
         reponseObjet(C, { { 80, 1, true }, { 90, 1 } })             -- l'annonce la moins chère est à moi : pas de coupe
-        reponseObjet(D, { { 80, 1 }, { 95, 1 } })                   -- à l'unité : 1 pc dessous
+        reponseObjet(D, { { 80, 17 }, { 95, 1 } })                  -- à l'unité : 1 pc dessous (80 = prix d'une, 17 en vente)
         reponseMarchandise(E, {})                                   -- personne : le plancher
         reponseMarchandise(G, { { 150, 5 } })                       -- 4 dans les sacs pour 9 : plafonné
         assertEquals(table.concat({ A, B_, C, D, E, G }, ","), table.concat(requetes, ","), "F, absent des sacs, n'est pas cherché")
