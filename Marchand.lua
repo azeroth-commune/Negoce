@@ -75,7 +75,7 @@ local rafraichir -- plus bas
 -- Combien d'exemplaires dans les sacs, et où en prendre un (pas un objet verrouillé : celui d'une pose en cours).
 local function sacs(id)
   local n, loc = 0, nil
-  for bag = 0, NUM_BAG_SLOTS or 4 do
+  for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do -- sac de composants (5) compris
     for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
       local it = C_Container.GetContainerItemInfo(bag, slot)
       if it and it.itemID == id and not it.isLocked then
