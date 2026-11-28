@@ -1,13 +1,17 @@
--- Négoce, mode marchand (CONTEXT.md) : sur le perso de négoce seulement, à l'HV, les ordres de vente de la séance dans une
--- fenêtre du socle collée à droite de l'HV, ouverte et fermée avec elle. Ailleurs, rien.
--- La séance (tools/negoce.py vendre) imprime la ligne du mode marchand, « NEGOCE1 V=id:quantité:plancher,… » (plancher en
--- cuivre) ; « Coller la séance » la lit : une ligne valide remplace la liste, une ligne invalide est refusée et la liste
--- gardée. Une seule version lue (bêta : l'ancienne est refusée, on relance la séance).
--- Chaque ordre a son bouton, qui pose en un clic au bon prix (#42) ; un clic = un seul appel PostCommodity ou PostItem
--- (ou à sa confirmation demandée par le jeu ; règle « le joueur clique » : ni envoi en chaîne, ni minuteur qui pose), en 8 h.
--- Le Journal accroche déjà les deux appels de mise en vente.
+-- Négoce, mode marchand (CONTEXT.md) : sur le perso de négoce seulement, à l'HV, les ordres de la séance (achats et ventes,
+-- un onglet chacun) dans une fenêtre du socle collée à droite de l'HV, ouverte et fermée avec elle. Ailleurs, rien.
+-- La séance (tools/negoce.py) imprime la ligne du mode marchand, à sections : « NEGOCE1 V=id:quantité:plancher,… » (vendre),
+-- « NEGOCE1 A=id:quantité:prix max,… » (retenir), ou les deux séparées par une espace (prix à l'unité, en cuivre).
+-- « Coller la séance » la lit : une ligne valide remplace les sections qu'elle porte et elles seules (une section vide les
+-- vide), une ligne invalide est refusée, listes gardées. Une seule version lue (bêta : l'ancienne est refusée, on relance).
+-- Chaque ordre a son bouton, qui joue l'ordre en un clic au bon prix ; un clic = un seul appel du jeu (règle « le joueur
+-- clique » : ni envoi en chaîne, ni minuteur qui pose ou achète). Vente (#42) : PostCommodity ou PostItem (ou sa
+-- confirmation demandée par le jeu), en 8 h. Achat : PlaceBid au prix d'achat immédiat pour un objet à l'unité (#48) ;
+-- StartCommoditiesPurchase puis, au devis, ConfirmCommoditiesPurchase pour une marchandise (#49).
+-- Le Journal accroche déjà ces appels (les achats d'objets à l'unité sont inscrits au courrier).
 -- Perso de négoce : /negoce marchand, ou la case de la page Négoce des options ; par perso (GUID), gardé dans NegoceDB :
---   NegoceDB.marchand[GUID] = { actif = true, ordres = { { id, qte, plancher, reste }, … } }   (reste : pas encore posé)
+--   NegoceDB.marchand[GUID] = { actif = true, ordres = { { id, qte, plancher, reste }, … },   (reste : pas encore posé)
+--     achats = { { id, qte, prixMax, reste }, … }, achatsColles = time() du collage des achats }   (reste : pas encore acheté)
 local _, ns = ...
 local lib = AzerothCommune
 
@@ -21,23 +25,37 @@ local function perso(creer)
 end
 local function actif() local p = perso() return p and p.actif or false end
 local function ordres() local p = perso() return p and p.ordres or {} end
+local function achats() local p = perso() return p and p.achats or {} end
+-- Un ordre d'achat vaut 12 h après son collage (glossaire : prix max) ; au-delà, ses achats ne feraient plus partie d'un lot.
+local function expire() local p = perso() return time() - (p and p.achatsColles or 0) > 12 * 3600 end
+local function aAcheter(id)
+  if expire() then return false end
+  for _, o in ipairs(achats()) do if o.id == id and o.reste > 0 then return true end end
+  return false
+end
 
--- La ligne de la séance → la liste des ordres, ou nil et la raison du refus.
+-- La ligne de la séance → ses sections, seulement celles qu'elle porte ({ V = ventes, A = achats }), ou nil et la raison.
+local PRIX = { V = "plancher", A = "prixMax" }
 function ns.lireLigneMarchand(texte)
   texte = strtrim(texte or "")
   local v = texte:match("^NEGOCE(%d+) ")
   if not v then return nil, "ce n'est pas la ligne de la séance (elle commence par " .. VERSION .. ")" end
   if "NEGOCE" .. v ~= VERSION then return nil, ("version %s, seule %s est lue : relance la séance"):format("NEGOCE" .. v, VERSION) end
-  local liste = texte:match("^" .. VERSION .. " V=([%d:,]*)$")
-  if not liste then return nil, "ligne abîmée (copie-la en entier)" end
-  local t = {}
-  for triplet in liste:gmatch("[^,]+") do
-    local id, q, p = triplet:match("^(%d+):(%d+):(%d+)$")
-    id, q, p = tonumber(id), tonumber(q), tonumber(p)
-    if not (id and q and p and id > 0 and q > 0 and p > 0) then return nil, "ordre illisible : " .. triplet end
-    t[#t + 1] = { id = id, qte = q, plancher = p, reste = q }
+  local sections = {}
+  for mot in texte:sub(#VERSION + 2):gmatch("%S+") do
+    local s, liste = mot:match("^([VA])=([%d:,]*)$")
+    if not s or sections[s] then return nil, "ligne abîmée (copie-la en entier)" end
+    local t = {}
+    for triplet in liste:gmatch("[^,]+") do
+      local id, q, p = triplet:match("^(%d+):(%d+):(%d+)$")
+      id, q, p = tonumber(id), tonumber(q), tonumber(p)
+      if not (id and q and p and id > 0 and q > 0 and p > 0) then return nil, "ordre illisible : " .. triplet end
+      t[#t + 1] = { id = id, qte = q, [PRIX[s]] = p, reste = q }
+    end
+    sections[s] = t
   end
-  return t
+  if not next(sections) then return nil, "ligne abîmée (copie-la en entier)" end
+  return sections
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -69,7 +87,8 @@ local function sacs(id)
 end
 
 -- Comme l'HV du jeu (ses fenêtres de vente) : une marchandise par son id ; ce qui se vend à l'unité par la clé de l'objet
--- des sacs, l'équipement sans niveau ni suffixe par la recherche de vente. Pas dans les sacs : pas de recherche.
+-- des sacs, l'équipement sans niveau ni suffixe par la recherche de vente. Pas dans les sacs : pas de recherche, sauf pour
+-- un ordre d'achat, cherché par son id : la réponse de l'HV dit s'il est une marchandise ou non.
 local TRI = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
 -- La liste de l'HV du jeu (onglet Acheter) filtrée sur nos objets restant à vendre : le moins cher et la quantité en vente
 -- de chacun ; un clic dans la liste montre ses paliers. Même recherche que les favoris du jeu (SearchForItemKeys).
@@ -78,6 +97,7 @@ local LISTE = "liste"
 local function montrerListe()
   local cles = {}
   for _, o in ipairs(ordres()) do if o.reste > 0 then cles[#cles + 1] = C_AuctionHouse.MakeItemKey(o.id) end end
+  for _, o in ipairs(achats()) do if aAcheter(o.id) then cles[#cles + 1] = C_AuctionHouse.MakeItemKey(o.id) end end
   if #cles == 0 or not C_AuctionHouse.SearchForItemKeys then return false end
   if AuctionHouseFrame and AuctionHouseFrame.SetDisplayMode and AuctionHouseFrameDisplayMode then
     AuctionHouseFrame:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
@@ -89,7 +109,12 @@ end
 local function envoyer(id)
   if id == LISTE then return montrerListe() end
   local _, loc = sacs(id)
-  if not loc then return false end
+  if not loc then
+    if not aAcheter(id) then return false end
+    -- ponytail: clé par id (niveau d'objet 0) : un équipement peut ne rien rendre ; sa clé complète si ça se voit en jeu.
+    C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), TRI, true)
+    return true
+  end
   if C_AuctionHouse.GetItemCommodityStatus(loc) == Enum.ItemCommodityStatus.Commodity then
     C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), TRI, true)
     return true
@@ -119,6 +144,7 @@ local function rechercher(id, devant)
   if not id then
     rechercher(LISTE)
     for _, o in ipairs(ordres()) do if o.reste > 0 then rechercher(o.id) end end
+    for _, o in ipairs(achats()) do if aAcheter(o.id) then rechercher(o.id) end end
     return
   end
   if id == enCours then return end
@@ -129,37 +155,44 @@ end
 
 local function surReponse(id, m)
   for _, o in ipairs(ordres()) do if o.id == id then marche[id] = m end end
+  for _, o in ipairs(achats()) do if o.id == id then marche[id] = m end end
   if id == enCours then enCours = nil end
   rafraichir()
   pompe()
 end
+-- La réponse lue : le moins cher (bas, à moi ou non) et les annonces par prix croissant { prix, q, miens | aMoi, auctionID }.
+local function parPrix(a, b) return a.prix < b.prix end
 local function lireMarchandise(id)
-  local bas, aMoi
+  local bas, aMoi, annonces = nil, nil, {}
   for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) or 0 do
     local r = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
     if r and r.unitPrice and (not bas or r.unitPrice < bas) then
       bas, aMoi = r.unitPrice, r.containsOwnerItem or (r.numOwnerItems or 0) > 0
     end
+    if r and r.unitPrice then annonces[#annonces + 1] = { prix = r.unitPrice, q = r.quantity or 0, miens = r.numOwnerItems or 0 } end
   end
-  return { bas = bas, aMoi = aMoi, marchandise = true }
+  table.sort(annonces, parPrix)
+  return { bas = bas, aMoi = aMoi, marchandise = true, annonces = annonces }
 end
 local function lireObjet(cle)
-  local bas, aMoi
+  local bas, aMoi, annonces = nil, nil, {}
   for i = 1, C_AuctionHouse.GetNumItemSearchResults(cle) or 0 do
     local r = C_AuctionHouse.GetItemSearchResultInfo(cle, i)
     -- buyoutAmount est déjà le prix d'une unité ; quantity, le nombre en vente à ce prix (diviser : 11 carquois à 39 pa 29
-    -- lus 2 pa 31 le 28/11, même constat dans Mastercraft/Prices.lua)
+    -- lus 2 pa 31 le 28/11, même constat dans Mastercraft/Prices.lua). Sans buyoutAmount (enchère seule) : pas pour nous.
     local prix = r and r.buyoutAmount
     if prix and (not bas or prix < bas) then bas, aMoi = prix, r.containsOwnerItem end
+    if prix then annonces[#annonces + 1] = { prix = prix, q = r.quantity or 1, aMoi = r.containsOwnerItem, auctionID = r.auctionID } end
   end
-  return { bas = bas, aMoi = aMoi, marchandise = false }
+  table.sort(annonces, parPrix)
+  return { bas = bas, aMoi = aMoi, marchandise = false, annonces = annonces }
 end
 
 -- L'état d'un ordre, écrit sur son bouton ; d (nil : rien à poser) : ce que fera le clic.
 local FAIT = "fait |TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
 local CONFIRMER = "Confirmer (maintenance)"
 local function etat(o)
-  if attente and attente.confirmer and attente.o == o then return CONFIRMER, attente.d end
+  if attente and attente.confirmer and attente.o == o then return CONFIRMER, attente.d, true end
   if o.reste <= 0 then return FAIT end
   local n, loc = sacs(o.id)
   if n == 0 then return "pas dans les sacs" end
@@ -200,9 +233,134 @@ local function poser(o)
   rafraichir()
 end
 
+---------------------------------------------------------------------------------------------------
+-- Ordres d'achat (glossaire : prix max) : chaque clic achète au moins cher en vente, jamais au-dessus du prix max.
+-- L'état d'un ordre d'achat : texte du bouton, d (nil : rien à acheter), suite (le clic continue l'achat en attente),
+-- pourquoi (dit dans la bulle).
+local EXPIRE = "expiré : relance la séance"
+local raisons = {} -- ordre → pourquoi le dernier achat n'a pas abouti (devis annulé…), dit dans la bulle jusqu'au clic suivant
+-- Achats envoyés au jeu (PlaceBid, ou Confirmer d'une marchandise) : comptés quand le jeu les confirme, même après une erreur
+-- étrangère, la fermeture de l'HV ou un nouveau collage ; d'ici là (60 s au plus), retirés de ce qui reste à acheter.
+local envoyes = {} -- auctionID, ou "marchandise" → { o, q, t }
+local function enVol(o)
+  local n = 0
+  for _, e in pairs(envoyes) do if e.o == o and GetTime() - e.t < 60 then n = n + e.q end end
+  return n
+end
+local function compter(cle)
+  local e = envoyes[cle]
+  if not e then return end
+  envoyes[cle], e.o.reste = nil, math.max(0, e.o.reste - e.q)
+  rechercher(e.o.id, true)
+end
+local function etatAchat(o)
+  if attente and attente.o == o then
+    if attente.devis and not attente.confirme then
+      return ("Confirmer %d pour %s"):format(attente.q, lib.Argent(attente.devis)), attente, true
+    end
+    return attente.marchandise and not attente.devis and "Devis..." or "Achat..."
+  end
+  if o.reste <= 0 then return FAIT end
+  if expire() then return EXPIRE end
+  local reste = o.reste - enVol(o)
+  if reste <= 0 then return "Achat..." end
+  local m = marche[o.id]
+  if not m then return "Recherche..." end
+  if m.marchandise then
+    -- Marchandise : N = le plus petit entre le reste, les unités à ≤ prix max hors les miennes et ce que l'or permet
+    -- (les moins chères d'abord) ; P, le prix de la dernière unité prise.
+    local argent, bas, n, total, P = GetMoney(), nil, 0, 0, nil
+    for _, x in ipairs(m.annonces) do
+      local dispo = math.min(x.q - x.miens, reste - n)
+      if x.q > x.miens then
+        bas = bas or x.prix
+        if x.prix > o.prixMax or dispo <= 0 then break end
+        local peut = math.min(dispo, math.floor((argent - total) / x.prix))
+        if peut > 0 then n, total, P = n + peut, total + peut * x.prix, x.prix end
+        if peut < dispo then break end
+      end
+    end
+    if not bas or bas > o.prixMax then
+      return "rien sous le prix max" .. (bas and (" (moins cher : %s)"):format(lib.ArgentCourt(bas)) or "")
+    end
+    if n == 0 then return "pas assez d'or", nil, nil, ("Il faut %s pour une, tu as %s."):format(lib.Argent(bas), lib.Argent(argent)) end
+    return ("Acheter %d à ≤ %s"):format(n, lib.Argent(P)), { q = n, total = total, marchandise = true }
+  end
+  -- Objet à l'unité (ne s'empile pas) : la moins chère des annonces ≤ prix max, pas à moi. Une annonce = une unité,
+  -- quantity d'une ligne de l'HV étant le nombre d'annonces identiques (11 carquois à 39 pa 29, constaté le 28/11) ;
+  -- PlaceBid en achète une, au buyoutAmount, comme le bouton du jeu.
+  -- ponytail: une pile hors marchandise (rare) n'est pas achetée d'ici : montant de PlaceBid inconnu (jamais payer trop) ;
+  -- à ouvrir si un ordre en tombe là et que le scénario en jeu dit ce que vaut buyoutAmount d'une pile.
+  if (C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(o.id) or 1) > 1 then
+    return "pile hors marchandise : HV du jeu"
+  end
+  local bas, a
+  for _, x in ipairs(m.annonces) do
+    if not x.aMoi then bas = bas or x.prix; if x.prix <= o.prixMax then a = x end; break end
+  end
+  if not a then
+    return "rien sous le prix max" .. (bas and (" (moins cher : %s)"):format(lib.ArgentCourt(bas)) or "")
+  end
+  local d = { a = a, q = 1, total = a.prix }
+  if GetMoney() < d.total then
+    return "pas assez d'or", nil, nil, ("Il faut %s, tu as %s."):format(lib.Argent(d.total), lib.Argent(GetMoney()))
+  end
+  return ("Acheter %d à %s (%d / %d)"):format(d.q, lib.Argent(a.prix), o.reste, o.qte), d
+end
+
+-- Retour au clic 1 : l'achat en attente est abandonné (le devis annulé : n'achète rien), l'objet recherché à nouveau.
+local function abandonner(raison)
+  local a = attente
+  attente, raisons[a.o] = nil, raison
+  if a.marchandise then C_AuctionHouse.CancelCommoditiesPurchase() end
+  rechercher(a.o.id, true)
+  rafraichir()
+end
+
+-- Le clic : un seul appel (règle « le joueur clique »). Objet à l'unité : PlaceBid, au prix d'achat immédiat.
+-- Marchandise, en deux clics comme le demande le jeu : StartCommoditiesPurchase, puis, au devis (COMMODITY_PRICE_UPDATED)
+-- s'il ne dépasse pas N × prix max (contrôle sur le total, décidé au grill), ConfirmCommoditiesPurchase.
+-- Le reste baisse quand le jeu confirme l'achat (AUCTION_HOUSE_PURCHASE_COMPLETED, COMMODITY_PURCHASE_SUCCEEDED), puis
+-- l'objet est recherché aussitôt ; une erreur libère le bouton et relance la recherche.
+local function acheter(o)
+  local _, d, suite = etatAchat(o)
+  if not d or (attente and not suite) then return end
+  if suite then -- le devis est là : confirmer, s'il vaut encore
+    if C_AuctionHouse.GetQuoteDurationRemaining() <= 0 then return abandonner("Devis expiré : redemande-le.") end
+    attente.confirme, envoyes.marchandise = true, { o = o, q = attente.q, t = GetTime() }
+    C_AuctionHouse.ConfirmCommoditiesPurchase(o.id, attente.q)
+    return rafraichir()
+  end
+  raisons[o] = nil
+  if d.marchandise then
+    C_AuctionHouse.StartCommoditiesPurchase(o.id, d.q)
+    attente = { o = o, q = d.q, achat = true, marchandise = true }
+  else
+    envoyes[d.a.auctionID] = { o = o, q = d.q, t = GetTime() }
+    C_AuctionHouse.PlaceBid(d.a.auctionID, d.total)
+    attente = { o = o, q = d.q, achat = true, auctionID = d.a.auctionID }
+  end
+  marche[o.id] = nil
+  rafraichir()
+end
+
+local function etatOrdre(o) if o.prixMax then return etatAchat(o) end return etat(o) end
+local function cliquer(o) if o.prixMax then acheter(o) else poser(o) end end
+
+local function bulleAchat(self, o)
+  local texte, d, _, pourquoi = etatAchat(o)
+  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  GameTooltip:SetText(texte)
+  if pourquoi or raisons[o] then GameTooltip:AddLine(pourquoi or raisons[o], 1, 0.82, 0, true) end
+  if d then GameTooltip:AddLine("Coût : " .. lib.Argent(d.total or d.devis), 1, 1, 1) end
+  GameTooltip:AddLine(("Prix max %s ; %d / %d à acheter"):format(lib.Argent(o.prixMax), o.reste, o.qte), 0.8, 0.8, 0.8)
+  GameTooltip:Show()
+end
+
 local function bulleBouton(self)
   local o = self:GetParent().ordre
-  local texte, d = etat(o)
+  if o.prixMax then return bulleAchat(self, o) end
+  local texte, d = etatOrdre(o)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip:SetText(texte)
   if d and texte == CONFIRMER then
@@ -221,8 +379,9 @@ local function bulleBouton(self)
 end
 
 ---------------------------------------------------------------------------------------------------
--- La fenêtre : une ligne par ordre (objet, quantité, plancher, son bouton), « Coller la séance » et ⚙ en bas.
-local L_OBJET, L_QTE, L_PLANCHER, L_BOUTON = 170, 40, 80, 230
+-- La fenêtre : deux onglets du bas, Acheter et Vendre ; une ligne par ordre (objet, quantité, prix max ou plancher, son
+-- bouton), « Coller la séance » et ⚙ en bas, communs aux deux.
+local L_OBJET, L_QTE, L_PRIX, L_BOUTON = 170, 40, 80, 260
 local HAUT = 22
 
 local function lienObjet(id)
@@ -235,7 +394,8 @@ local function bulleObjet(self)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip:SetItemByID(o.id)
   GameTooltip:AddLine(" ")
-  GameTooltip:AddLine(("Ordre de la séance : %d à vendre, jamais sous %s"):format(o.reste, lib.Argent(o.plancher)), 1, 0.82, 0, true)
+  GameTooltip:AddLine(o.prixMax and ("Ordre de la séance : %d à acheter, jamais au-dessus de %s"):format(o.reste, lib.Argent(o.prixMax))
+    or ("Ordre de la séance : %d à vendre, jamais sous %s"):format(o.reste, lib.Argent(o.plancher)), 1, 0.82, 0, true)
   GameTooltip:Show()
 end
 
@@ -265,23 +425,25 @@ local function nouvelleLigne()
   l.qte:SetPoint("LEFT", L_OBJET, 0, 0)
   l.qte:SetWidth(L_QTE)
   l.qte:SetJustifyH("RIGHT")
-  l.plancher = l:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  l.plancher:SetPoint("LEFT", L_OBJET + L_QTE, 0, 0)
-  l.plancher:SetWidth(L_PLANCHER)
-  l.plancher:SetJustifyH("RIGHT")
-  l.poser = CreateFrame("Button", nil, l, "UIPanelButtonTemplate")
-  l.poser:SetSize(L_BOUTON, HAUT - 2)
-  l.poser:SetPoint("LEFT", L_OBJET + L_QTE + L_PLANCHER + 8, 0)
-  l.poser:SetScript("OnClick", function(self) poser(self:GetParent().ordre) end)
-  l.poser:SetScript("OnEnter", bulleBouton)
-  l.poser:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  l.poser:SetMotionScriptsWhileDisabled(true) -- la bulle dit aussi pourquoi un bouton est grisé
+  l.prix = l:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  l.prix:SetPoint("LEFT", L_OBJET + L_QTE, 0, 0)
+  l.prix:SetWidth(L_PRIX)
+  l.prix:SetJustifyH("RIGHT")
+  l.bouton = CreateFrame("Button", nil, l, "UIPanelButtonTemplate")
+  l.bouton:SetSize(L_BOUTON, HAUT - 2)
+  l.bouton:SetPoint("LEFT", L_OBJET + L_QTE + L_PRIX + 8, 0)
+  l.bouton:SetScript("OnClick", function(self) cliquer(self:GetParent().ordre) end)
+  l.bouton:SetScript("OnEnter", bulleBouton)
+  l.bouton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  l.bouton:SetMotionScriptsWhileDisabled(true) -- la bulle dit aussi pourquoi un bouton est grisé
   return l
 end
 
+local function vueListe() return f.vue == 1 and achats() or ordres() end
+
 function rafraichir()
   if not (f and f:IsShown()) then return end
-  local liste = ordres()
+  local liste = vueListe()
   for i, o in ipairs(liste) do
     local l = f.lignes[i] or nouvelleLigne()
     f.lignes[i] = l
@@ -293,10 +455,10 @@ function rafraichir()
     l.icone:SetTexture(C_Item.GetItemIconByID(o.id) or 134400)
     l.nom:SetText(ns.nomObjet(o.id))
     l.qte:SetText(o.reste == o.qte and tostring(o.qte) or ("%d / %d"):format(o.reste, o.qte))
-    l.plancher:SetText(lib.ArgentCourt(o.plancher))
-    local texte, d = etat(o)
-    l.poser:SetText(texte)
-    l.poser:SetEnabled(d ~= nil and (not attente or texte == CONFIRMER))
+    l.prix:SetText(lib.ArgentCourt(o.prixMax or o.plancher))
+    local texte, d, suite = etatOrdre(o)
+    l.bouton:SetText(texte)
+    l.bouton:SetEnabled(d ~= nil and (not attente or suite))
     l:Show()
   end
   for i = #liste + 1, #f.lignes do f.lignes[i]:Hide() end
@@ -305,10 +467,33 @@ function rafraichir()
 end
 ns.rafraichirMarchand = rafraichir
 
-local function remplacer(liste)
-  perso(true).ordres, file = liste, {}
-  if enCours == LISTE then enCours = nil end -- la liste de l'HV est refaite avec les nouveaux ordres
+-- L'onglet montré : 1 Acheter, 2 Vendre ; à l'HV, Acheter s'il reste un achat.
+local function onglet(i)
+  f.vue = i
+  PanelTemplates_SetTab(f, i)
+  f.colPrix:SetText(i == 1 and "Prix max" or "Plancher")
+  f.vide:SetText(i == 1 and "Pas d'ordre d'achat : colle la ligne de la séance." or "Pas d'ordre de vente : colle la ligne de la séance.")
   rafraichir()
+end
+local function ongletDefaut()
+  for _, o in ipairs(achats()) do if aAcheter(o.id) then return 1 end end
+  return 2
+end
+
+-- Une ligne lue remplace les sections qu'elle porte, et montre leur onglet (les deux : comme à l'HV).
+local function remplacer(sections)
+  local p = perso(true)
+  -- Un devis pas encore confirmé est abandonné (n'achète rien) ; un achat envoyé sera compté à sa réponse.
+  if sections.A and attente and attente.marchandise and not attente.confirme then
+    C_AuctionHouse.CancelCommoditiesPurchase()
+    attente = nil
+  end
+  raisons = {}
+  if sections.V then p.ordres = sections.V end
+  if sections.A then p.achats, p.achatsColles = sections.A, time() end
+  file = {}
+  if enCours == LISTE then enCours = nil end -- la liste de l'HV est refaite avec les nouveaux ordres
+  onglet(not sections.V and 1 or not sections.A and 2 or ongletDefaut())
   rechercher()
 end
 
@@ -318,10 +503,13 @@ StaticPopupDialogs.NEGOCE_COLLER = {
   timeout = 0, whileDead = true, hideOnEscape = true,
   OnAccept = function(self)
     local box = self.GetEditBox and self:GetEditBox() or self.editBox
-    local liste, pourquoi = ns.lireLigneMarchand(box:GetText())
-    if not liste then return print("Négoce : ligne refusée, la liste reste la même — " .. pourquoi .. ".") end
-    remplacer(liste)
-    print(("Négoce : %d ordre(s) de vente de la séance."):format(#liste))
+    local sections, pourquoi = ns.lireLigneMarchand(box:GetText())
+    if not sections then return print("Négoce : ligne refusée, les listes restent les mêmes — " .. pourquoi .. ".") end
+    remplacer(sections)
+    local dit = {}
+    if sections.A then dit[#dit + 1] = ("%d ordre(s) d'achat"):format(#sections.A) end
+    if sections.V then dit[#dit + 1] = ("%d ordre(s) de vente"):format(#sections.V) end
+    print("Négoce : " .. table.concat(dit, ", ") .. " de la séance.")
   end,
   EditBoxOnEnterPressed = function(box)
     local d = box:GetParent()
@@ -332,17 +520,18 @@ StaticPopupDialogs.NEGOCE_COLLER = {
 }
 
 local function construire()
-  f = lib.Fenetre("NegoceMarchandFrame", "Mode marchand", L_OBJET + L_QTE + L_PLANCHER + L_BOUTON + 64, 230)
+  f = lib.Fenetre("NegoceMarchandFrame", "Mode marchand", L_OBJET + L_QTE + L_PRIX + L_BOUTON + 64, 230)
   local function entete(texte, x, w, align)
     local t = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     t:SetPoint("TOPLEFT", 14 + x, -36)
     t:SetWidth(w)
     t:SetJustifyH(align or "LEFT")
     t:SetText(texte)
+    return t
   end
   entete("Objet", 4, L_OBJET)
   entete("Qté", L_OBJET, L_QTE, "RIGHT")
-  entete("Plancher", L_OBJET + L_QTE, L_PLANCHER, "RIGHT")
+  f.colPrix = entete("Plancher", L_OBJET + L_QTE, L_PRIX, "RIGHT")
   f.defile = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
   f.defile:SetPoint("TOPLEFT", 14, -54)
   f.defile:SetPoint("BOTTOMRIGHT", -30, 40)
@@ -355,7 +544,6 @@ local function construire()
   f.vide:SetPoint("TOPLEFT", f.defile, 4, -8)
   f.vide:SetPoint("RIGHT", f.defile)
   f.vide:SetJustifyH("LEFT")
-  f.vide:SetText("Pas d'ordre de vente : colle la ligne de la séance.")
   f.coller = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
   f.coller:SetSize(140, 22)
   f.coller:SetPoint("BOTTOMLEFT", 12, 10)
@@ -365,8 +553,19 @@ local function construire()
   f.reglage = CreateFrame("DropdownButton", nil, f, "UIPanelIconDropdownButtonTemplate")
   f.reglage:SetPoint("LEFT", f.coller, "RIGHT", 8, 0)
   f.reglage:SetupMenu(function(_, root)
-    root:CreateButton("Vider la liste", function() remplacer({}) end)
+    root:CreateButton("Vider la liste", function() remplacer({ V = {}, A = {} }) end)
   end)
+  f.Tabs = {}
+  for i, nom in ipairs({ "Acheter", "Vendre" }) do
+    local t = CreateFrame("Button", nil, f, "PanelTabButtonTemplate")
+    t:SetID(i)
+    t:SetText(nom)
+    t:SetScript("OnClick", function() onglet(i) end)
+    f.Tabs[i] = t
+  end
+  f.Tabs[1]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2)
+  PanelTemplates_SetNumTabs(f, 2)
+  onglet(2)
   f:SetScript("OnShow", rafraichir)
 end
 
@@ -382,7 +581,7 @@ local function placer()
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPRIGHT", 4, 0)
   end
-  if not f:IsShown() then f:Show(); rechercher() end
+  if not f:IsShown() then onglet(ongletDefaut()); f:Show(); rechercher() end
 end
 
 local case -- la case de la page Négoce des options, tenue à jour par /negoce marchand
@@ -390,7 +589,7 @@ function ns.basculerMarchand()
   local p = perso(true)
   p.actif = not p.actif or nil
   if case then case:SetChecked(actif()) end
-  print(actif() and "Négoce : mode marchand activé, ce perso est le perso de négoce (fenêtre des ventes à l'HV)."
+  print(actif() and "Négoce : mode marchand activé, ce perso est le perso de négoce (fenêtre des ordres à l'HV)."
     or "Négoce : mode marchand désactivé sur ce perso.")
   placer()
 end
@@ -412,13 +611,15 @@ end
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED",
   "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR",
-  "BAG_UPDATE_DELAYED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" }) do
+  "BAG_UPDATE_DELAYED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "PLAYER_MONEY",
+  "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED" }) do
   ev:RegisterEvent(e)
 end
-ev:SetScript("OnEvent", function(_, event, a1)
+ev:SetScript("OnEvent", function(_, event, a1, a2)
   if event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
     hvOuverte = event == "AUCTION_HOUSE_SHOW"
-    marche, file, enCours, attente = {}, {}, nil, nil
+    if attente and attente.marchandise and not attente.confirme then C_AuctionHouse.CancelCommoditiesPurchase() end
+    marche, file, enCours, attente, raisons = {}, {}, nil, nil, {}
     placer()
   elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then surReponse(a1, lireMarchandise(a1))
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
@@ -428,13 +629,52 @@ ev:SetScript("OnEvent", function(_, event, a1)
   elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
     enCours = nil -- le jeu accepte la recherche suivante (une réponse en retard est lue quand même)
     pompe()
-  elseif event == "AUCTION_HOUSE_AUCTION_CREATED" or event == "AUCTION_HOUSE_POST_ERROR" or event == "AUCTION_HOUSE_SHOW_ERROR" then
-    local a = attente
-    attente = nil
-    if a and event == "AUCTION_HOUSE_AUCTION_CREATED" then a.o.reste = math.max(0, a.o.reste - a.q) end
-    if a then rechercher(a.o.id, true) end
+  elseif event == "AUCTION_HOUSE_AUCTION_CREATED" or event == "AUCTION_HOUSE_POST_ERROR" or event == "AUCTION_HOUSE_SHOW_ERROR"
+    or event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
+    -- La réponse à la pose ou à l'achat en attente (une erreur libère l'un ou l'autre) ; l'achat d'un autre : rien.
+    -- Un achat d'objet envoyé est compté à sa confirmation, même en retard (envoyes).
+    local a, achat = attente, event == "AUCTION_HOUSE_PURCHASE_COMPLETED"
+    if achat then compter(a1) end
+    if a and (event == "AUCTION_HOUSE_SHOW_ERROR" or (achat and a.achat and a.auctionID == a1) or (not achat and not a.achat)) then
+      if a.marchandise then -- confirmé : la réponse viendra par COMMODITY_PURCHASE_*
+        if not a.confirme then return abandonner("Le jeu a refusé l'achat.") end
+        return rafraichir()
+      end
+      attente = nil
+      if event == "AUCTION_HOUSE_AUCTION_CREATED" then a.o.reste = math.max(0, a.o.reste - a.q) end
+      if not achat then rechercher(a.o.id, true) end
+    end
     rafraichir()
-  else -- sacs à jour : un ordre sans prix (pile verrouillée pendant sa pose, objet arrivé depuis) est recherché
+  elseif event == "COMMODITY_PRICE_UPDATED" then -- le devis : prix à l'unité, total
+    local a = attente
+    if not (a and a.marchandise and not a.confirme) then return end
+    -- le devis d'un achat lancé dans l'HV du jeu (sa fenêtre d'achat est ouverte) n'est pas le nôtre
+    if AuctionHouseFrame and AuctionHouseFrame.BuyDialog and AuctionHouseFrame.BuyDialog:IsShown() then return end
+    if type(a2) ~= "number" then return abandonner("Devis illisible : achète dans l'HV du jeu.") end
+    if a2 > a.q * a.o.prixMax then
+      return abandonner(("Devis de %s pour %d, plus que %d × le prix max : annulé (des annonces sont parties entre-temps).")
+        :format(lib.Argent(a2), a.q, a.q))
+    end
+    a.devis = a2
+    -- Le bouton revient au clic 1 quand le devis expire (ce minuteur n'achète rien : il annule le devis).
+    C_Timer.After(C_AuctionHouse.GetQuoteDurationRemaining() + 0.1, function()
+      if attente == a and not a.confirme and C_AuctionHouse.GetQuoteDurationRemaining() <= 0 then abandonner("Devis expiré : redemande-le.") end
+    end)
+    rafraichir()
+  elseif event == "COMMODITY_PURCHASE_SUCCEEDED" or event == "COMMODITY_PURCHASE_FAILED" or event == "COMMODITY_PRICE_UNAVAILABLE" then
+    -- Seul un achat confirmé d'ici est compté (envoyes.marchandise, même HV fermée) ; un succès avant notre Confirmer est
+    -- l'achat d'un autre (l'HV du jeu).
+    if event == "COMMODITY_PURCHASE_SUCCEEDED" then compter("marchandise")
+    elseif event == "COMMODITY_PURCHASE_FAILED" then envoyes.marchandise = nil end
+    local a = attente
+    if a and a.marchandise and (a.confirme or event ~= "COMMODITY_PURCHASE_SUCCEEDED") then
+      if event ~= "COMMODITY_PURCHASE_SUCCEEDED" then
+        return abandonner(event == "COMMODITY_PURCHASE_FAILED" and "L'achat a échoué (le prix a changé ?)." or "Le jeu n'a pas de prix (plus assez en vente).")
+      end
+      attente = nil
+    end
+    rafraichir()
+  else -- sacs (ou bourse) à jour : un ordre sans prix (pile verrouillée pendant sa pose, objet arrivé depuis) est recherché
     if hvOuverte then
       for _, o in ipairs(ordres()) do if o.reste > 0 and not marche[o.id] then rechercher(o.id) end end
     end

@@ -3,7 +3,7 @@
 -- connues), jamais les tables du socle ni d'AuctionDB (Negoce#1). Ses outils et ses exports sont déclarés au socle (lib.Regrouper).
 --   Journal (Ledger.lua)        tes achats, ventes, mises en vente et retours, avec le bilan par objet
 --   Achat en lot (BulkBuy.lua)  Alt + clic sur un article du marchand
---   Mode marchand (Marchand.lua) sur le perso de négoce : les ordres de vente de la séance, dans une fenêtre à l'HV
+--   Mode marchand (Marchand.lua) sur le perso de négoce : les ordres de la séance (achats, ventes), dans une fenêtre à l'HV
 -- Données propres (NegoceDB) : le journal, les tris des tableaux, le mode marchand de chaque perso.
 local _, ns = ...
 -- Ce que le Négoce lit : le socle ne relève que les types auxquels un add-on a souscrit (GameData#4).
@@ -61,7 +61,7 @@ SlashCmdList.NEGOCE = function(msg)
   if cmd == "journal" then return ns.toggleLedgerWindow() end
   if cmd == "stop" then return ns.stopBulkBuy() end
   if cmd == "marchand" then return ns.basculerMarchand() end
-  print("Négoce : /negoce journal | stop (achat en lot) | marchand (ce perso fait le négoce : ses ventes à l'HV)")
+  print("Négoce : /negoce journal | stop (achat en lot) | marchand (ce perso fait le négoce : ses achats et ventes à l'HV)")
   print("  Alt + clic sur un article du marchand : achat en lot. Export : /ac export journal")
   for name, err in pairs(NegoceDB.errors) do print("  erreur", name, err) end
 end
