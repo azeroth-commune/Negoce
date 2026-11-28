@@ -1,5 +1,5 @@
--- Négoce, mode marchand (CONTEXT.md) : sur le perso de négoce seulement, à l'HV, les ordres de la séance (achats et ventes,
--- un onglet chacun) dans une fenêtre du socle collée à droite de l'HV, ouverte et fermée avec elle. Ailleurs, rien.
+-- Négoce, mode marchand (CONTEXT.md) : sur le perso de négoce seulement, à l'HV, les ordres de la séance (les ventes en
+-- haut, les achats en bas, une seule liste) dans une fenêtre du socle collée à droite de l'HV, ouverte et fermée avec elle. Ailleurs, rien.
 -- La séance (tools/negoce.py) imprime la ligne du mode marchand, à sections : « NEGOCE1 V=id:quantité:plancher,… » (vendre),
 -- « NEGOCE1 A=id:quantité:prix max,… » (retenir), ou les deux séparées par une espace (prix à l'unité, en cuivre).
 -- « Coller la séance » la lit : une ligne valide remplace les sections qu'elle porte et elles seules (une section vide les
@@ -379,8 +379,8 @@ local function bulleBouton(self)
 end
 
 ---------------------------------------------------------------------------------------------------
--- La fenêtre : deux onglets du bas, Acheter et Vendre ; une ligne par ordre (objet, quantité, prix max ou plancher, son
--- bouton), « Coller la séance » et ⚙ en bas, communs aux deux.
+-- La fenêtre : une liste, la section Ventes puis la section Achats (chacune son titre et l'en-tête de son prix, cachée si
+-- vide) ; une ligne par ordre (objet, quantité, plancher ou prix max, son bouton) ; « Coller la séance » et ⚙ en bas.
 local L_OBJET, L_QTE, L_PRIX, L_BOUTON = 170, 40, 80, 260
 local HAUT = 22
 
@@ -439,48 +439,59 @@ local function nouvelleLigne()
   return l
 end
 
-local function vueListe() return f.vue == 1 and achats() or ordres() end
+local function nouveauTitre(texte, prix)
+  local t = CreateFrame("Frame", nil, f.contenu)
+  t:SetHeight(HAUT)
+  t.nom = t:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  t.nom:SetPoint("LEFT", 2, 0)
+  t.nom:SetText(texte)
+  t.prix = t:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  t.prix:SetPoint("LEFT", L_OBJET + L_QTE, 0, 0)
+  t.prix:SetWidth(L_PRIX)
+  t.prix:SetJustifyH("RIGHT")
+  t.prix:SetText(prix)
+  return t
+end
 
 function rafraichir()
   if not (f and f:IsShown()) then return end
-  local liste = vueListe()
-  for i, o in ipairs(liste) do
-    local l = f.lignes[i] or nouvelleLigne()
-    f.lignes[i] = l
-    l.ordre, l.id = o, o.id
-    l:ClearAllPoints()
-    l:SetPoint("TOPLEFT", 0, -(i - 1) * HAUT)
-    l:SetPoint("RIGHT", f.contenu)
-    l.fond:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.04 or 0)
-    l.icone:SetTexture(C_Item.GetItemIconByID(o.id) or 134400)
-    l.nom:SetText(ns.nomObjet(o.id))
-    l.qte:SetText(o.reste == o.qte and tostring(o.qte) or ("%d / %d"):format(o.reste, o.qte))
-    l.prix:SetText(lib.ArgentCourt(o.prixMax or o.plancher))
-    local texte, d, suite = etatOrdre(o)
-    l.bouton:SetText(texte)
-    l.bouton:SetEnabled(d ~= nil and (not attente or suite))
-    l:Show()
+  local y, i = 0, 0
+  for _, s in ipairs({ { f.titreV, ordres() }, { f.titreA, achats() } }) do
+    local titre, liste = s[1], s[2]
+    titre:SetShown(#liste > 0)
+    if #liste > 0 then
+      titre:ClearAllPoints()
+      titre:SetPoint("TOPLEFT", 0, -y)
+      titre:SetPoint("RIGHT", f.contenu)
+      y = y + HAUT
+    end
+    for k, o in ipairs(liste) do
+      i = i + 1
+      local l = f.lignes[i] or nouvelleLigne()
+      f.lignes[i] = l
+      l.ordre, l.id = o, o.id
+      l:ClearAllPoints()
+      l:SetPoint("TOPLEFT", 0, -y)
+      y = y + HAUT
+      l:SetPoint("RIGHT", f.contenu)
+      l.fond:SetColorTexture(1, 1, 1, k % 2 == 0 and 0.04 or 0)
+      l.icone:SetTexture(C_Item.GetItemIconByID(o.id) or 134400)
+      l.nom:SetText(ns.nomObjet(o.id))
+      l.qte:SetText(o.reste == o.qte and tostring(o.qte) or ("%d / %d"):format(o.reste, o.qte))
+      l.prix:SetText(lib.ArgentCourt(o.prixMax or o.plancher))
+      local texte, d, suite = etatOrdre(o)
+      l.bouton:SetText(texte)
+      l.bouton:SetEnabled(d ~= nil and (not attente or suite))
+      l:Show()
+    end
   end
-  for i = #liste + 1, #f.lignes do f.lignes[i]:Hide() end
-  f.contenu:SetHeight(math.max(1, #liste * HAUT))
-  f.vide:SetShown(#liste == 0)
+  for j = i + 1, #f.lignes do f.lignes[j]:Hide() end
+  f.contenu:SetHeight(math.max(1, y))
+  f.vide:SetShown(i == 0)
 end
 ns.rafraichirMarchand = rafraichir
 
--- L'onglet montré : 1 Acheter, 2 Vendre ; à l'HV, Acheter s'il reste un achat.
-local function onglet(i)
-  f.vue = i
-  PanelTemplates_SetTab(f, i)
-  f.colPrix:SetText(i == 1 and "Prix max" or "Plancher")
-  f.vide:SetText(i == 1 and "Pas d'ordre d'achat : colle la ligne de la séance." or "Pas d'ordre de vente : colle la ligne de la séance.")
-  rafraichir()
-end
-local function ongletDefaut()
-  for _, o in ipairs(achats()) do if aAcheter(o.id) then return 1 end end
-  return 2
-end
-
--- Une ligne lue remplace les sections qu'elle porte, et montre leur onglet (les deux : comme à l'HV).
+-- Une ligne lue remplace les sections qu'elle porte.
 local function remplacer(sections)
   local p = perso(true)
   -- Un devis pas encore confirmé est abandonné (n'achète rien) ; un achat envoyé sera compté à sa réponse.
@@ -493,7 +504,7 @@ local function remplacer(sections)
   if sections.A then p.achats, p.achatsColles = sections.A, time() end
   file = {}
   if enCours == LISTE then enCours = nil end -- la liste de l'HV est refaite avec les nouveaux ordres
-  onglet(not sections.V and 1 or not sections.A and 2 or ongletDefaut())
+  rafraichir()
   rechercher()
 end
 
@@ -520,7 +531,7 @@ StaticPopupDialogs.NEGOCE_COLLER = {
 }
 
 local function construire()
-  f = lib.Fenetre("NegoceMarchandFrame", "Mode marchand", L_OBJET + L_QTE + L_PRIX + L_BOUTON + 64, 230)
+  f = lib.Fenetre("NegoceMarchandFrame", "Mode marchand", L_OBJET + L_QTE + L_PRIX + L_BOUTON + 64, 340)
   local function entete(texte, x, w, align)
     local t = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     t:SetPoint("TOPLEFT", 14 + x, -36)
@@ -531,7 +542,6 @@ local function construire()
   end
   entete("Objet", 4, L_OBJET)
   entete("Qté", L_OBJET, L_QTE, "RIGHT")
-  f.colPrix = entete("Plancher", L_OBJET + L_QTE, L_PRIX, "RIGHT")
   f.defile = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
   f.defile:SetPoint("TOPLEFT", 14, -54)
   f.defile:SetPoint("BOTTOMRIGHT", -30, 40)
@@ -540,10 +550,13 @@ local function construire()
   f.defile:SetScrollChild(f.contenu)
   f.defile:SetScript("OnSizeChanged", function(_, w) f.contenu:SetWidth(w) end)
   f.lignes = {}
+  f.titreV = nouveauTitre("Ventes", "Plancher")
+  f.titreA = nouveauTitre("Achats", "Prix max")
   f.vide = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
   f.vide:SetPoint("TOPLEFT", f.defile, 4, -8)
   f.vide:SetPoint("RIGHT", f.defile)
   f.vide:SetJustifyH("LEFT")
+  f.vide:SetText("Pas d'ordre : colle la ligne de la séance.")
   f.coller = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
   f.coller:SetSize(140, 22)
   f.coller:SetPoint("BOTTOMLEFT", 12, 10)
@@ -555,17 +568,6 @@ local function construire()
   f.reglage:SetupMenu(function(_, root)
     root:CreateButton("Vider la liste", function() remplacer({ V = {}, A = {} }) end)
   end)
-  f.Tabs = {}
-  for i, nom in ipairs({ "Acheter", "Vendre" }) do
-    local t = CreateFrame("Button", nil, f, "PanelTabButtonTemplate")
-    t:SetID(i)
-    t:SetText(nom)
-    t:SetScript("OnClick", function() onglet(i) end)
-    f.Tabs[i] = t
-  end
-  f.Tabs[1]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2)
-  PanelTemplates_SetNumTabs(f, 2)
-  onglet(2)
   f:SetScript("OnShow", rafraichir)
 end
 
@@ -581,7 +583,7 @@ local function placer()
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPRIGHT", 4, 0)
   end
-  if not f:IsShown() then onglet(ongletDefaut()); f:Show(); rechercher() end
+  if not f:IsShown() then f:Show(); rechercher() end
 end
 
 local case -- la case de la page Négoce des options, tenue à jour par /negoce marchand
