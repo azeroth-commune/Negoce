@@ -1,13 +1,15 @@
--- Négoce, mode marchand (CONTEXT.md) : sur le perso de négoce seulement, à l'HV, les ordres de vente de la séance dans une
--- fenêtre du socle collée à droite de l'HV, ouverte et fermée avec elle. Ailleurs, rien.
--- La séance (tools/negoce.py vendre) imprime la ligne du mode marchand, « NEGOCE1 V=id:quantité:plancher,… » (plancher en
--- cuivre) ; « Coller la séance » la lit : une ligne valide remplace la liste, une ligne invalide est refusée et la liste
--- gardée. Une seule version lue (bêta : l'ancienne est refusée, on relance la séance).
+-- Négoce, mode marchand (CONTEXT.md) : sur le perso de négoce seulement, à l'HV, les ordres de la séance (achats et ventes,
+-- un onglet chacun) dans une fenêtre du socle collée à droite de l'HV, ouverte et fermée avec elle. Ailleurs, rien.
+-- La séance (tools/negoce.py) imprime la ligne du mode marchand, à sections : « NEGOCE1 V=id:quantité:plancher,… » (vendre),
+-- « NEGOCE1 A=id:quantité:prix max,… » (retenir), ou les deux séparées par une espace (prix à l'unité, en cuivre).
+-- « Coller la séance » la lit : une ligne valide remplace les sections qu'elle porte et elles seules (une section vide les
+-- vide), une ligne invalide est refusée, listes gardées. Une seule version lue (bêta : l'ancienne est refusée, on relance).
 -- Chaque ordre a son bouton, qui pose en un clic au bon prix (#42) ; un clic = un seul appel PostCommodity ou PostItem
 -- (ou à sa confirmation demandée par le jeu ; règle « le joueur clique » : ni envoi en chaîne, ni minuteur qui pose), en 8 h.
 -- Le Journal accroche déjà les deux appels de mise en vente.
 -- Perso de négoce : /negoce marchand, ou la case de la page Négoce des options ; par perso (GUID), gardé dans NegoceDB :
---   NegoceDB.marchand[GUID] = { actif = true, ordres = { { id, qte, plancher, reste }, … } }   (reste : pas encore posé)
+--   NegoceDB.marchand[GUID] = { actif = true, ordres = { { id, qte, plancher, reste }, … },   (reste : pas encore posé)
+--     achats = { { id, qte, prixMax, reste }, … }, achatsColles = time() du collage des achats }   (reste : pas encore acheté)
 local _, ns = ...
 local lib = AzerothCommune
 
@@ -21,23 +23,30 @@ local function perso(creer)
 end
 local function actif() local p = perso() return p and p.actif or false end
 local function ordres() local p = perso() return p and p.ordres or {} end
+local function achats() local p = perso() return p and p.achats or {} end
 
--- La ligne de la séance → la liste des ordres, ou nil et la raison du refus.
+-- La ligne de la séance → ses sections, seulement celles qu'elle porte ({ V = ventes, A = achats }), ou nil et la raison.
+local PRIX = { V = "plancher", A = "prixMax" }
 function ns.lireLigneMarchand(texte)
   texte = strtrim(texte or "")
   local v = texte:match("^NEGOCE(%d+) ")
   if not v then return nil, "ce n'est pas la ligne de la séance (elle commence par " .. VERSION .. ")" end
   if "NEGOCE" .. v ~= VERSION then return nil, ("version %s, seule %s est lue : relance la séance"):format("NEGOCE" .. v, VERSION) end
-  local liste = texte:match("^" .. VERSION .. " V=([%d:,]*)$")
-  if not liste then return nil, "ligne abîmée (copie-la en entier)" end
-  local t = {}
-  for triplet in liste:gmatch("[^,]+") do
-    local id, q, p = triplet:match("^(%d+):(%d+):(%d+)$")
-    id, q, p = tonumber(id), tonumber(q), tonumber(p)
-    if not (id and q and p and id > 0 and q > 0 and p > 0) then return nil, "ordre illisible : " .. triplet end
-    t[#t + 1] = { id = id, qte = q, plancher = p, reste = q }
+  local sections = {}
+  for mot in texte:sub(#VERSION + 2):gmatch("%S+") do
+    local s, liste = mot:match("^([VA])=([%d:,]*)$")
+    if not s or sections[s] then return nil, "ligne abîmée (copie-la en entier)" end
+    local t = {}
+    for triplet in liste:gmatch("[^,]+") do
+      local id, q, p = triplet:match("^(%d+):(%d+):(%d+)$")
+      id, q, p = tonumber(id), tonumber(q), tonumber(p)
+      if not (id and q and p and id > 0 and q > 0 and p > 0) then return nil, "ordre illisible : " .. triplet end
+      t[#t + 1] = { id = id, qte = q, [PRIX[s]] = p, reste = q }
+    end
+    sections[s] = t
   end
-  return t
+  if not next(sections) then return nil, "ligne abîmée (copie-la en entier)" end
+  return sections
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -159,7 +168,7 @@ end
 local FAIT = "fait |TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
 local CONFIRMER = "Confirmer (maintenance)"
 local function etat(o)
-  if attente and attente.confirmer and attente.o == o then return CONFIRMER, attente.d end
+  if attente and attente.confirmer and attente.o == o then return CONFIRMER, attente.d, true end
   if o.reste <= 0 then return FAIT end
   local n, loc = sacs(o.id)
   if n == 0 then return "pas dans les sacs" end
@@ -200,9 +209,17 @@ local function poser(o)
   rafraichir()
 end
 
+-- Ordres d'achat (#47) : lus et montrés, pas encore achetés (tranche suivante).
+local function etatAchat(o)
+  if o.reste <= 0 then return FAIT end
+  return "achat : bientôt"
+end
+local function etatOrdre(o) if o.prixMax then return etatAchat(o) end return etat(o) end
+local function cliquer(o) if not o.prixMax then poser(o) end end
+
 local function bulleBouton(self)
   local o = self:GetParent().ordre
-  local texte, d = etat(o)
+  local texte, d = etatOrdre(o)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip:SetText(texte)
   if d and texte == CONFIRMER then
@@ -221,8 +238,9 @@ local function bulleBouton(self)
 end
 
 ---------------------------------------------------------------------------------------------------
--- La fenêtre : une ligne par ordre (objet, quantité, plancher, son bouton), « Coller la séance » et ⚙ en bas.
-local L_OBJET, L_QTE, L_PLANCHER, L_BOUTON = 170, 40, 80, 230
+-- La fenêtre : deux onglets du bas, Acheter et Vendre ; une ligne par ordre (objet, quantité, prix max ou plancher, son
+-- bouton), « Coller la séance » et ⚙ en bas, communs aux deux.
+local L_OBJET, L_QTE, L_PRIX, L_BOUTON = 170, 40, 80, 230
 local HAUT = 22
 
 local function lienObjet(id)
@@ -235,7 +253,8 @@ local function bulleObjet(self)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip:SetItemByID(o.id)
   GameTooltip:AddLine(" ")
-  GameTooltip:AddLine(("Ordre de la séance : %d à vendre, jamais sous %s"):format(o.reste, lib.Argent(o.plancher)), 1, 0.82, 0, true)
+  GameTooltip:AddLine(o.prixMax and ("Ordre de la séance : %d à acheter, jamais au-dessus de %s"):format(o.reste, lib.Argent(o.prixMax))
+    or ("Ordre de la séance : %d à vendre, jamais sous %s"):format(o.reste, lib.Argent(o.plancher)), 1, 0.82, 0, true)
   GameTooltip:Show()
 end
 
@@ -265,23 +284,25 @@ local function nouvelleLigne()
   l.qte:SetPoint("LEFT", L_OBJET, 0, 0)
   l.qte:SetWidth(L_QTE)
   l.qte:SetJustifyH("RIGHT")
-  l.plancher = l:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  l.plancher:SetPoint("LEFT", L_OBJET + L_QTE, 0, 0)
-  l.plancher:SetWidth(L_PLANCHER)
-  l.plancher:SetJustifyH("RIGHT")
-  l.poser = CreateFrame("Button", nil, l, "UIPanelButtonTemplate")
-  l.poser:SetSize(L_BOUTON, HAUT - 2)
-  l.poser:SetPoint("LEFT", L_OBJET + L_QTE + L_PLANCHER + 8, 0)
-  l.poser:SetScript("OnClick", function(self) poser(self:GetParent().ordre) end)
-  l.poser:SetScript("OnEnter", bulleBouton)
-  l.poser:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  l.poser:SetMotionScriptsWhileDisabled(true) -- la bulle dit aussi pourquoi un bouton est grisé
+  l.prix = l:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  l.prix:SetPoint("LEFT", L_OBJET + L_QTE, 0, 0)
+  l.prix:SetWidth(L_PRIX)
+  l.prix:SetJustifyH("RIGHT")
+  l.bouton = CreateFrame("Button", nil, l, "UIPanelButtonTemplate")
+  l.bouton:SetSize(L_BOUTON, HAUT - 2)
+  l.bouton:SetPoint("LEFT", L_OBJET + L_QTE + L_PRIX + 8, 0)
+  l.bouton:SetScript("OnClick", function(self) cliquer(self:GetParent().ordre) end)
+  l.bouton:SetScript("OnEnter", bulleBouton)
+  l.bouton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  l.bouton:SetMotionScriptsWhileDisabled(true) -- la bulle dit aussi pourquoi un bouton est grisé
   return l
 end
 
+local function vueListe() return f.vue == 1 and achats() or ordres() end
+
 function rafraichir()
   if not (f and f:IsShown()) then return end
-  local liste = ordres()
+  local liste = vueListe()
   for i, o in ipairs(liste) do
     local l = f.lignes[i] or nouvelleLigne()
     f.lignes[i] = l
@@ -293,10 +314,10 @@ function rafraichir()
     l.icone:SetTexture(C_Item.GetItemIconByID(o.id) or 134400)
     l.nom:SetText(ns.nomObjet(o.id))
     l.qte:SetText(o.reste == o.qte and tostring(o.qte) or ("%d / %d"):format(o.reste, o.qte))
-    l.plancher:SetText(lib.ArgentCourt(o.plancher))
-    local texte, d = etat(o)
-    l.poser:SetText(texte)
-    l.poser:SetEnabled(d ~= nil and (not attente or texte == CONFIRMER))
+    l.prix:SetText(lib.ArgentCourt(o.prixMax or o.plancher))
+    local texte, d, suite = etatOrdre(o)
+    l.bouton:SetText(texte)
+    l.bouton:SetEnabled(d ~= nil and (not attente or suite))
     l:Show()
   end
   for i = #liste + 1, #f.lignes do f.lignes[i]:Hide() end
@@ -305,10 +326,27 @@ function rafraichir()
 end
 ns.rafraichirMarchand = rafraichir
 
-local function remplacer(liste)
-  perso(true).ordres, file = liste, {}
-  if enCours == LISTE then enCours = nil end -- la liste de l'HV est refaite avec les nouveaux ordres
+-- L'onglet montré : 1 Acheter, 2 Vendre ; à l'HV, Acheter s'il reste un achat.
+local function onglet(i)
+  f.vue = i
+  PanelTemplates_SetTab(f, i)
+  f.colPrix:SetText(i == 1 and "Prix max" or "Plancher")
+  f.vide:SetText(i == 1 and "Pas d'ordre d'achat : colle la ligne de la séance." or "Pas d'ordre de vente : colle la ligne de la séance.")
   rafraichir()
+end
+local function ongletDefaut()
+  for _, o in ipairs(achats()) do if o.reste > 0 then return 1 end end
+  return 2
+end
+
+-- Une ligne lue remplace les sections qu'elle porte, et montre leur onglet (les deux : comme à l'HV).
+local function remplacer(sections)
+  local p = perso(true)
+  if sections.V then p.ordres = sections.V end
+  if sections.A then p.achats, p.achatsColles = sections.A, time() end
+  file = {}
+  if enCours == LISTE then enCours = nil end -- la liste de l'HV est refaite avec les nouveaux ordres
+  onglet(not sections.V and 1 or not sections.A and 2 or ongletDefaut())
   rechercher()
 end
 
@@ -318,10 +356,13 @@ StaticPopupDialogs.NEGOCE_COLLER = {
   timeout = 0, whileDead = true, hideOnEscape = true,
   OnAccept = function(self)
     local box = self.GetEditBox and self:GetEditBox() or self.editBox
-    local liste, pourquoi = ns.lireLigneMarchand(box:GetText())
-    if not liste then return print("Négoce : ligne refusée, la liste reste la même — " .. pourquoi .. ".") end
-    remplacer(liste)
-    print(("Négoce : %d ordre(s) de vente de la séance."):format(#liste))
+    local sections, pourquoi = ns.lireLigneMarchand(box:GetText())
+    if not sections then return print("Négoce : ligne refusée, les listes restent les mêmes — " .. pourquoi .. ".") end
+    remplacer(sections)
+    local dit = {}
+    if sections.A then dit[#dit + 1] = ("%d ordre(s) d'achat"):format(#sections.A) end
+    if sections.V then dit[#dit + 1] = ("%d ordre(s) de vente"):format(#sections.V) end
+    print("Négoce : " .. table.concat(dit, ", ") .. " de la séance.")
   end,
   EditBoxOnEnterPressed = function(box)
     local d = box:GetParent()
@@ -332,17 +373,18 @@ StaticPopupDialogs.NEGOCE_COLLER = {
 }
 
 local function construire()
-  f = lib.Fenetre("NegoceMarchandFrame", "Mode marchand", L_OBJET + L_QTE + L_PLANCHER + L_BOUTON + 64, 230)
+  f = lib.Fenetre("NegoceMarchandFrame", "Mode marchand", L_OBJET + L_QTE + L_PRIX + L_BOUTON + 64, 230)
   local function entete(texte, x, w, align)
     local t = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     t:SetPoint("TOPLEFT", 14 + x, -36)
     t:SetWidth(w)
     t:SetJustifyH(align or "LEFT")
     t:SetText(texte)
+    return t
   end
   entete("Objet", 4, L_OBJET)
   entete("Qté", L_OBJET, L_QTE, "RIGHT")
-  entete("Plancher", L_OBJET + L_QTE, L_PLANCHER, "RIGHT")
+  f.colPrix = entete("Plancher", L_OBJET + L_QTE, L_PRIX, "RIGHT")
   f.defile = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
   f.defile:SetPoint("TOPLEFT", 14, -54)
   f.defile:SetPoint("BOTTOMRIGHT", -30, 40)
@@ -355,7 +397,6 @@ local function construire()
   f.vide:SetPoint("TOPLEFT", f.defile, 4, -8)
   f.vide:SetPoint("RIGHT", f.defile)
   f.vide:SetJustifyH("LEFT")
-  f.vide:SetText("Pas d'ordre de vente : colle la ligne de la séance.")
   f.coller = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
   f.coller:SetSize(140, 22)
   f.coller:SetPoint("BOTTOMLEFT", 12, 10)
@@ -365,8 +406,19 @@ local function construire()
   f.reglage = CreateFrame("DropdownButton", nil, f, "UIPanelIconDropdownButtonTemplate")
   f.reglage:SetPoint("LEFT", f.coller, "RIGHT", 8, 0)
   f.reglage:SetupMenu(function(_, root)
-    root:CreateButton("Vider la liste", function() remplacer({}) end)
+    root:CreateButton("Vider la liste", function() remplacer({ V = {}, A = {} }) end)
   end)
+  f.Tabs = {}
+  for i, nom in ipairs({ "Acheter", "Vendre" }) do
+    local t = CreateFrame("Button", nil, f, "PanelTabButtonTemplate")
+    t:SetID(i)
+    t:SetText(nom)
+    t:SetScript("OnClick", function() onglet(i) end)
+    f.Tabs[i] = t
+  end
+  f.Tabs[1]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2)
+  PanelTemplates_SetNumTabs(f, 2)
+  onglet(2)
   f:SetScript("OnShow", rafraichir)
 end
 
@@ -382,7 +434,7 @@ local function placer()
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPRIGHT", 4, 0)
   end
-  if not f:IsShown() then f:Show(); rechercher() end
+  if not f:IsShown() then onglet(ongletDefaut()); f:Show(); rechercher() end
 end
 
 local case -- la case de la page Négoce des options, tenue à jour par /negoce marchand
@@ -390,7 +442,7 @@ function ns.basculerMarchand()
   local p = perso(true)
   p.actif = not p.actif or nil
   if case then case:SetChecked(actif()) end
-  print(actif() and "Négoce : mode marchand activé, ce perso est le perso de négoce (fenêtre des ventes à l'HV)."
+  print(actif() and "Négoce : mode marchand activé, ce perso est le perso de négoce (fenêtre des ordres à l'HV)."
     or "Négoce : mode marchand désactivé sur ce perso.")
   placer()
 end

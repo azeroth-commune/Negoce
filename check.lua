@@ -173,14 +173,24 @@ assert(#calls == 3 and calls[1] == 20 and calls[3] == 20, "3 piles de 20")
 assert(printed[#printed]:find("60 acheté") and printed[#printed]:find("sacs pleins"), printed[#printed])
 print("Négoce : achat en gros OK")
 
--- Mode marchand (#41) : la ligne de la séance, une seule version lue (le reste passe par le simulateur, tests/marchand.lua).
+-- Mode marchand (#41, #47) : la ligne de la séance à sections (V= ventes, A= achats), une seule version lue (le reste
+-- passe par le simulateur, tests/marchand.lua).
 strtrim = strtrim or function(t) return (t:gsub("^%s+", ""):gsub("%s+$", "")) end
 Enum.AuctionHouseSortOrder = Enum.AuctionHouseSortOrder or { Price = 0 }
 load("Marchand")
-local o = ns.lireLigneMarchand(" NEGOCE1 V=2589:20:150,2592:5:30000 ")
+local s = ns.lireLigneMarchand(" NEGOCE1 V=2589:20:150,2592:5:30000 ")
+local o = s.V
+assert(s.A == nil, "pas de section A= : les achats ne sont pas touchés")
 assert(#o == 2 and o[1].id == 2589 and o[1].qte == 20 and o[1].plancher == 150 and o[1].reste == 20 and o[2].plancher == 30000)
-assert(#ns.lireLigneMarchand("NEGOCE1 V=") == 0, "liste vide : la séance n'a rien à vendre")
-for _, l in ipairs({ "NEGOCE0 V=1:1:1", "NEGOCE2 V=1:1:1", "V=1:1:1", "NEGOCE1 V=1:1", "NEGOCE1 V=1:0:5", "NEGOCE1 A=1:1:1" }) do
+assert(#ns.lireLigneMarchand("NEGOCE1 V=").V == 0, "liste vide : la séance n'a rien à vendre")
+s = ns.lireLigneMarchand("NEGOCE1 A=2771:7:90")
+assert(s.V == nil and #s.A == 1 and s.A[1].id == 2771 and s.A[1].qte == 7 and s.A[1].prixMax == 90 and s.A[1].reste == 7)
+s = ns.lireLigneMarchand("NEGOCE1 V=2589:1:150 A=2771:7:90,2592:3:400")
+assert(#s.V == 1 and #s.A == 2 and s.A[2].prixMax == 400, "les deux sections")
+s = ns.lireLigneMarchand("NEGOCE1 A= V=2589:1:150")
+assert(#s.A == 0 and #s.V == 1, "A= vide : vide les achats ; ordre des sections libre")
+for _, l in ipairs({ "NEGOCE0 V=1:1:1", "NEGOCE2 V=1:1:1", "V=1:1:1", "NEGOCE1 V=1:1", "NEGOCE1 V=1:0:5", "NEGOCE1",
+  "NEGOCE1 A=1:1", "NEGOCE1 V=1:1:1 A=1:0:1", "NEGOCE1 A=1:1:1 A=2:2:2", "NEGOCE1 X=1:1:1", "NEGOCE1 V=1:1:1 tralala" }) do
   local r, pourquoi = ns.lireLigneMarchand(l)
   assert(r == nil and pourquoi, l)
 end

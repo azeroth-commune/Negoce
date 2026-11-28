@@ -86,9 +86,11 @@ test("une ligne collée : une ligne par ordre ; une ligne invalide est refusée,
     assertEquals(2, #l)
     assertEquals(2589, l[1].id)
     assertEquals("20", l[1].qte:GetText())
-    assertEquals(AzerothCommune.ArgentCourt(150), l[1].plancher:GetText())
+    assertEquals(AzerothCommune.ArgentCourt(150), l[1].prix:GetText())
+    assertEquals(2, NegoceMarchandFrame.selectedTab, "des ventes collées : l'onglet Vendre")
     assertEquals(2592, l[2].id)
-    for _, mauvaise in ipairs({ "NEGOCE0 V=2589:1:1", "n'importe quoi", "NEGOCE1 V=2589:0:150", "NEGOCE1 V=2589:3" }) do
+    for _, mauvaise in ipairs({ "NEGOCE0 V=2589:1:1", "n'importe quoi", "NEGOCE1 V=2589:0:150", "NEGOCE1 V=2589:3",
+        "NEGOCE1 V=2589:1:1 A=1:1", "NEGOCE1 A=1:1:1 A=2:2:2", "NEGOCE1 X=1:1:1" }) do
         local d = coller(mauvaise)
         assertTrue(d:find("refusée", 1, true) ~= nil, mauvaise .. " → " .. d)
         assertEquals(2, #lignes(), "liste gardée après " .. mauvaise)
@@ -102,10 +104,82 @@ test("une ligne collée : une ligne par ordre ; une ligne invalide est refusée,
     mode(false)
 end)
 
-test("⚙ → Vider la liste", function()
+-- L'onglet i (1 : Acheter, 2 : Vendre).
+local function onglet(i) NegoceMarchandFrame.Tabs[i]:Click() end
+local function ids() local t = {}; for _, l in ipairs(lignes()) do t[#t + 1] = l.id end; return table.concat(t, ",") end
+
+test("sections : coller A= garde les ventes, V= garde les achats, les deux remplacent les deux ; onglet de la section collée", function()
     mode(true)
     hv(true)
     coller("NEGOCE1 V=2589:20:150")
+    local avant = time()
+    local d = coller("NEGOCE1 A=2771:7:90,2592:3:30000")
+    assertTrue(d:find("2 ordre(s) d'achat", 1, true) ~= nil, d)
+    assertEquals(1, NegoceMarchandFrame.selectedTab, "des achats collés : l'onglet Acheter")
+    assertEquals("2771,2592", ids())
+    local l = lignes()
+    assertEquals("7", l[1].qte:GetText())
+    assertEquals(AzerothCommune.ArgentCourt(90), l[1].prix:GetText(), "le prix max")
+    assertTrue(NegoceMarchandFrame.colPrix:GetText() == "Prix max", "en-tête : prix max")
+    assertTrue((NegoceDB.marchand[UnitGUID("player")].achatsColles or 0) >= avant, "l'heure du collage des achats gardée")
+    onglet(2)
+    assertEquals("2589", ids(), "les ventes gardées")
+    assertTrue(NegoceMarchandFrame.colPrix:GetText() == "Plancher")
+    coller("NEGOCE1 V=4306:2:50")
+    assertEquals(2, NegoceMarchandFrame.selectedTab)
+    assertEquals("4306", ids())
+    onglet(1)
+    assertEquals("2771,2592", ids(), "les achats gardés")
+    coller("NEGOCE1 V=2589:1:1 A=2318:4:100")
+    assertEquals(1, NegoceMarchandFrame.selectedTab, "les deux, un achat à faire : Acheter")
+    assertEquals("2318", ids())
+    onglet(2)
+    assertEquals("2589", ids())
+    coller("NEGOCE1 A=")
+    assertEquals(1, NegoceMarchandFrame.selectedTab)
+    assertEquals(0, #lignes(), "A= vide efface les achats")
+    assertTrue(NegoceMarchandFrame.vide:IsShown())
+    onglet(2)
+    assertEquals("2589", ids(), "et garde les ventes")
+    coller("NEGOCE1 A=2318:4:100")
+    for _, mauvaise in ipairs({ "NEGOCE2 A=1:1:1", "NEGOCE1 A=1:1", "NEGOCE1 A=1:1:1 V=2" }) do
+        coller(mauvaise)
+        assertEquals("2318", ids(), "achats gardés après " .. mauvaise)
+        onglet(2); assertEquals("2589", ids(), "ventes gardées après " .. mauvaise); onglet(1)
+    end
+    hv(false)
+    hv(true)
+    assertEquals(1, NegoceMarchandFrame.selectedTab, "à l'HV : Acheter, il reste un achat")
+    coller("NEGOCE1 A=")
+    hv(false)
+    hv(true)
+    assertEquals(2, NegoceMarchandFrame.selectedTab, "à l'HV : Vendre, plus d'achat")
+    hv(false)
+    mode(false)
+end)
+
+test("onglet Acheter : l'objet se comporte comme un objet du jeu, le bouton est grisé", function()
+    mode(true)
+    hv(true)
+    coller("NEGOCE1 A=2771:7:90")
+    local l = lignes()[1]
+    l.objet:GetScript("OnEnter")(l.objet)
+    local bulle = {}
+    for i = 1, GameTooltip:NumLines() do bulle[#bulle + 1] = _G["GameTooltipTextLeft" .. i]:GetText() or "" end
+    GameTooltip:Hide()
+    bulle = table.concat(bulle, "\n")
+    assertTrue(bulle:find("7 à acheter", 1, true) ~= nil, bulle)
+    assertTrue(l.objet:GetScript("OnClick") ~= nil, "clics du jeu (Maj+clic = lien)")
+    assertTrue(not l.bouton:IsEnabled(), "pas encore d'achat")
+    hv(false)
+    mode(false)
+end)
+
+test("⚙ → Vider la liste vide achats et ventes", function()
+    mode(true)
+    hv(true)
+    coller("NEGOCE1 V=2589:20:150 A=2771:7:90")
+    onglet(2)
     assertEquals(1, #lignes())
     local dd = NegoceMarchandFrame.reglage
     dd:GenerateMenu()
@@ -117,6 +191,8 @@ test("⚙ → Vider la liste", function()
     dd:Pick(vider, MenuInputContext.MouseButton, "LeftButton")
     assertEquals(0, #lignes())
     assertTrue(NegoceMarchandFrame.vide:IsShown(), "le texte de la liste vide")
+    onglet(1)
+    assertEquals(0, #lignes(), "plus d'achats non plus")
     hv(false)
     mode(false)
 end)
@@ -196,7 +272,7 @@ local function reponseObjet(id, annonces)
 end
 
 local function bouton(id)
-    for _, l in ipairs(lignes()) do if l.id == id then return l.poser end end
+    for _, l in ipairs(lignes()) do if l.id == id then return l.bouton end end
 end
 local function ligne(id)
     for _, l in ipairs(lignes()) do if l.id == id then return l end end
