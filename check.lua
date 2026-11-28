@@ -205,6 +205,7 @@ C_AuctionHouse.GetOwnedAuctionInfo = function() return { auctionID = 77, status 
 NegoceDB.ledger, NegoceDB.ledger_sold = { { t = time(), kind = "mise_hv", id = 3857, qty = 26, money = -650, deposit = 650 } }, {}
 local frames2 = {}
 C_AuctionHouse.PostCommodity, C_AuctionHouse.CalculateCommodityDeposit = noop, noop
+C_AuctionHouse.StartCommoditiesPurchase, C_AuctionHouse.ConfirmCommoditiesPurchase = noop, noop -- crochetables par le Journal
 C_Item.GetItemID = function(item) return item end
 CreateFrame = function() local fr = { RegisterEvent = function(self, e) self[e] = true end }; fr.SetScript = function(self, _, fn) self.fn = fn end; frames2[#frames2 + 1] = fr; return fr end
 load("Ledger")
@@ -326,11 +327,13 @@ for _, e in ipairs(NegoceDB.ledger) do if e.id == 2592 then e.name = "Drap de la
 lf.fn(lf, "MAIL_INBOX_UPDATE")
 buys = achats(2592)
 assert(#buys == 1 and buys[1].mail, "facture : marque sans doubler, " .. #buys)
--- ConfirmCommoditiesPurchase seul (échec : le socle ne compte rien) n'inscrit plus rien.
-C_AuctionHouse.StartCommoditiesPurchase = noop
-C_AuctionHouse.ConfirmCommoditiesPurchase = noop
+-- Devis puis ConfirmCommoditiesPurchase seul (échec : le socle ne compte rien) n'inscrit plus rien.
+C_AuctionHouse.StartCommoditiesPurchase(3000)
+lf.fn(lf, "COMMODITY_PRICE_UPDATED", 100, 500)
 C_AuctionHouse.ConfirmCommoditiesPurchase(3000, 5)
 assert(#achats(3000) == 0, "Confirm sans réussite : rien")
+achatSocle(3001, 2, nil) -- devis manqué par le socle : rien ici, la facture l'inscrira
+assert(#achats(3001) == 0, "rappel sans prix : rien")
 print("Négoce : achats HV au rappel du socle OK")
 
 -- Tout relevé passe par le socle : plus de UnitFactionGroup dans le code chargé (#27).

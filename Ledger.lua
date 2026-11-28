@@ -112,6 +112,7 @@ end)
 -- répondu : un achat raté n'arrive pas ici.
 if AzerothCommune.QuandAchatHV then
   AzerothCommune:QuandAchatHV(function(id, quantity, total, guid)
+    if not total then return end -- devis manqué par le socle : la facture du courrier l'inscrira
     log("achat_hv", id, quantity, -total, { unit = total / math.max(1, quantity), who = guid })
   end)
 end
