@@ -212,6 +212,8 @@ local lf
 for _, fr in ipairs(frames2) do if fr.OWNED_AUCTIONS_UPDATED then lf = fr end end -- le cadre des ventes et du courrier
 lf.fn(lf, "OWNED_AUCTIONS_UPDATED")
 lf.fn(lf, "OWNED_AUCTIONS_UPDATED") -- deuxième passage : pas de doublon
+local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")]
+assert(vu and next(vu.q) == nil, "relevé de l'onglet Ventes : une vendue n'est plus en vente")
 local sales = {}
 for _, e in ipairs(NegoceDB.ledger) do if e.kind == "vente_hv" then sales[#sales + 1] = e end end
 assert(#sales == 1 and sales[1].money == math.floor(12038 * 0.95) + 650 and sales[1].unit == 463, "vente inscrite une fois")

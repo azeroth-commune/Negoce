@@ -160,6 +160,16 @@ local function scanOwned()
     end
   end
   for k, t in pairs(done) do if time() - t > 40 * 86400 then done[k] = nil end end
+  -- Ce qui est vraiment en vente, par objet : l'outil s'en sert quand le courrier d'une annonce expirée a échappé au
+  -- Journal (Renfort d'armure, 28/11/2026 : cru « en vente » 23 h après l'expiration).
+  local q = {}
+  for i = 1, C_AuctionHouse.GetNumOwnedAuctions() do
+    local a = C_AuctionHouse.GetOwnedAuctionInfo(i)
+    local id = a and a.itemKey and a.itemKey.itemID
+    if id and a.status ~= Enum.AuctionStatus.Sold then q[id] = (q[id] or 0) + (a.quantity or 1) end
+  end
+  NegoceDB.owned = NegoceDB.owned or {}
+  NegoceDB.owned[UnitGUID("player")] = { t = time(), q = q }
 end
 
 -- La facture d'une vente déjà inscrite depuis l'onglet « Ventes » : on corrige ses montants plutôt que d'en ajouter une.
@@ -227,7 +237,8 @@ local f = CreateFrame("Frame")
 f:RegisterEvent("MAIL_INBOX_UPDATE")
 f:RegisterEvent("COMMODITY_PRICE_UPDATED")
 f:RegisterEvent("OWNED_AUCTIONS_UPDATED")
-for _, e in ipairs({ "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_POST_WARNING", "AUCTION_HOUSE_CLOSED" }) do
+for _, e in ipairs({ "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_POST_WARNING", "AUCTION_HOUSE_CLOSED",
+  "AUCTION_HOUSE_SHOW" }) do
   f:RegisterEvent(e)
 end
 f:SetScript("OnEvent", function(_, event, a1, a2)
@@ -238,6 +249,8 @@ f:SetScript("OnEvent", function(_, event, a1, a2)
   elseif event == "AUCTION_HOUSE_POST_WARNING" then
     if poses[#poses] then poses[#poses].aConfirmer = true end
   elseif event == "AUCTION_HOUSE_CLOSED" then poses = {}
+  elseif event == "AUCTION_HOUSE_SHOW" then -- l'onglet Ventes sans l'ouvrir : sa réponse arrive en OWNED_AUCTIONS_UPDATED
+    pcall(C_AuctionHouse.QueryOwnedAuctions, {})
   elseif event == "COMMODITY_PRICE_UPDATED" then
     if buying then quote[buying] = a2 end -- prix total de l'achat en cours
   elseif event == "OWNED_AUCTIONS_UPDATED" then
