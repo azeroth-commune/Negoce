@@ -62,12 +62,16 @@ _Avoid_: move, conseil
 Le perso, choisi par le joueur, qui tient la mise et les lots et fait toutes les ventes à l'HV (aujourd'hui Durgan) ; le Journal tourne sur tous les persos, le mode marchand seulement sur lui.
 
 **Mode marchand**:
-Ce que le Négoce montre seulement sur le perso de négoce : à l'HV, les ordres de la séance, un bouton par ordre qui le pose en un clic.
-_Avoid_: mode trader
+Ce que le Négoce montre seulement sur le perso de négoce : à l'HV, les ordres de la séance, achats et ventes, un bouton par ordre qui le joue en un clic.
+_Avoid_: mode trader, mode acheteur
 
 **Plancher**:
 Le prix sous lequel un ordre de vente ne vend pas, fixé par la séance, qui décide seule de vendre ou non : la mise en vente se fait à l'HV, au moment du clic, au moins cher en vente (aligné, ou 1 pc dessous pour ce qui se vend à l'unité), sans jamais descendre sous le plancher ; un marché plus bas que lui, et l'annonce est posée au plancher, au-dessus du moins cher (c'est le cas voulu d'une mise en vente à la revente).
 _Avoid_: prix minimum, prix de vente
+
+**Prix max**:
+Le prix à l'unité au-dessus duquel un ordre d'achat n'achète pas, fixé par la séance : à l'HV, chaque clic achète au moins cher en vente, jamais au-dessus. Un ordre d'achat vaut 12 h après son collage ; au-delà, ses achats ne feraient plus partie d'un lot.
+_Avoid_: prix limite, prix d'achat
 
 **Lot**:
 Les unités achetées à l'HV pour un ordre d'achat ; son résultat, ce que rapportent les ventes de cet objet qui suivent (dans l'ordre, jusqu'à sa quantité), moins l'achat et les dépôts. Seul le résultat d'un lot fait bouger la mise.
