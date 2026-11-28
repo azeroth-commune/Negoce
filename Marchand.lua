@@ -4,9 +4,11 @@
 -- « NEGOCE1 A=id:quantité:prix max,… » (retenir), ou les deux séparées par une espace (prix à l'unité, en cuivre).
 -- « Coller la séance » la lit : une ligne valide remplace les sections qu'elle porte et elles seules (une section vide les
 -- vide), une ligne invalide est refusée, listes gardées. Une seule version lue (bêta : l'ancienne est refusée, on relance).
--- Chaque ordre a son bouton, qui pose en un clic au bon prix (#42) ; un clic = un seul appel PostCommodity ou PostItem
--- (ou à sa confirmation demandée par le jeu ; règle « le joueur clique » : ni envoi en chaîne, ni minuteur qui pose), en 8 h.
--- Le Journal accroche déjà les deux appels de mise en vente.
+-- Chaque ordre a son bouton, qui joue l'ordre en un clic au bon prix ; un clic = un seul appel du jeu (règle « le joueur
+-- clique » : ni envoi en chaîne, ni minuteur qui pose ou achète). Vente (#42) : PostCommodity ou PostItem (ou sa
+-- confirmation demandée par le jeu), en 8 h. Achat : PlaceBid au prix d'achat immédiat pour un objet à l'unité (#48) ;
+-- StartCommoditiesPurchase puis, au devis, ConfirmCommoditiesPurchase pour une marchandise (#49).
+-- Le Journal accroche déjà ces appels (les achats d'objets à l'unité sont inscrits au courrier).
 -- Perso de négoce : /negoce marchand, ou la case de la page Négoce des options ; par perso (GUID), gardé dans NegoceDB :
 --   NegoceDB.marchand[GUID] = { actif = true, ordres = { { id, qte, plancher, reste }, … },   (reste : pas encore posé)
 --     achats = { { id, qte, prixMax, reste }, … }, achatsColles = time() du collage des achats }   (reste : pas encore acheté)
@@ -236,13 +238,38 @@ end
 -- L'état d'un ordre d'achat : texte du bouton, d (nil : rien à acheter), suite (le clic continue l'achat en attente),
 -- pourquoi (dit dans la bulle).
 local EXPIRE = "expiré : relance la séance"
+local raisons = {} -- ordre → pourquoi le dernier achat n'a pas abouti (devis annulé…), dit dans la bulle jusqu'au clic suivant
 local function etatAchat(o)
-  if attente and attente.o == o then return "Achat..." end
+  if attente and attente.o == o then
+    if attente.devis and not attente.confirme then
+      return ("Confirmer %d pour %s"):format(attente.q, lib.Argent(attente.devis)), attente, true
+    end
+    return attente.marchandise and not attente.devis and "Devis..." or "Achat..."
+  end
   if o.reste <= 0 then return FAIT end
   if expire() then return EXPIRE end
   local m = marche[o.id]
   if not m then return "Recherche..." end
-  if m.marchandise then return "marchandise : bientôt" end
+  if m.marchandise then
+    -- Marchandise : N = le plus petit entre le reste, les unités à ≤ prix max hors les miennes et ce que l'or permet
+    -- (les moins chères d'abord) ; P, le prix de la dernière unité prise.
+    local argent, bas, n, total, P = GetMoney(), nil, 0, 0, nil
+    for _, x in ipairs(m.annonces) do
+      local dispo = math.min(x.q - x.miens, o.reste - n)
+      if x.q > x.miens then
+        bas = bas or x.prix
+        if x.prix > o.prixMax or dispo <= 0 then break end
+        local peut = math.min(dispo, math.floor((argent - total) / x.prix))
+        if peut > 0 then n, total, P = n + peut, total + peut * x.prix, x.prix end
+        if peut < dispo then break end
+      end
+    end
+    if not bas or bas > o.prixMax then
+      return "rien sous le prix max" .. (bas and (" (moins cher : %s)"):format(lib.ArgentCourt(bas)) or "")
+    end
+    if n == 0 then return "pas assez d'or", nil, nil, ("Il faut %s pour une, tu as %s."):format(lib.Argent(bas), lib.Argent(argent)) end
+    return ("Acheter %d à ≤ %s"):format(n, lib.Argent(P)), { q = n, total = total, marchandise = true }
+  end
   -- Objet à l'unité : la moins chère des annonces ≤ prix max, pas à moi, dont la quantité ne dépasse pas le reste.
   local bas, a
   for _, x in ipairs(m.annonces) do
@@ -254,7 +281,7 @@ local function etatAchat(o)
   end
   if not a then
     if bas and bas <= o.prixMax then return "annonces plus grosses que le reste" end
-    return "rien sous le prix max" .. (bas and (" (moins cher : %s)"):format(lib.Argent(bas)) or "")
+    return "rien sous le prix max" .. (bas and (" (moins cher : %s)"):format(lib.ArgentCourt(bas)) or "")
   end
   -- ponytail: PlaceBid au prix de l'annonce entière (prix à l'unité × quantité) ; juste pour 1, à vérifier en jeu au-delà.
   local d = { a = a, q = a.q, total = a.prix * a.q }
@@ -264,13 +291,38 @@ local function etatAchat(o)
   return ("Acheter %d à %s (%d / %d)"):format(a.q, lib.Argent(a.prix), o.reste, o.qte), d
 end
 
--- Le clic : un seul PlaceBid, au prix d'achat immédiat (règle « le joueur clique »). Le reste baisse quand le jeu confirme
--- l'achat (AUCTION_HOUSE_PURCHASE_COMPLETED), puis l'objet est recherché aussitôt ; une erreur libère le bouton.
+-- Retour au clic 1 : l'achat en attente est abandonné (le devis annulé : n'achète rien), l'objet recherché à nouveau.
+local function abandonner(raison)
+  local a = attente
+  attente, raisons[a.o] = nil, raison
+  if a.marchandise then C_AuctionHouse.CancelCommoditiesPurchase() end
+  rechercher(a.o.id, true)
+  rafraichir()
+end
+
+-- Le clic : un seul appel (règle « le joueur clique »). Objet à l'unité : PlaceBid, au prix d'achat immédiat.
+-- Marchandise, en deux clics comme le demande le jeu : StartCommoditiesPurchase, puis, au devis (COMMODITY_PRICE_UPDATED)
+-- s'il ne dépasse pas N × prix max (contrôle sur le total, décidé au grill), ConfirmCommoditiesPurchase.
+-- Le reste baisse quand le jeu confirme l'achat (AUCTION_HOUSE_PURCHASE_COMPLETED, COMMODITY_PURCHASE_SUCCEEDED), puis
+-- l'objet est recherché aussitôt ; une erreur libère le bouton et relance la recherche.
 local function acheter(o)
   local _, d, suite = etatAchat(o)
   if not d or (attente and not suite) then return end
-  C_AuctionHouse.PlaceBid(d.a.auctionID, d.total)
-  attente, marche[o.id] = { o = o, q = d.q, achat = true, auctionID = d.a.auctionID }, nil
+  if suite then -- le devis est là : confirmer, s'il vaut encore
+    if C_AuctionHouse.GetQuoteDurationRemaining() <= 0 then return abandonner("Devis expiré : redemande-le.") end
+    attente.confirme = true
+    C_AuctionHouse.ConfirmCommoditiesPurchase(o.id, attente.q)
+    return rafraichir()
+  end
+  raisons[o] = nil
+  if d.marchandise then
+    C_AuctionHouse.StartCommoditiesPurchase(o.id, d.q)
+    attente = { o = o, q = d.q, achat = true, marchandise = true }
+  else
+    C_AuctionHouse.PlaceBid(d.a.auctionID, d.total)
+    attente = { o = o, q = d.q, achat = true, auctionID = d.a.auctionID }
+  end
+  marche[o.id] = nil
   rafraichir()
 end
 
@@ -281,7 +333,7 @@ local function bulleAchat(self, o)
   local texte, d, _, pourquoi = etatAchat(o)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip:SetText(texte)
-  if pourquoi then GameTooltip:AddLine(pourquoi, 1, 0.82, 0, true) end
+  if pourquoi or raisons[o] then GameTooltip:AddLine(pourquoi or raisons[o], 1, 0.82, 0, true) end
   if d then GameTooltip:AddLine("Coût : " .. lib.Argent(d.total), 1, 1, 1) end
   GameTooltip:AddLine(("Prix max %s ; %d / %d à acheter"):format(lib.Argent(o.prixMax), o.reste, o.qte), 0.8, 0.8, 0.8)
   GameTooltip:Show()
@@ -311,7 +363,7 @@ end
 ---------------------------------------------------------------------------------------------------
 -- La fenêtre : deux onglets du bas, Acheter et Vendre ; une ligne par ordre (objet, quantité, prix max ou plancher, son
 -- bouton), « Coller la séance » et ⚙ en bas, communs aux deux.
-local L_OBJET, L_QTE, L_PRIX, L_BOUTON = 170, 40, 80, 230
+local L_OBJET, L_QTE, L_PRIX, L_BOUTON = 170, 40, 80, 260
 local HAUT = 22
 
 local function lienObjet(id)
@@ -535,10 +587,11 @@ end
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED",
   "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR",
-  "BAG_UPDATE_DELAYED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "PLAYER_MONEY" }) do
+  "BAG_UPDATE_DELAYED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "PLAYER_MONEY",
+  "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED" }) do
   ev:RegisterEvent(e)
 end
-ev:SetScript("OnEvent", function(_, event, a1)
+ev:SetScript("OnEvent", function(_, event, a1, a2)
   if event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
     hvOuverte = event == "AUCTION_HOUSE_SHOW"
     marche, file, enCours, attente = {}, {}, nil, nil
@@ -556,10 +609,33 @@ ev:SetScript("OnEvent", function(_, event, a1)
     -- La réponse à la pose ou à l'achat en attente (une erreur libère l'un ou l'autre) ; l'achat d'un autre : rien.
     local a, achat = attente, event == "AUCTION_HOUSE_PURCHASE_COMPLETED"
     if a and (event == "AUCTION_HOUSE_SHOW_ERROR" or (achat and a.achat and a.auctionID == a1) or (not achat and not a.achat)) then
+      if a.marchandise then return abandonner("Le jeu a refusé l'achat.") end
       attente = nil
       if event == "AUCTION_HOUSE_AUCTION_CREATED" or achat then a.o.reste = math.max(0, a.o.reste - a.q) end
       rechercher(a.o.id, true)
     end
+    rafraichir()
+  elseif event == "COMMODITY_PRICE_UPDATED" then -- le devis : prix à l'unité, total
+    local a = attente
+    if not (a and a.marchandise and not a.confirme) then return end
+    if a2 > a.q * a.o.prixMax then
+      return abandonner(("Devis de %s pour %d, plus que %d × le prix max : annulé (des annonces sont parties entre-temps).")
+        :format(lib.Argent(a2), a.q, a.q))
+    end
+    a.devis = a2
+    -- Le bouton revient au clic 1 quand le devis expire (ce minuteur n'achète rien : il annule le devis).
+    C_Timer.After(C_AuctionHouse.GetQuoteDurationRemaining() + 0.1, function()
+      if attente == a and not a.confirme and C_AuctionHouse.GetQuoteDurationRemaining() <= 0 then abandonner("Devis expiré : redemande-le.") end
+    end)
+    rafraichir()
+  elseif event == "COMMODITY_PURCHASE_SUCCEEDED" or event == "COMMODITY_PURCHASE_FAILED" or event == "COMMODITY_PRICE_UNAVAILABLE" then
+    local a = attente
+    if not (a and a.marchandise) then return end
+    if event ~= "COMMODITY_PURCHASE_SUCCEEDED" then
+      return abandonner(event == "COMMODITY_PURCHASE_FAILED" and "L'achat a échoué (le prix a changé ?)." or "Le jeu n'a pas de prix (plus assez en vente).")
+    end
+    attente, a.o.reste = nil, math.max(0, a.o.reste - a.q)
+    rechercher(a.o.id, true)
     rafraichir()
   else -- sacs (ou bourse) à jour : un ordre sans prix (pile verrouillée pendant sa pose, objet arrivé depuis) est recherché
     if hvOuverte then
