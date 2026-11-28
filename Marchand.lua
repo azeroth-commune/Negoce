@@ -337,7 +337,7 @@ local function bulleAchat(self, o)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip:SetText(texte)
   if pourquoi or raisons[o] then GameTooltip:AddLine(pourquoi or raisons[o], 1, 0.82, 0, true) end
-  if d then GameTooltip:AddLine("Coût : " .. lib.Argent(d.total), 1, 1, 1) end
+  if d then GameTooltip:AddLine("Coût : " .. lib.Argent(d.total or d.devis), 1, 1, 1) end
   GameTooltip:AddLine(("Prix max %s ; %d / %d à acheter"):format(lib.Argent(o.prixMax), o.reste, o.qte), 0.8, 0.8, 0.8)
   GameTooltip:Show()
 end
@@ -633,7 +633,8 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     rafraichir()
   elseif event == "COMMODITY_PURCHASE_SUCCEEDED" or event == "COMMODITY_PURCHASE_FAILED" or event == "COMMODITY_PRICE_UNAVAILABLE" then
     local a = attente
-    if not (a and a.marchandise) then return end
+    -- Un succès avant notre Confirmer est l'achat d'un autre (l'HV du jeu) : pas compté.
+    if not (a and a.marchandise) or (event == "COMMODITY_PURCHASE_SUCCEEDED" and not a.confirme) then return end
     if event ~= "COMMODITY_PURCHASE_SUCCEEDED" then
       return abandonner(event == "COMMODITY_PURCHASE_FAILED" and "L'achat a échoué (le prix a changé ?)." or "Le jeu n'a pas de prix (plus assez en vente).")
     end
