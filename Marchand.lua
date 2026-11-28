@@ -8,7 +8,7 @@
 -- clique » : ni envoi en chaîne, ni minuteur qui pose ou achète). Vente (#42) : PostCommodity ou PostItem (ou sa
 -- confirmation demandée par le jeu), en 8 h. Achat : PlaceBid au prix d'achat immédiat pour un objet à l'unité (#48) ;
 -- StartCommoditiesPurchase puis, au devis, ConfirmCommoditiesPurchase pour une marchandise (#49).
--- Le Journal accroche déjà ces appels (les achats d'objets à l'unité sont inscrits au courrier).
+-- Le Journal inscrit les achats au rappel d'achat confirmé du socle (QuandAchatHV), pas à ces appels.
 -- Perso de négoce : /negoce marchand, ou la case de la page Négoce des options ; par perso (GUID), gardé dans NegoceDB :
 --   NegoceDB.marchand[GUID] = { actif = true, ordres = { { id, qte, plancher, reste }, … },   (reste : pas encore posé)
 --     achats = { { id, qte, prixMax, reste }, … }, achatsColles = time() du collage des achats }   (reste : pas encore acheté)

@@ -7,8 +7,9 @@
 --     achat_marchand   acheté chez un marchand (BuyMerchantItem)
 --     vente_marchand   vendu à un marchand (clic droit sur un objet, marchand ouvert)
 --     mise_hv          mis en vente à l'HV : money = −dépôt ; unit, duration
---     achat_hv         acheté à l'HV : objet en lot à ConfirmCommoditiesPurchase (prix annoncé par le jeu), puis confirmé
---                      par le courrier « Vente gagnée » (mail = true) ; objet à l'unité : par ce courrier seulement
+--     achat_hv         acheté à l'HV : inscrit au rappel d'achat confirmé du socle (lot ou objet à l'unité), puis marqué
+--                      par le courrier « Vente gagnée » (mail = true) ; ce courrier inscrit seul un achat que le socle n'a
+--                      pas vu (enchère gagnée, socle absent)
 --     vente_hv         vendu à l'HV : inscrit dès l'onglet « Ventes » de l'HV (src = "hv", montants estimés), puis
 --                      corrigé par la facture du courrier (mail = true) : money = prix − part de l'HV + dépôt rendu
 --     retour_hv        annonce expirée ou annulée, revenue par courrier (le dépôt est perdu : déjà compté à la mise)
@@ -107,15 +108,13 @@ hooksecurefunc(C_AuctionHouse, "PostItem", function(item, duration, quantity, bi
   end)
 end)
 
-local quote = {} -- itemID -> prix total annoncé par le jeu pour l'achat en cours
-local buying
-hooksecurefunc(C_AuctionHouse, "StartCommoditiesPurchase", function(id) buying = id end)
-hooksecurefunc(C_AuctionHouse, "ConfirmCommoditiesPurchase", function(id, quantity)
-  pcall(function()
-    local total = quote[id]
-    if total then log("achat_hv", id, quantity, -total, { unit = total / math.max(1, quantity) }) end
+-- Achat immédiat confirmé (rappel du socle, AzerothCommune#116) : marchandise ou objet à l'unité, au total payé. Le jeu a
+-- répondu : un achat raté n'arrive pas ici.
+if AzerothCommune.QuandAchatHV then
+  AzerothCommune:QuandAchatHV(function(id, quantity, total, guid)
+    log("achat_hv", id, quantity, -total, { unit = total / math.max(1, quantity), who = guid })
   end)
-end)
+end
 
 ---------------------------------------------------------------------------------------------------
 -- Courriers : factures de l'HV (ventes) et annonces revenues (expirées, annulées).
@@ -180,8 +179,8 @@ local function matchSale(id, name, qty)
   end
 end
 
--- Le courrier d'un achat HV (« Vente gagnée ») : un objet en lot est déjà inscrit à la confirmation d'achat, on le marque
--- seulement ; un objet à l'unité (arme, armure…) n'est vu que là.
+-- Le courrier d'un achat HV (« Vente gagnée ») : l'achat est déjà inscrit au rappel du socle, on le marque seulement ;
+-- sans achat connu (enchère gagnée, socle absent), le courrier l'inscrit.
 local function matchBuy(id, name, qty)
   for i = #(NegoceDB.ledger or {}), 1, -1 do
     local e = NegoceDB.ledger[i]
@@ -235,7 +234,6 @@ end
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("MAIL_INBOX_UPDATE")
-f:RegisterEvent("COMMODITY_PRICE_UPDATED")
 f:RegisterEvent("OWNED_AUCTIONS_UPDATED")
 for _, e in ipairs({ "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_POST_WARNING", "AUCTION_HOUSE_CLOSED",
   "AUCTION_HOUSE_SHOW" }) do
@@ -251,8 +249,6 @@ f:SetScript("OnEvent", function(_, event, a1, a2)
   elseif event == "AUCTION_HOUSE_CLOSED" then poses = {}
   elseif event == "AUCTION_HOUSE_SHOW" then -- l'onglet Ventes sans l'ouvrir : sa réponse arrive en OWNED_AUCTIONS_UPDATED
     pcall(C_AuctionHouse.QueryOwnedAuctions, {})
-  elseif event == "COMMODITY_PRICE_UPDATED" then
-    if buying then quote[buying] = a2 end -- prix total de l'achat en cours
   elseif event == "OWNED_AUCTIONS_UPDATED" then
     local ok, err = pcall(scanOwned)
     NegoceDB.errors.ledger_owned = (not ok) and tostring(err) or nil
