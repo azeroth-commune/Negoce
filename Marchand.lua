@@ -295,9 +295,14 @@ end
 -- L'état d'un lot sur son bouton : celui d'un ordre de vente ; rien dans les sacs mais des annonces à soi (relevées par le
 -- Journal à l'onglet Ventes de l'HV) : « en vente : N ». Sans action possible, le texte est grisé (le tableau du socle ne
 -- grise pas ses boutons ; le clic ne fait alors rien).
+-- Avec une pose possible, le bouton dit seulement la quantité : le prix se lit déjà dans les colonnes (au moins cher, ou
+-- à la revente quand l'écart est rouge) et dans la bulle de la ligne (ui-addon : pas d'info redite sur le bouton).
 local GRIS = "|cff9d9d9d%s|r"
 local function etatLot(o)
   local texte, d = etat(o)
+  if d and texte ~= CONFIRMER then
+    return d.marchandise and ("Poser %d"):format(d.q) or ("Poser 1 / %d"):format(o.reste), d
+  end
   if d then return texte, d end
   if texte == "pas dans les sacs" then
     local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")]
@@ -653,7 +658,7 @@ local function age(t)
 end
 local function bas(o) return marche[o.id] and marche[o.id].bas end
 local COLS_LOTS = {
-  { key = "objet", title = "Objet", w = 130, extensible = true, asc = true, get = function(o) return ns.nomObjet(o.id) end,
+  { key = "objet", title = "Objet", w = 170, extensible = true, asc = true, get = function(o) return ns.nomObjet(o.id) end,
     icon = function(o) return C_Item.GetItemIconByID(o.id) or 134400 end },
   { key = "reste", title = "Reste", w = 50, align = "RIGHT", get = function(o) return o.lotReste end,
     fmt = function(v, o) return v == o.achete and tostring(v) or ("%d/%d"):format(v, o.achete) end,
@@ -671,7 +676,7 @@ local COLS_LOTS = {
     tip = "Le moins cher par rapport au plancher : en vert, il se vend tout de suite au-dessus de la revente." },
   { key = "age", title = "Âge", w = 42, align = "RIGHT", get = function(o) return time() - o.t0 end,
     fmt = function(_, o) return age(o.t0) end, tip = "Depuis le premier achat (pas de coupe au creux avant 72 h)." },
-  { key = "bouton", title = "", w = 180, button = function(o) return (etatLot(o)) end,
+  { key = "bouton", title = "", w = 110, button = function(o) return (etatLot(o)) end,
     click = function(o) if select(2, etatLot(o)) then poser(o) end end },
 }
 local function bulleLot(o, tip)
@@ -679,6 +684,11 @@ local function bulleLot(o, tip)
   tip:AddLine(" ")
   tip:AddLine(("Lot : %d à vendre sur %d achetés à %s, jamais sous %s (la revente)."):format(o.lotReste, o.achete,
     lib.Argent(math.floor(o.paye + 0.5)), lib.Argent(o.revente)), 1, 0.82, 0, true)
+  local _, d = etatLot(o)
+  if d then
+    tip:AddLine(("Clic : pose %d à %s (8 h)%s."):format(d.q, lib.Argent(d.prix),
+      d.auDessus and ", au plancher, au-dessus du moins cher" or ""), 1, 1, 1, true)
+  end
   if o.seance then
     tip:AddLine(("Revente %s, séance : %s (%d à poser pour cette séance)."):format(lib.Argent(o.revente), lib.Argent(o.seance),
       o.reste), 1, 0.6, 0.2, true)
