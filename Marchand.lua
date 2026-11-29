@@ -130,9 +130,15 @@ local function envoyer(id)
   return true
 end
 
+local relance -- une relance de la pompe déjà prévue
 local function pompe()
   if not hvOuverte or enCours then return end
-  if C_AuctionHouse.IsThrottledMessageSystemReady and not C_AuctionHouse.IsThrottledMessageSystemReady() then return end
+  if C_AuctionHouse.IsThrottledMessageSystemReady and not C_AuctionHouse.IsThrottledMessageSystemReady() then
+    -- Bloqué « Recherche... » le 29/11 : AUCTION_HOUSE_THROTTLED_SYSTEM_READY n'arrive pas toujours après la liste (ou
+    -- arrive avant sa réponse). On ne dépend plus de lui : on réessaie seul.
+    if file[1] and not relance then relance = true; C_Timer.After(0.5, function() relance = false; pompe() end) end
+    return
+  end
   while file[1] and not enCours do
     local id = table.remove(file, 1)
     if envoyer(id) then enCours = id end
@@ -158,6 +164,7 @@ local function surReponse(id, m)
   for _, o in ipairs(achats()) do if o.id == id then marche[id] = m end end
   if id == enCours then enCours = nil end
   rafraichir()
+  pompe() -- la recherche suivante, sans attendre AUCTION_HOUSE_THROTTLED_SYSTEM_READY
   pompe()
 end
 -- La réponse lue : le moins cher (bas, à moi ou non) et les annonces par prix croissant { prix, q, miens | aMoi, auctionID }.
