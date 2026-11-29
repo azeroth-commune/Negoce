@@ -917,3 +917,43 @@ test("V= sur l'objet d'un lot : plancher de la séance, sa quantité, pas de dou
     finir()
     assertEquals("ok", ok and "ok" or tostring(err))
 end)
+
+test("lots : au courrier sur le bouton ; ⟳ relève le moins cher de chaque lot, même hors des sacs", function()
+    local moi, journal = UnitGUID("player"), NegoceDB.ledger
+    local ok, err = pcall(function()
+        NegoceDB.ledger = {
+            { t = time() - 3600, who = moi, kind = "achat_hv", id = A, qty = 25, money = -2500, revente = 150, colle = 1 },
+            { t = time() - 900, who = moi, kind = "achat_hv", id = C, qty = 3, money = -900, revente = 500, colle = 3 },
+        }
+        local lire = AzerothCommune.Lire
+        bouchon(AzerothCommune, "Lire", function(self, quoi, g, ...)
+            if quoi == "inventaires" then
+                return { persos = { [moi] = { mail = { { subject = "Achat immédiat", items = { { id = C, count = 3 } } } } } } }
+            end
+            return lire(self, quoi, g, ...)
+        end)
+        mode(true)
+        monde({ { A, 30 } }, { [A] = true })
+        hv(true)
+        coller("NEGOCE2 V= A=")
+        FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        reponseMarchandise(A, { { 180, 20 } })
+        assertEquals(C, requetes[2], "le lot au courrier est cherché par son id")
+        reponseObjet(C, { { 450, 1 } })
+        local r = lotsAffiches()
+        local lc = r[1].item.id == C and r[1] or r[2]
+        assertTrue(texteBouton(lc):find("au courrier : 3", 1, true) ~= nil, texteBouton(lc))
+        assertEquals(AzerothCommune.ArgentCourt(450), lc.cells[5]:GetText(), "le moins cher du lot hors des sacs")
+        local avant = #requetes
+        NegoceMarchandFrame.relever:Click()
+        r = lotsAffiches()
+        local la = r[1].item.id == A and r[1] or r[2]
+        assertEquals("|cff9d9d9dRecherche...|r", texteBouton(la), "⟳ : le prix oublié, en attente de la réponse")
+        reponseMarchandise(A, { { 170, 20 } })
+        assertEquals(avant + 2, #requetes, "⟳ : une recherche par lot")
+        assertEquals(C, requetes[#requetes])
+    end)
+    NegoceDB.ledger = journal
+    finir()
+    assertEquals("ok", ok and "ok" or tostring(err))
+end)

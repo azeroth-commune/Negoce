@@ -161,7 +161,9 @@ local function envoyer(id)
   if id == LISTE then return montrerListe() end
   local _, loc = sacs(id)
   if not loc then
-    if not aAcheter(id) then return false end
+    local enLot = false
+    for _, o in pairs(lotsVus) do if o.id == id then enLot = true end end
+    if not (aAcheter(id) or enLot) then return false end
     -- ponytail: clé par id (niveau d'objet 0) : un équipement peut ne rien rendre ; sa clé complète si ça se voit en jeu.
     C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), TRI, true)
     return true
@@ -298,6 +300,19 @@ end
 -- Avec une pose possible, le bouton dit seulement la quantité : le prix se lit déjà dans les colonnes (au moins cher, ou
 -- à la revente quand l'écart est rouge) et dans la bulle de la ligne (ui-addon : pas d'info redite sur le bouton).
 local GRIS = "|cff9d9d9d%s|r"
+-- Combien d'exemplaires dans la boîte aux lettres de ce perso, au dernier relevé du socle (à la boîte ouverte, et l'achat
+-- HV confirmé ajouté par le socle : PRD Composants#43).
+local function auCourrier(id)
+  local d = lib:Lire("inventaires", UnitGUID("player"))
+  local fiche = d and d.persos and d.persos[UnitGUID("player")]
+  local n = 0
+  for _, m in ipairs(fiche and fiche.mail or {}) do
+    for _, it in ipairs(m.items or {}) do
+      if (it.id or (it.link and tonumber(it.link:match("item:(%d+)")))) == id then n = n + (it.count or 1) end
+    end
+  end
+  return n
+end
 local function etatLot(o)
   local texte, d = etat(o)
   if d and texte ~= CONFIRMER then
@@ -306,8 +321,9 @@ local function etatLot(o)
   if d then return texte, d end
   if texte == "pas dans les sacs" then
     local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")]
-    local n = vu and vu.q and vu.q[o.id] or 0
-    if n > 0 then texte = ("en vente : %d"):format(math.min(n, o.reste)) end
+    local courrier, n = auCourrier(o.id), vu and vu.q and vu.q[o.id] or 0
+    if courrier > 0 then texte = ("au courrier : %d"):format(math.min(courrier, o.reste))
+    elseif n > 0 then texte = ("en vente : %d"):format(math.min(n, o.reste)) end
   end
   return GRIS:format(texte)
 end
@@ -706,6 +722,19 @@ local function construire()
     bottom = 40, rowH = 22, tooltip = bulleLot,
     onClick = function(o) HandleModifiedItemClick(lienObjet(o.id)) end })
   f:SetWidth(math.max(f:GetWidth(), largeur + 50))
+  -- ⟳ : relève à nouveau le moins cher de chaque lot (une recherche par objet, pas le scan de l'HV).
+  f.relever = CreateFrame("Button", nil, f.vueLots, "RefreshButtonTemplate")
+  f.relever:SetPoint("BOTTOMRIGHT", -26, 8)
+  f.relever:SetScript("OnClick", function()
+    for _, o in ipairs(lots()) do marche[o.id] = nil; rechercher(o.id) end
+    rafraichir()
+  end)
+  f.relever:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Relever le moins cher de chaque lot")
+    GameTooltip:Show()
+  end)
+  f.relever:SetScript("OnLeave", function() GameTooltip:Hide() end)
   f.lotsVide = f.vueLots:CreateFontString(nil, "OVERLAY", "GameFontDisable")
   f.lotsVide:SetPoint("TOPLEFT", 18, -66)
   f.lotsVide:SetPoint("RIGHT", -30, 0)
