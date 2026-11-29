@@ -220,6 +220,7 @@ assert(vu and next(vu.q) == nil, "relevé de l'onglet Ventes : une vendue n'est 
 local sales = {}
 for _, e in ipairs(NegoceDB.ledger) do if e.kind == "vente_hv" then sales[#sales + 1] = e end end
 assert(#sales == 1 and sales[1].money == math.floor(12038 * 0.95) + 650 and sales[1].unit == 463, "vente inscrite une fois")
+assert(sales[1].annonce == 77, "la vente porte l'identifiant de l'annonce (#65)")
 print("Négoce : ventes de l'onglet HV OK")
 -- Le perso d'une opération (LibCommune#19) : son GUID, affiché par son nom ; une opération d'avant garde son ancien texte.
 assert(sales[1].who == MOI, "opération inscrite sous le GUID du perso")
@@ -233,9 +234,10 @@ fake["cours de l'HV"] = { { objet = function() end, depot = { rate24 = 0.2, chec
 local n0 = #NegoceDB.ledger
 C_AuctionHouse.PostCommodity(3857, 2, 10, 500)
 assert(#NegoceDB.ledger == n0, "pas inscrite avant que le jeu ne la crée")
-lf.fn(lf, "AUCTION_HOUSE_AUCTION_CREATED")
+lf.fn(lf, "AUCTION_HOUSE_AUCTION_CREATED", 4242)
 local posted = NegoceDB.ledger[#NegoceDB.ledger]
 assert(posted.kind == "mise_hv" and posted.deposit == 250, "dépôt : 20 % de 125 × 10 (" .. tostring(posted.deposit) .. ")")
+assert(posted.annonce == 4242, "la mise en vente porte l'identifiant de l'annonce créée (#65)")
 print("Négoce : dépôt du journal par la lib OK")
 -- Mise en vente inscrite à sa création (#44) : refusée, abandonnée à la confirmation ou HV fermée, rien au Journal.
 n0 = #NegoceDB.ledger
@@ -294,6 +296,12 @@ lf.fn(lf, "MAIL_INBOX_UPDATE")
 local rets = {}
 for _, e in ipairs(NegoceDB.ledger) do if e.kind == "retour_hv" and e.name == "Charbon" then rets[#rets + 1] = e end end
 assert(#rets == 1 and rets[1].qty == 7, "annonce revenue inscrite une fois : " .. #rets)
+assert(rets[1].cause == "expire", "retour d'une annonce expirée : cause notée (#65)")
+AUCTION_REMOVED_MAIL_SUBJECT = "Vente aux enchères annulée : %s"
+GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente aux enchères annulée : Charbon", 0, 0, 29.5, 1 end
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+assert(NegoceDB.ledger[#NegoceDB.ledger].kind == "retour_hv" and NegoceDB.ledger[#NegoceDB.ledger].cause == "annule", "retour d'une annonce annulée : cause notée (#65)")
+GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente aux enchères expirée : Charbon", 0, 0, 29.6, 1 end
 print("Négoce : annonce revenue inscrite OK")
 -- Objet en lot : déjà inscrit à la confirmation d'achat, son courrier le confirme sans doublon.
 NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time(), kind = "achat_hv", id = 3857, name = "Charbon", qty = 20, money = -900 }
