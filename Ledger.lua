@@ -6,7 +6,8 @@
 --   kind :
 --     achat_marchand   acheté chez un marchand (BuyMerchantItem)
 --     vente_marchand   vendu à un marchand (clic droit sur un objet, marchand ouvert)
---     mise_hv          mis en vente à l'HV : money = −dépôt ; unit, duration
+--     mise_hv          mis en vente à l'HV : money = −dépôt ; unit, duration ; annonce = identifiant de l'annonce
+--                      (auctionID, #65 : relie la mise, la vente et les instantanés de Bourselourde)
 --     achat_hv         acheté à l'HV : inscrit au rappel d'achat confirmé du socle (lot ou objet à l'unité), puis marqué
 --                      par le courrier « Vente gagnée » (mail = true) ; ce courrier inscrit seul un achat que le socle n'a
 --                      pas vu (enchère gagnée, socle absent)
@@ -159,7 +160,7 @@ local function scanOwned()
         if e.kind == "mise_hv" and e.id == id and e.qty > 0 then refund = math.floor((e.deposit or 0) / e.qty * a.quantity) break end
       end
       log("vente_hv", id, a.quantity, math.floor(gross * 0.95) + refund,
-        { gross = gross, cut = gross - math.floor(gross * 0.95), deposit = refund, src = "hv", unit = gross / math.max(1, a.quantity) })
+        { gross = gross, cut = gross - math.floor(gross * 0.95), deposit = refund, src = "hv", unit = gross / math.max(1, a.quantity), annonce = a.auctionID })
     end
   end
   for k, t in pairs(done) do if time() - t > 40 * 86400 then done[k] = nil end end
@@ -196,7 +197,8 @@ local function scanMail()
   NegoceDB.ledger_seen = NegoceDB.ledger_seen or {}
   local seen = NegoceDB.ledger_seen
   local rang = {}
-  local returned = { subjectPattern(AUCTION_EXPIRED_MAIL_SUBJECT), subjectPattern(AUCTION_REMOVED_MAIL_SUBJECT) }
+  -- la cause du retour (#65) : une annonce annulée n'a pas attendu son terme
+  local returned = { { "expire", subjectPattern(AUCTION_EXPIRED_MAIL_SUBJECT) }, { "annule", subjectPattern(AUCTION_REMOVED_MAIL_SUBJECT) } }
   for i = 1, GetInboxNumItems() do
     local _, _, _, subject, money, _, daysLeft, itemCount = GetInboxHeaderInfo(i)
     -- clé stable d'une session à l'autre : sujet, argent et heure d'expiration du courrier
@@ -221,12 +223,12 @@ local function scanMail()
         if e then e.mail = true
         else log("achat_hv", id, qty, -bid, { name = name, unit = bid / math.max(1, qty), mail = true }) end
       elseif (itemCount or 0) > 0 and (money or 0) == 0 and not kind then
-        for _, pat in ipairs(returned) do
-          local itemName = pat and subject:match(pat)
+        for _, r in ipairs(returned) do
+          local itemName = r[2] and subject:match(r[2])
           if itemName then
             seen[key] = time()
             local _, _, _, qty = GetInboxItem(i, 1)
-            log("retour_hv", idByName(itemName), qty or 1, 0, { name = itemName })
+            log("retour_hv", idByName(itemName), qty or 1, 0, { name = itemName, cause = r[1] })
             break
           end
         end
@@ -246,7 +248,10 @@ end
 f:SetScript("OnEvent", function(_, event, a1, a2)
   if event == "AUCTION_HOUSE_AUCTION_CREATED" then
     local p = table.remove(poses, 1)
-    if p then log("mise_hv", p.id, p.qty, p.money, p.extra) end
+    if p then
+      p.extra.annonce = a1 -- l'identifiant de l'annonce créée (#65)
+      log("mise_hv", p.id, p.qty, p.money, p.extra)
+    end
   elseif event == "AUCTION_HOUSE_POST_ERROR" then table.remove(poses, 1)
   elseif event == "AUCTION_HOUSE_POST_WARNING" then
     if poses[#poses] then poses[#poses].aConfirmer = true end
