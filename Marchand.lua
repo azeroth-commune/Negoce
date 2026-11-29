@@ -71,6 +71,7 @@ local marche = {} -- id → { bas, aMoi, marchandise } : la dernière réponse d
 -- confirmation (avertissement de maintenance), que le clic suivant donne }.
 local file, enCours, attente = {}, nil, nil
 local rafraichir -- plus bas
+local veiller -- plus bas
 
 -- Combien d'exemplaires dans les sacs, et où en prendre un (pas un objet verrouillé : celui d'une pose en cours).
 local function sacs(id)
@@ -131,7 +132,28 @@ local function envoyer(id)
 end
 
 local relance -- une relance de la pompe déjà prévue
-local function pompe()
+local depuis, veille -- l'heure d'envoi de la recherche en cours ; une veille déjà prévue
+local pompe
+-- Une recherche sans réponse au bout de 3 s (bloqué « Recherche... » le 29/11, débloqué par une recherche d'Auctionator) :
+-- on la remet en fin de file et on passe à la suivante. Ce qui a bloqué est noté (NegoceDB.blocages) pour trouver la cause.
+function veiller()
+  if veille then return end
+  veille = true
+  C_Timer.After(1, function()
+    veille = false
+    if not (hvOuverte and enCours) then return end
+    if GetTime() - (depuis or 0) < 3 then return veiller() end
+    NegoceDB.blocages = NegoceDB.blocages or {}
+    table.insert(NegoceDB.blocages, 1, { t = time(), id = enCours, file = #file,
+      pret = C_AuctionHouse.IsThrottledMessageSystemReady and C_AuctionHouse.IsThrottledMessageSystemReady() or nil })
+    NegoceDB.blocages[11] = nil
+    local id = enCours
+    enCours = nil
+    if id ~= LISTE then file[#file + 1] = id end
+    pompe()
+  end)
+end
+function pompe()
   if not hvOuverte or enCours then return end
   if C_AuctionHouse.IsThrottledMessageSystemReady and not C_AuctionHouse.IsThrottledMessageSystemReady() then
     -- Bloqué « Recherche... » le 29/11 : AUCTION_HOUSE_THROTTLED_SYSTEM_READY n'arrive pas toujours après la liste (ou
@@ -141,8 +163,9 @@ local function pompe()
   end
   while file[1] and not enCours do
     local id = table.remove(file, 1)
-    if envoyer(id) then enCours = id end
+    if envoyer(id) then enCours, depuis = id, GetTime() end
   end
+  if enCours then veiller() end
 end
 
 -- Rechercher un objet (devant : avant les autres, celui qu'on vient de poser), ou sans id tous les ordres pas encore posés.
