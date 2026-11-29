@@ -1,7 +1,8 @@
 -- Négoce, mode marchand (CONTEXT.md) : sur le perso de négoce seulement, à l'HV, les ordres de la séance (les ventes en
 -- haut, les achats en bas, une seule liste) dans une fenêtre du socle collée à droite de l'HV, ouverte et fermée avec elle. Ailleurs, rien.
--- La séance (tools/negoce.py) imprime la ligne du mode marchand, à sections : « NEGOCE1 V=id:quantité:plancher,… » (vendre),
--- « NEGOCE1 A=id:quantité:prix max,… » (retenir), ou les deux séparées par une espace (prix à l'unité, en cuivre).
+-- La séance (tools/negoce.py) imprime la ligne du mode marchand, à sections : « NEGOCE2 V=id:quantité:plancher,… » (vendre),
+-- « NEGOCE2 A=id:quantité:prix max:revente,… » (retenir), ou les deux séparées par une espace (prix à l'unité, en cuivre).
+-- La revente d'un ordre d'achat est celle du lot qu'il fera naître (glossaire : lot) : notée sur chaque achat au Journal.
 -- « Coller la séance » la lit : une ligne valide remplace les sections qu'elle porte et elles seules (une section vide les
 -- vide), une ligne invalide est refusée, listes gardées. Une seule version lue (bêta : l'ancienne est refusée, on relance).
 -- Chaque ordre a son bouton, qui joue l'ordre en un clic au bon prix ; un clic = un seul appel du jeu (règle « le joueur
@@ -11,11 +12,11 @@
 -- Le Journal inscrit les achats au rappel d'achat confirmé du socle (QuandAchatHV), pas à ces appels.
 -- Perso de négoce : /negoce marchand, ou la case de la page Négoce des options ; par perso (GUID), gardé dans NegoceDB :
 --   NegoceDB.marchand[GUID] = { actif = true, ordres = { { id, qte, plancher, reste }, … },   (reste : pas encore posé)
---     achats = { { id, qte, prixMax, reste }, … }, achatsColles = time() du collage des achats }   (reste : pas encore acheté)
+--     achats = { { id, qte, prixMax, revente, reste }, … }, achatsColles = time() du collage des achats }   (reste : pas encore acheté)
 local _, ns = ...
 local lib = AzerothCommune
 
-local VERSION = "NEGOCE1"
+local VERSION = "NEGOCE2"
 
 local function perso(creer)
   NegoceDB.marchand = NegoceDB.marchand or {}
@@ -28,6 +29,12 @@ local function ordres() local p = perso() return p and p.ordres or {} end
 local function achats() local p = perso() return p and p.achats or {} end
 -- Un ordre d'achat vaut 12 h après son collage (glossaire : prix max) ; au-delà, ses achats ne feraient plus partie d'un lot.
 local function expire() local p = perso() return time() - (p and p.achatsColles or 0) > 12 * 3600 end
+-- La revente et l'instant du collage de l'ordre d'achat encore valable de cet objet (le Journal les note sur l'achat
+-- confirmé : glossaire, lot), ou nil : pas d'ordre, ou expiré.
+function ns.ordreAchat(id)
+  if expire() then return nil end
+  for _, o in ipairs(achats()) do if o.id == id then return o.revente, perso().achatsColles end end
+end
 local function aAcheter(id)
   if expire() then return false end
   for _, o in ipairs(achats()) do if o.id == id and o.reste > 0 then return true end end
@@ -35,7 +42,7 @@ local function aAcheter(id)
 end
 
 -- La ligne de la séance → ses sections, seulement celles qu'elle porte ({ V = ventes, A = achats }), ou nil et la raison.
-local PRIX = { V = "plancher", A = "prixMax" }
+-- Champs après id et quantité : V = plancher ; A = prix max, revente.
 function ns.lireLigneMarchand(texte)
   texte = strtrim(texte or "")
   local v = texte:match("^NEGOCE(%d+) ")
@@ -46,11 +53,13 @@ function ns.lireLigneMarchand(texte)
     local s, liste = mot:match("^([VA])=([%d:,]*)$")
     if not s or sections[s] then return nil, "ligne abîmée (copie-la en entier)" end
     local t = {}
-    for triplet in liste:gmatch("[^,]+") do
-      local id, q, p = triplet:match("^(%d+):(%d+):(%d+)$")
-      id, q, p = tonumber(id), tonumber(q), tonumber(p)
-      if not (id and q and p and id > 0 and q > 0 and p > 0) then return nil, "ordre illisible : " .. triplet end
-      t[#t + 1] = { id = id, qte = q, [PRIX[s]] = p, reste = q }
+    for ordre in liste:gmatch("[^,]+") do
+      local id, q, p, r
+      if s == "V" then id, q, p = ordre:match("^(%d+):(%d+):(%d+)$"); r = "1"
+      else id, q, p, r = ordre:match("^(%d+):(%d+):(%d+):(%d+)$") end
+      id, q, p, r = tonumber(id), tonumber(q), tonumber(p), tonumber(r)
+      if not (id and q and p and r and id > 0 and q > 0 and p > 0 and r > 0) then return nil, "ordre illisible : " .. ordre end
+      t[#t + 1] = s == "V" and { id = id, qte = q, plancher = p, reste = q } or { id = id, qte = q, prixMax = p, revente = r, reste = q }
     end
     sections[s] = t
   end
