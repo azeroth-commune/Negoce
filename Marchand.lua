@@ -35,6 +35,29 @@ function ns.ordreAchat(id)
   if expire() then return nil end
   for _, o in ipairs(achats()) do if o.id == id then return o.revente, perso().achatsColles end end
 end
+-- Les lots en cours (onglet Lots en cours, Negoce#57), relus du Journal à chaque rafraîchissement ; le même objet Lua d'une
+-- fois à l'autre pour un même lot (la pose en attente le reconnaît), avec ce qu'un ordre de vente porte : plancher = la
+-- revente, reste = ce qui reste du lot. ponytail: le Journal (5 000 opérations au plus) rejoué à chaque fois, sans cache.
+local lotsVus = {}
+local function lots()
+  local t, vus = {}, {}
+  for _, l in ipairs(ns.lotsEnCours and ns.lotsEnCours() or {}) do
+    local k = l.id .. ":" .. l.t0
+    local o = lotsVus[k] or {}
+    o.id, o.achete, o.paye, o.revente, o.t0 = l.id, l.achete, l.paye, l.revente, l.t0
+    o.plancher, o.reste, o.qte, o.lot = l.revente, l.reste, l.reste, true
+    lotsVus[k], vus[k], t[#t + 1] = o, true, o
+  end
+  for k in pairs(lotsVus) do if not vus[k] then lotsVus[k] = nil end end
+  return t
+end
+-- Ce qui est à vendre : les ordres de vente de la séance puis les lots.
+local function aVendre()
+  local t = {}
+  for _, o in ipairs(ordres()) do t[#t + 1] = o end
+  for _, o in ipairs(lots()) do t[#t + 1] = o end
+  return t
+end
 local function aAcheter(id)
   if expire() then return false end
   for _, o in ipairs(achats()) do if o.id == id and o.reste > 0 then return true end end
@@ -106,7 +129,7 @@ local TRI = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = fals
 local LISTE = "liste"
 local function montrerListe()
   local cles = {}
-  for _, o in ipairs(ordres()) do if o.reste > 0 then cles[#cles + 1] = C_AuctionHouse.MakeItemKey(o.id) end end
+  for _, o in ipairs(aVendre()) do if o.reste > 0 then cles[#cles + 1] = C_AuctionHouse.MakeItemKey(o.id) end end
   for _, o in ipairs(achats()) do if aAcheter(o.id) then cles[#cles + 1] = C_AuctionHouse.MakeItemKey(o.id) end end
   if #cles == 0 or not C_AuctionHouse.SearchForItemKeys then return false end
   if AuctionHouseFrame and AuctionHouseFrame.SetDisplayMode and AuctionHouseFrameDisplayMode then
@@ -181,7 +204,7 @@ end
 local function rechercher(id, devant)
   if not id then
     rechercher(LISTE)
-    for _, o in ipairs(ordres()) do if o.reste > 0 then rechercher(o.id) end end
+    for _, o in ipairs(aVendre()) do if o.reste > 0 then rechercher(o.id) end end
     for _, o in ipairs(achats()) do if aAcheter(o.id) then rechercher(o.id) end end
     return
   end
@@ -192,7 +215,7 @@ local function rechercher(id, devant)
 end
 
 local function surReponse(id, m)
-  for _, o in ipairs(ordres()) do if o.id == id then marche[id] = m end end
+  for _, o in ipairs(aVendre()) do if o.id == id then marche[id] = m end end
   for _, o in ipairs(achats()) do if o.id == id then marche[id] = m end end
   if id == enCours then enCours = nil end
   rafraichir()
@@ -249,6 +272,21 @@ local function etat(o)
     or ("Poser 1 / %d à %s"):format(o.reste, lib.Argent(d.prix))
   if notes[1] then texte = texte .. " (" .. table.concat(notes, ", ") .. ")" end
   return texte, d
+end
+
+-- L'état d'un lot sur son bouton : celui d'un ordre de vente ; rien dans les sacs mais des annonces à soi (relevées par le
+-- Journal à l'onglet Ventes de l'HV) : « en vente : N ». Sans action possible, le texte est grisé (le tableau du socle ne
+-- grise pas ses boutons ; le clic ne fait alors rien).
+local GRIS = "|cff9d9d9d%s|r"
+local function etatLot(o)
+  local texte, d = etat(o)
+  if d then return texte, d end
+  if texte == "pas dans les sacs" then
+    local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")]
+    local n = vu and vu.q and vu.q[o.id] or 0
+    if n > 0 then texte = ("en vente : %d"):format(math.min(n, o.reste)) end
+  end
+  return GRIS:format(texte)
 end
 
 -- Le clic : un seul appel, au prix affiché, en 8 h. Si le jeu demande une confirmation (needsConfirmation :
@@ -494,6 +532,9 @@ end
 
 function rafraichir()
   if not (f and f:IsShown()) then return end
+  local ls = lots()
+  f.lots:SetData(ls)
+  f.lotsVide:SetShown(#ls == 0)
   local y, i = 0, 0
   for _, s in ipairs({ { f.titreV, ordres() }, { f.titreA, achats() } }) do
     local titre, liste = s[1], s[2]
@@ -530,6 +571,21 @@ function rafraichir()
 end
 ns.rafraichirMarchand = rafraichir
 
+-- Les deux onglets (Negoce#57) : 1 = Lots en cours, 2 = Séance.
+local LOTS, SEANCE = 1, 2
+local function onglet(i)
+  f.onglet = i
+  PanelTemplates_SetTab(f, i)
+  f.vueLots:SetShown(i == LOTS)
+  f.vueSeance:SetShown(i == SEANCE)
+end
+-- À l'ouverture : la Séance s'il y reste quelque chose à jouer (un achat valable, une vente pas encore posée), sinon les lots.
+local function ongletUtile()
+  for _, o in ipairs(achats()) do if aAcheter(o.id) then return SEANCE end end
+  for _, o in ipairs(ordres()) do if o.reste > 0 then return SEANCE end end
+  return LOTS
+end
+
 -- Une ligne lue remplace les sections qu'elle porte.
 local function remplacer(sections)
   local p = perso(true)
@@ -543,6 +599,7 @@ local function remplacer(sections)
   if sections.A then p.achats, p.achatsColles = sections.A, time() end
   file = {}
   if enCours == LISTE then enCours = nil end -- la liste de l'HV est refaite avec les nouveaux ordres
+  if (sections.A and #sections.A > 0) or (sections.V and #sections.V > 0) then onglet(SEANCE) end
   rafraichir()
   rechercher()
 end
@@ -569,10 +626,58 @@ StaticPopupDialogs.NEGOCE_COLLER = {
   EditBoxOnEscapePressed = function(box) box:GetParent():Hide() end,
 }
 
+-- Le tableau des lots en cours (Negoce#57) : de quoi décider de vendre, trié par en-tête (écart décroissant par défaut).
+local function age(t)
+  local h = (time() - t) / 3600
+  return h < 48 and ("%d h"):format(h) or ("%d j"):format(h / 24)
+end
+local function bas(o) return marche[o.id] and marche[o.id].bas end
+local COLS_LOTS = {
+  { key = "objet", title = "Objet", w = 130, extensible = true, asc = true, get = function(o) return ns.nomObjet(o.id) end,
+    icon = function(o) return C_Item.GetItemIconByID(o.id) or 134400 end },
+  { key = "reste", title = "Reste", w = 50, align = "RIGHT", get = function(o) return o.reste end,
+    fmt = function(v, o) return v == o.achete and tostring(v) or ("%d/%d"):format(v, o.achete) end,
+    tip = "Ce qui reste à vendre du lot, sur ce qui a été acheté." },
+  { key = "paye", title = "Payé", w = 62, align = "RIGHT", get = function(o) return o.paye end,
+    fmt = function(v) return lib.ArgentCourt(math.floor(v + 0.5)) end, tip = "Prix d'achat à l'unité." },
+  { key = "revente", title = "Revente", w = 62, align = "RIGHT", get = function(o) return o.plancher end,
+    fmt = function(v) return lib.ArgentCourt(v) end, tip = "Le plancher du lot : jamais vendu au-dessous." },
+  { key = "bas", title = "Moins cher", w = 60, align = "RIGHT", get = bas,
+    fmt = function(v) return v and lib.ArgentCourt(v) or "–" end, tip = "Le moins cher en vente à l'HV, relevé à l'ouverture." },
+  { key = "ecart", title = "Écart", w = 46, align = "RIGHT",
+    get = function(o) local b = bas(o) return b and (b / o.plancher - 1) end,
+    fmt = function(v) return v == nil and "–" or ((v >= 0 and "|cff40ff40+%d %%|r" or "|cffff6060%d %%|r"):format(math.floor(v * 100 + 0.5))) end,
+    tip = "Le moins cher par rapport au plancher : en vert, il se vend tout de suite au-dessus de la revente." },
+  { key = "age", title = "Âge", w = 42, align = "RIGHT", get = function(o) return time() - o.t0 end,
+    fmt = function(_, o) return age(o.t0) end, tip = "Depuis le premier achat (pas de coupe au creux avant 72 h)." },
+  { key = "bouton", title = "", w = 180, button = function(o) return (etatLot(o)) end,
+    click = function(o) if select(2, etatLot(o)) then poser(o) end end },
+}
+local function bulleLot(o, tip)
+  tip:SetItemByID(o.id)
+  tip:AddLine(" ")
+  tip:AddLine(("Lot : %d à vendre sur %d achetés à %s, jamais sous %s (la revente)."):format(o.reste, o.achete,
+    lib.Argent(math.floor(o.paye + 0.5)), lib.Argent(o.plancher)), 1, 0.82, 0, true)
+end
+
 local function construire()
   f = lib.Fenetre("NegoceMarchandFrame", "Mode marchand", L_OBJET + L_QTE + L_PRIX + L_BOUTON + 64, 340)
+  f.vueLots = CreateFrame("Frame", nil, f)
+  f.vueLots:SetAllPoints()
+  f.vueSeance = CreateFrame("Frame", nil, f)
+  f.vueSeance:SetAllPoints()
+  local largeur
+  f.lots, largeur = lib.Tableau(f.vueLots, COLS_LOTS, { store = NegoceDB.sort, name = "marchand_lots", sort = "ecart",
+    bottom = 40, rowH = 22, tooltip = bulleLot,
+    onClick = function(o) HandleModifiedItemClick(lienObjet(o.id)) end })
+  f:SetWidth(math.max(f:GetWidth(), largeur + 50))
+  f.lotsVide = f.vueLots:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  f.lotsVide:SetPoint("TOPLEFT", 18, -66)
+  f.lotsVide:SetPoint("RIGHT", -30, 0)
+  f.lotsVide:SetJustifyH("LEFT")
+  f.lotsVide:SetText("Pas de lot en cours : ils naissent des achats d'un ordre de la séance.")
   local function entete(texte, x, w, align)
-    local t = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local t = f.vueSeance:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     t:SetPoint("TOPLEFT", 14 + x, -36)
     t:SetWidth(w)
     t:SetJustifyH(align or "LEFT")
@@ -581,7 +686,7 @@ local function construire()
   end
   entete("Objet", 4, L_OBJET)
   entete("Qté", L_OBJET, L_QTE, "RIGHT")
-  f.defile = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+  f.defile = CreateFrame("ScrollFrame", nil, f.vueSeance, "UIPanelScrollFrameTemplate")
   f.defile:SetPoint("TOPLEFT", 14, -54)
   f.defile:SetPoint("BOTTOMRIGHT", -30, 40)
   f.contenu = CreateFrame("Frame", nil, f.defile)
@@ -591,11 +696,22 @@ local function construire()
   f.lignes = {}
   f.titreV = nouveauTitre("Ventes", "Plancher")
   f.titreA = nouveauTitre("Achats", "Prix max")
-  f.vide = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  f.vide = f.vueSeance:CreateFontString(nil, "OVERLAY", "GameFontDisable")
   f.vide:SetPoint("TOPLEFT", f.defile, 4, -8)
   f.vide:SetPoint("RIGHT", f.defile)
   f.vide:SetJustifyH("LEFT")
   f.vide:SetText("Pas d'ordre : colle la ligne de la séance.")
+  f.Tabs = {}
+  for i, texte in ipairs({ "Lots en cours", "Séance" }) do
+    local t = CreateFrame("Button", nil, f, "PanelTabButtonTemplate")
+    t:SetID(i)
+    t:SetText(texte)
+    t:SetScript("OnClick", function() onglet(i); rafraichir() end)
+    f.Tabs[i] = t
+  end
+  f.Tabs[1]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2)
+  PanelTemplates_SetNumTabs(f, 2)
+  onglet(LOTS)
   f.coller = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
   f.coller:SetSize(140, 22)
   f.coller:SetPoint("BOTTOMLEFT", 12, 10)
@@ -622,7 +738,7 @@ local function placer()
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPRIGHT", 4, 0)
   end
-  if not f:IsShown() then f:Show(); rechercher() end
+  if not f:IsShown() then onglet(ongletUtile()); f:Show(); rechercher() end
 end
 
 local case -- la case de la page Négoce des options, tenue à jour par /negoce marchand
@@ -717,7 +833,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     rafraichir()
   else -- sacs (ou bourse) à jour : un ordre sans prix (pile verrouillée pendant sa pose, objet arrivé depuis) est recherché
     if hvOuverte then
-      for _, o in ipairs(ordres()) do if o.reste > 0 and not marche[o.id] then rechercher(o.id) end end
+      for _, o in ipairs(aVendre()) do if o.reste > 0 and not marche[o.id] then rechercher(o.id) end end
     end
     rafraichir()
   end

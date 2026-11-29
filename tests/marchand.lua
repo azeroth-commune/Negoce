@@ -807,3 +807,79 @@ test("marchandise : confirmée, ni une erreur étrangère ni l'HV fermée ne la 
     finir()
     assertTrue(ok, tostring(err))
 end)
+
+---------------------------------------------------------------------------------------------------
+-- Onglet Lots en cours (#57) : les lots relus du Journal, un tableau trié, un bouton par lot.
+local function lotsAffiches()
+    local t = {}
+    for _, r in ipairs(NegoceMarchandFrame.lots.rows) do if r:IsShown() then t[#t + 1] = r end end
+    table.sort(t, function(a, b) return a:GetTop() > b:GetTop() end)
+    return t
+end
+local function texteBouton(r) return r.cells[#r.cells]:GetText() end
+
+test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dessus de la revente", function()
+    local moi, journal = UnitGUID("player"), NegoceDB.ledger
+    local ok, err = pcall(function()
+        mode(true)
+        hv(true)
+        coller("NEGOCE2 V= A=") -- rien à jouer à la séance
+        hv(false)
+        NegoceDB.sort = NegoceDB.sort or {}
+        NegoceDB.sort.marchand_lots = nil
+        NegoceDB.ledger = {
+            { t = time() - 3600, who = moi, kind = "achat_hv", id = A, qty = 25, money = -2500, revente = 150, colle = 1 },
+            { t = time() - 1800, who = moi, kind = "achat_hv", id = A, qty = 10, money = -1200, revente = 200, colle = 2 },
+            { t = time() - 900, who = moi, kind = "achat_hv", id = C, qty = 3, money = -900, revente = 500, colle = 3 },
+            { t = time() - 60, who = moi, kind = "achat_hv", id = D, qty = 2, money = -100 }, -- sans ordre : pas un lot
+        }
+        NegoceDB.owned = { [moi] = { t = time(), q = { [C] = 3 } } }
+        monde({ { A, 30 } }, { [A] = true })
+        hv(true)
+        local f = NegoceMarchandFrame
+        assertTrue(f.vueLots:IsShown() and not f.vueSeance:IsShown(), "rien à jouer à la séance : ouverte sur les lots")
+        FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        assertEquals(A, requetes[1], "le moins cher de l'objet du lot est cherché")
+        reponseMarchandise(A, { { 180, 20 } })
+        local r = lotsAffiches()
+        assertEquals(3, #r, "un lot par ordre, l'achat sans ordre n'en est pas un")
+        -- écart décroissant : +20 % (revente 150), −10 % (revente 200), puis le lot sans prix relevé
+        assertEquals(150, r[1].item.revente)
+        assertEquals("25", r[1].cells[2]:GetText())
+        assertEquals(AzerothCommune.ArgentCourt(100), r[1].cells[3]:GetText(), "payé à l'unité")
+        assertEquals(AzerothCommune.ArgentCourt(180), r[1].cells[5]:GetText(), "le moins cher")
+        assertEquals("|cff40ff40+20 %|r", r[1].cells[6]:GetText())
+        assertEquals("Poser 25 × " .. P(180), texteBouton(r[1]))
+        assertEquals(200, r[2].item.revente)
+        assertEquals("Poser 10 × " .. P(200) .. " (au-dessus)", texteBouton(r[2]))
+        assertEquals(C, r[3].item.id)
+        assertTrue(texteBouton(r[3]):find("en vente : 3", 1, true) ~= nil, texteBouton(r[3]))
+        r[3].cells[#r[3].cells]:Click()
+        assertEquals(0, #poses, "rien à poser : le clic ne fait rien")
+        r[1].cells[#r[1].cells]:Click()
+        assertEquals(1, #poses)
+        assertEquals("PostCommodity", poses[1][1])
+        assertEquals(25, poses[1][4])
+        assertEquals(180, poses[1][5])
+        -- tri par la colonne Revente (4e en-tête), décroissant
+        select(4, f.lots.header:GetChildren()):Click()
+        r = lotsAffiches()
+        assertEquals("500,200,150", table.concat({ r[1].item.revente, r[2].item.revente, r[3].item.revente }, ","))
+        assertEquals("revente", NegoceDB.sort.marchand_lots.key, "tri gardé")
+        -- vendus : le lot le plus ancien se ferme
+        NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time(), who = moi, kind = "vente_hv", id = A, qty = 25, money = 4000 }
+        FireEvent("BAG_UPDATE_DELAYED")
+        assertEquals(2, #lotsAffiches(), "tout vendu : le lot quitte l'onglet")
+        -- un collage d'achats montre l'onglet Séance
+        coller(("NEGOCE2 A=%d:2:900:1800"):format(C))
+        assertTrue(f.vueSeance:IsShown() and not f.vueLots:IsShown(), "collage : onglet Séance")
+        f.Tabs[1]:Click()
+        assertTrue(f.vueLots:IsShown(), "l'onglet Lots en cours")
+        coller("NEGOCE2 V= A=")
+    end)
+    NegoceDB.ledger, NegoceDB.owned = journal, nil
+    if NegoceDB.sort then NegoceDB.sort.marchand_lots = nil end
+    finir()
+    assertEquals("ok", ok and "ok" or tostring(err))
+    assertTrue(ok, tostring(err))
+end)
