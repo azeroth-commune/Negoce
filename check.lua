@@ -178,19 +178,21 @@ print("Négoce : achat en gros OK")
 strtrim = strtrim or function(t) return (t:gsub("^%s+", ""):gsub("%s+$", "")) end
 Enum.AuctionHouseSortOrder = Enum.AuctionHouseSortOrder or { Price = 0 }
 load("Marchand")
-local s = ns.lireLigneMarchand(" NEGOCE1 V=2589:20:150,2592:5:30000 ")
+local s = ns.lireLigneMarchand(" NEGOCE2 V=2589:20:150,2592:5:30000 ")
 local o = s.V
 assert(s.A == nil, "pas de section A= : les achats ne sont pas touchés")
 assert(#o == 2 and o[1].id == 2589 and o[1].qte == 20 and o[1].plancher == 150 and o[1].reste == 20 and o[2].plancher == 30000)
-assert(#ns.lireLigneMarchand("NEGOCE1 V=").V == 0, "liste vide : la séance n'a rien à vendre")
-s = ns.lireLigneMarchand("NEGOCE1 A=2771:7:90")
-assert(s.V == nil and #s.A == 1 and s.A[1].id == 2771 and s.A[1].qte == 7 and s.A[1].prixMax == 90 and s.A[1].reste == 7)
-s = ns.lireLigneMarchand("NEGOCE1 V=2589:1:150 A=2771:7:90,2592:3:400")
-assert(#s.V == 1 and #s.A == 2 and s.A[2].prixMax == 400, "les deux sections")
-s = ns.lireLigneMarchand("NEGOCE1 A= V=2589:1:150")
+assert(#ns.lireLigneMarchand("NEGOCE2 V=").V == 0, "liste vide : la séance n'a rien à vendre")
+s = ns.lireLigneMarchand("NEGOCE2 A=2771:7:90:130")
+assert(s.V == nil and #s.A == 1 and s.A[1].id == 2771 and s.A[1].qte == 7 and s.A[1].prixMax == 90 and s.A[1].revente == 130
+  and s.A[1].reste == 7, "achat : prix max et revente du lot à venir")
+s = ns.lireLigneMarchand("NEGOCE2 V=2589:1:150 A=2771:7:90:130,2592:3:400:520")
+assert(#s.V == 1 and #s.A == 2 and s.A[2].prixMax == 400 and s.A[2].revente == 520, "les deux sections")
+s = ns.lireLigneMarchand("NEGOCE2 A= V=2589:1:150")
 assert(#s.A == 0 and #s.V == 1, "A= vide : vide les achats ; ordre des sections libre")
-for _, l in ipairs({ "NEGOCE0 V=1:1:1", "NEGOCE2 V=1:1:1", "V=1:1:1", "NEGOCE1 V=1:1", "NEGOCE1 V=1:0:5", "NEGOCE1",
-  "NEGOCE1 A=1:1", "NEGOCE1 V=1:1:1 A=1:0:1", "NEGOCE1 A=1:1:1 A=2:2:2", "NEGOCE1 X=1:1:1", "NEGOCE1 V=1:1:1 tralala" }) do
+for _, l in ipairs({ "NEGOCE0 V=1:1:1", "NEGOCE1 V=1:1:1", "NEGOCE1 A=1:1:1", "V=1:1:1", "NEGOCE2 V=1:1", "NEGOCE2 V=1:0:5", "NEGOCE2",
+  "NEGOCE2 A=1:1:1", "NEGOCE2 V=1:1:1:1", "NEGOCE2 A=1:1:1:0", "NEGOCE2 V=1:1:1 A=1:0:1:1", "NEGOCE2 A=1:1:1:1 A=2:2:2:2",
+  "NEGOCE2 X=1:1:1", "NEGOCE2 V=1:1:1 tralala" }) do
   local r, pourquoi = ns.lireLigneMarchand(l)
   assert(r == nil and pourquoi, l)
 end
@@ -335,6 +337,48 @@ assert(#achats(3000) == 0, "Confirm sans réussite : rien")
 achatSocle(3001, 2, nil) -- devis manqué par le socle : rien ici, la facture l'inscrira
 assert(#achats(3001) == 0, "rappel sans prix : rien")
 print("Négoce : achats HV au rappel du socle OK")
+
+-- Lots en cours (#56) : un achat confirmé pour un ordre collé encore valable porte sa revente ; les achats d'un même ordre
+-- forment un lot ; les ventes de l'objet qui suivent le consomment, le plus ancien d'abord.
+local LOT1, LOT2 = 7001, 7002
+local function collerAchats(ligne, depuis)
+  NegoceDB.marchand = NegoceDB.marchand or {}
+  NegoceDB.marchand[MOI] = { actif = true, achats = ns.lireLigneMarchand(ligne).A, achatsColles = time() - (depuis or 0) }
+end
+local function lot(id)
+  local r = {}
+  for _, l in ipairs(ns.lotsEnCours()) do if l.id == id then r[#r + 1] = l end end
+  return r
+end
+local function vente(kind, id, q) ns.ledgerLog(kind, id, q, 100 * q) end
+collerAchats(("NEGOCE2 A=%d:40:90:130"):format(LOT1))
+achatSocle(LOT1, 25, 2000)
+local l = lot(LOT1)
+assert(#l == 1 and l[1].achete == 25 and l[1].reste == 25 and l[1].revente == 130 and l[1].paye == 80 and l[1].t0, "premier achat : un lot")
+achatSocle(LOT1, 10, 900)
+l = lot(LOT1)
+assert(#l == 1 and l[1].achete == 35 and l[1].reste == 35 and math.abs(l[1].paye - 2900 / 35) < 1e-9, "même ordre : même lot, grossi")
+achatSocle(LOT2, 5, 500)
+assert(#lot(LOT2) == 0, "objet sans ordre : pas de lot")
+-- Deuxième collage, une autre revente : un deuxième lot du même objet.
+collerAchats(("NEGOCE2 A=%d:10:95:150"):format(LOT1), 60)
+achatSocle(LOT1, 10, 950)
+l = lot(LOT1)
+assert(#l == 2 and l[1].revente == 130 and l[2].revente == 150 and l[2].reste == 10, "deux lots, deux reventes")
+vente("vente_hv", LOT1, 30)
+l = lot(LOT1)
+assert(#l == 2 and l[1].reste == 5 and l[2].reste == 10, "la vente consomme le plus ancien d'abord")
+vente("vente_marchand", LOT1, 8)
+l = lot(LOT1)
+assert(#l == 1 and l[1].revente == 150 and l[1].reste == 7, "tout vendu : fermé ; une vente au marchand consomme aussi")
+vente("vente_hv", LOT1, 20)
+assert(#lot(LOT1) == 0, "plus rien : aucun lot")
+-- Ordre expiré (12 h) : l'achat n'est plus d'aucun lot.
+collerAchats(("NEGOCE2 A=%d:10:90:130"):format(LOT2), 13 * 3600)
+achatSocle(LOT2, 5, 450)
+assert(#lot(LOT2) == 0, "ordre expiré : pas de lot")
+NegoceDB.marchand[MOI] = nil
+print("Négoce : lots en cours OK")
 
 -- Tout relevé passe par le socle : plus de UnitFactionGroup dans le code chargé (#27).
 for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do

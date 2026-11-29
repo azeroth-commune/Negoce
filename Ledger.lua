@@ -113,7 +113,10 @@ end)
 if AzerothCommune.QuandAchatHV then
   AzerothCommune:QuandAchatHV(function(id, quantity, total, guid)
     if not total then return end -- devis manqué par le socle : la facture du courrier l'inscrira
-    log("achat_hv", id, quantity, -total, { unit = total / math.max(1, quantity), who = guid })
+    -- Un achat pour un ordre collé encore valable porte sa revente et son collage : il fait naître ou grossir un lot.
+    local revente, colle
+    if ns.ordreAchat then revente, colle = ns.ordreAchat(id) end
+    log("achat_hv", id, quantity, -total, { unit = total / math.max(1, quantity), who = guid, revente = revente, colle = colle })
   end)
 end
 
@@ -278,6 +281,43 @@ local function knownStock()
     end
   end
   return st
+end
+
+-- Lots en cours (CONTEXT.md : lot), recalculés en rejouant le Journal du perso (rien de sauvegardé) : les achats HV qui
+-- portent une revente forment un lot par ordre (objet + collage) ; les ventes de l'objet qui suivent (HV, marchand) les
+-- consomment, le plus ancien d'abord ; un lot tout vendu est fermé. Rend les lots ouverts, du plus ancien au plus récent :
+-- { id, achete, reste, paye (à l'unité), revente, t0 (premier achat) }.
+function ns.lotsEnCours()
+  local moi, lots, par = UnitGUID("player"), {}, {}
+  for _, e in ipairs(NegoceDB.ledger or {}) do
+    if e.who == moi and e.id and e.qty then
+      if e.kind == "achat_hv" and e.revente then
+        local cle = e.id .. ":" .. (e.colle or 0)
+        local l = par[cle]
+        if not l then
+          l = { id = e.id, achete = 0, reste = 0, cout = 0, revente = e.revente, t0 = e.t }
+          par[cle], lots[#lots + 1] = l, l
+        end
+        l.achete, l.reste, l.cout = l.achete + e.qty, l.reste + e.qty, l.cout - (e.money or 0)
+      elseif e.kind == "vente_hv" or e.kind == "vente_marchand" then
+        local q = e.qty
+        for _, l in ipairs(lots) do
+          if q <= 0 then break end
+          if l.id == e.id and l.reste > 0 then
+            local pris = math.min(q, l.reste)
+            l.reste, q = l.reste - pris, q - pris
+          end
+        end
+      end
+    end
+  end
+  local ouverts = {}
+  for _, l in ipairs(lots) do
+    if l.reste > 0 then
+      ouverts[#ouverts + 1] = { id = l.id, achete = l.achete, reste = l.reste, paye = l.cout / l.achete, revente = l.revente, t0 = l.t0 }
+    end
+  end
+  return ouverts
 end
 
 -- Une fabrication : qty × l'objet id, à partir des composants consommés { { id, qty }, … }. Chaque composant puise
