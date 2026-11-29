@@ -38,23 +38,41 @@ end
 -- Les lots en cours (onglet Lots en cours, Negoce#57), relus du Journal à chaque rafraîchissement ; le même objet Lua d'une
 -- fois à l'autre pour un même lot (la pose en attente le reconnaît), avec ce qu'un ordre de vente porte : plancher = la
 -- revente, reste = ce qui reste du lot. ponytail: le Journal (5 000 opérations au plus) rejoué à chaque fois, sans cache.
+-- Un ordre de vente de la séance sur l'objet d'un lot remplace son plancher (Negoce#58, glossaire : plancher) tant que sa
+-- section V= reste collée : seance = son plancher, ordreV = l'ordre, dont la quantité à poser se partage entre les lots de
+-- l'objet, le plus ancien d'abord (un lot qui n'a plus rien à poser pour la séance est « fait »).
 local lotsVus = {}
 local function lots()
-  local t, vus = {}, {}
+  local t, vus, parV = {}, {}, {}
+  for _, o in ipairs(ordres()) do parV[o.id] = parV[o.id] or { o = o, reste = o.reste } end
   for _, l in ipairs(ns.lotsEnCours and ns.lotsEnCours() or {}) do
-    local k = l.id .. ":" .. l.t0
+    local k = l.id .. ":" .. l.colle
     local o = lotsVus[k] or {}
     o.id, o.achete, o.paye, o.revente, o.t0 = l.id, l.achete, l.paye, l.revente, l.t0
-    o.plancher, o.reste, o.qte, o.lot = l.revente, l.reste, l.reste, true
+    o.plancher, o.reste, o.qte, o.lotReste, o.seance, o.ordreV = l.revente, l.reste, l.reste, l.reste, nil, nil
+    local v = parV[l.id]
+    if v then
+      o.plancher, o.seance, o.ordreV = v.o.plancher, v.o.plancher, v.o
+      o.reste = math.min(l.reste, v.reste)
+      v.reste = v.reste - o.reste
+    end
     lotsVus[k], vus[k], t[#t + 1] = o, true, o
   end
   for k in pairs(lotsVus) do if not vus[k] then lotsVus[k] = nil end end
   return t
 end
+ns.lotsAVendre = lots
+-- Les ordres de vente montrés à l'onglet Séance : ceux dont l'objet n'a pas de lot en cours (les autres remplacent le
+-- plancher du lot, dans l'onglet Lots en cours).
+local function ordresSeance()
+  local enLot, t = {}, {}
+  for _, l in ipairs(ns.lotsEnCours and ns.lotsEnCours() or {}) do enLot[l.id] = true end
+  for _, o in ipairs(ordres()) do if not enLot[o.id] then t[#t + 1] = o end end
+  return t
+end
 -- Ce qui est à vendre : les ordres de vente de la séance puis les lots.
 local function aVendre()
-  local t = {}
-  for _, o in ipairs(ordres()) do t[#t + 1] = o end
+  local t = ordresSeance()
   for _, o in ipairs(lots()) do t[#t + 1] = o end
   return t
 end
@@ -536,7 +554,7 @@ function rafraichir()
   f.lots:SetData(ls)
   f.lotsVide:SetShown(#ls == 0)
   local y, i = 0, 0
-  for _, s in ipairs({ { f.titreV, ordres() }, { f.titreA, achats() } }) do
+  for _, s in ipairs({ { f.titreV, ordresSeance() }, { f.titreA, achats() } }) do
     local titre, liste = s[1], s[2]
     titre:SetShown(#liste > 0)
     if #liste > 0 then
@@ -582,7 +600,7 @@ end
 -- À l'ouverture : la Séance s'il y reste quelque chose à jouer (un achat valable, une vente pas encore posée), sinon les lots.
 local function ongletUtile()
   for _, o in ipairs(achats()) do if aAcheter(o.id) then return SEANCE end end
-  for _, o in ipairs(ordres()) do if o.reste > 0 then return SEANCE end end
+  for _, o in ipairs(ordresSeance()) do if o.reste > 0 then return SEANCE end end
   return LOTS
 end
 
@@ -599,7 +617,9 @@ local function remplacer(sections)
   if sections.A then p.achats, p.achatsColles = sections.A, time() end
   file = {}
   if enCours == LISTE then enCours = nil end -- la liste de l'HV est refaite avec les nouveaux ordres
-  if (sections.A and #sections.A > 0) or (sections.V and #sections.V > 0) then onglet(SEANCE) end
+  -- l'onglet de ce qui vient d'être collé : la Séance pour des achats ou des ventes hors lot, sinon les lots (plancher remplacé)
+  if (sections.A and #sections.A > 0) or (sections.V and #ordresSeance() > 0) then onglet(SEANCE)
+  elseif sections.V and #sections.V > 0 then onglet(LOTS) end
   rafraichir()
   rechercher()
 end
@@ -635,13 +655,14 @@ local function bas(o) return marche[o.id] and marche[o.id].bas end
 local COLS_LOTS = {
   { key = "objet", title = "Objet", w = 130, extensible = true, asc = true, get = function(o) return ns.nomObjet(o.id) end,
     icon = function(o) return C_Item.GetItemIconByID(o.id) or 134400 end },
-  { key = "reste", title = "Reste", w = 50, align = "RIGHT", get = function(o) return o.reste end,
+  { key = "reste", title = "Reste", w = 50, align = "RIGHT", get = function(o) return o.lotReste end,
     fmt = function(v, o) return v == o.achete and tostring(v) or ("%d/%d"):format(v, o.achete) end,
     tip = "Ce qui reste à vendre du lot, sur ce qui a été acheté." },
   { key = "paye", title = "Payé", w = 62, align = "RIGHT", get = function(o) return o.paye end,
     fmt = function(v) return lib.ArgentCourt(math.floor(v + 0.5)) end, tip = "Prix d'achat à l'unité." },
   { key = "revente", title = "Revente", w = 62, align = "RIGHT", get = function(o) return o.plancher end,
-    fmt = function(v) return lib.ArgentCourt(v) end, tip = "Le plancher du lot : jamais vendu au-dessous." },
+    fmt = function(v, o) return o.seance and ("|cffff9933%s|r"):format(lib.ArgentCourt(v)) or lib.ArgentCourt(v) end,
+    tip = "Le plancher du lot : jamais vendu au-dessous. En orange, celui de la séance (solder, remettre au niveau du jour)." },
   { key = "bas", title = "Moins cher", w = 60, align = "RIGHT", get = bas,
     fmt = function(v) return v and lib.ArgentCourt(v) or "–" end, tip = "Le moins cher en vente à l'HV, relevé à l'ouverture." },
   { key = "ecart", title = "Écart", w = 46, align = "RIGHT",
@@ -656,8 +677,12 @@ local COLS_LOTS = {
 local function bulleLot(o, tip)
   tip:SetItemByID(o.id)
   tip:AddLine(" ")
-  tip:AddLine(("Lot : %d à vendre sur %d achetés à %s, jamais sous %s (la revente)."):format(o.reste, o.achete,
-    lib.Argent(math.floor(o.paye + 0.5)), lib.Argent(o.plancher)), 1, 0.82, 0, true)
+  tip:AddLine(("Lot : %d à vendre sur %d achetés à %s, jamais sous %s (la revente)."):format(o.lotReste, o.achete,
+    lib.Argent(math.floor(o.paye + 0.5)), lib.Argent(o.revente)), 1, 0.82, 0, true)
+  if o.seance then
+    tip:AddLine(("Revente %s, séance : %s (%d à poser pour cette séance)."):format(lib.Argent(o.revente), lib.Argent(o.seance),
+      o.reste), 1, 0.6, 0.2, true)
+  end
 end
 
 local function construire()
@@ -798,7 +823,10 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
         return rafraichir()
       end
       attente = nil
-      if event == "AUCTION_HOUSE_AUCTION_CREATED" then a.o.reste = math.max(0, a.o.reste - a.q) end
+      if event == "AUCTION_HOUSE_AUCTION_CREATED" then
+        a.o.reste = math.max(0, a.o.reste - a.q)
+        if a.o.ordreV then a.o.ordreV.reste = math.max(0, a.o.ordreV.reste - a.q) end -- posé pour la séance
+      end
       if not achat then rechercher(a.o.id, true) end
     end
     rafraichir()

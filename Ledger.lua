@@ -286,7 +286,7 @@ end
 -- Lots en cours (CONTEXT.md : lot), recalculés en rejouant le Journal du perso (rien de sauvegardé) : les achats HV qui
 -- portent une revente forment un lot par ordre (objet + collage) ; les ventes de l'objet qui suivent (HV, marchand) les
 -- consomment, le plus ancien d'abord ; un lot tout vendu est fermé. Rend les lots ouverts, du plus ancien au plus récent :
--- { id, achete, reste, paye (à l'unité), revente, t0 (premier achat) }.
+-- { id, achete, reste, paye (à l'unité), revente, t0 (premier achat), colle (collage de l'ordre) }.
 function ns.lotsEnCours()
   local moi, lots, par = UnitGUID("player"), {}, {}
   for _, e in ipairs(NegoceDB.ledger or {}) do
@@ -295,7 +295,7 @@ function ns.lotsEnCours()
         local cle = e.id .. ":" .. (e.colle or 0)
         local l = par[cle]
         if not l then
-          l = { id = e.id, achete = 0, reste = 0, cout = 0, revente = e.revente, t0 = e.t }
+          l = { id = e.id, achete = 0, reste = 0, cout = 0, revente = e.revente, t0 = e.t, colle = e.colle or 0 }
           par[cle], lots[#lots + 1] = l, l
         end
         l.achete, l.reste, l.cout = l.achete + e.qty, l.reste + e.qty, l.cout - (e.money or 0)
@@ -314,7 +314,8 @@ function ns.lotsEnCours()
   local ouverts = {}
   for _, l in ipairs(lots) do
     if l.reste > 0 then
-      ouverts[#ouverts + 1] = { id = l.id, achete = l.achete, reste = l.reste, paye = l.cout / l.achete, revente = l.revente, t0 = l.t0 }
+      ouverts[#ouverts + 1] = { id = l.id, achete = l.achete, reste = l.reste, paye = l.cout / l.achete, revente = l.revente, t0 = l.t0,
+        colle = l.colle }
     end
   end
   return ouverts

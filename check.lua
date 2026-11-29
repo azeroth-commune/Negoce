@@ -377,6 +377,27 @@ assert(#lot(LOT1) == 0, "plus rien : aucun lot")
 collerAchats(("NEGOCE2 A=%d:10:90:130"):format(LOT2), 13 * 3600)
 achatSocle(LOT2, 5, 450)
 assert(#lot(LOT2) == 0, "ordre expiré : pas de lot")
+-- La séance remplace le plancher d'un lot (#58) : un V= sur son objet, avec sa quantité, partagée du plus ancien au plus récent.
+local LOT3 = 7003
+collerAchats(("NEGOCE2 A=%d:20:90:130"):format(LOT3))
+achatSocle(LOT3, 20, 1800)
+collerAchats(("NEGOCE2 A=%d:20:95:150"):format(LOT3), 60)
+achatSocle(LOT3, 20, 1900)
+local function aVendre(id)
+  local r = {}
+  for _, x in ipairs(ns.lotsAVendre()) do if x.id == id then r[#r + 1] = x end end
+  return r
+end
+l = aVendre(LOT3)
+assert(#l == 2 and l[1].plancher == 130 and l[2].plancher == 150 and not l[1].seance and l[1].reste == 20, "sans V= : la revente")
+NegoceDB.marchand[MOI].ordres = ns.lireLigneMarchand(("NEGOCE2 V=%d:25:100,%d:5:300"):format(LOT3, LOT2)).V
+l = aVendre(LOT3)
+assert(l[1].plancher == 100 and l[1].seance == 100 and l[2].plancher == 100, "V= sur l'objet : plancher remplacé pour ses lots")
+assert(l[1].reste == 20 and l[2].reste == 5 and l[2].lotReste == 20, "la quantité de la séance, du plus ancien au plus récent")
+assert(l[1].revente == 130 and l[2].revente == 150, "la revente notée à l'achat n'est pas touchée")
+NegoceDB.marchand[MOI].ordres = ns.lireLigneMarchand(("NEGOCE2 V=%d:5:300"):format(LOT2)).V
+l = aVendre(LOT3)
+assert(l[1].plancher == 130 and l[2].plancher == 150 and not l[1].seance and l[1].reste == 20, "recollé sans l'objet : la revente")
 NegoceDB.marchand[MOI] = nil
 print("Négoce : lots en cours OK")
 
