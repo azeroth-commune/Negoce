@@ -987,6 +987,36 @@ test("lots en cours : moins cher hors marché, écart en gris, pose au plafond (
     assertTrue(ok, tostring(err))
 end)
 
+-- Objet à l'unité (un patron) : pas plus en vente à la fois que le tiers du débit par jour (au moins un), nos annonces
+-- déjà en vente ôtées de ce qui reste à poser.
+test("lots en cours : patron, en vente à la fois selon le débit", function()
+    local moi, journal = UnitGUID("player"), NegoceDB.ledger
+    local ok, err = pcall(function()
+        NegoceDB.ledger = { { t = time() - 3600, who = moi, kind = "achat_hv", id = C, qty = 4, money = -400, revente = 50, colle = 1 } }
+        NegoceDonnees = { t = 0, plafond = {}, debit = { [C] = 2 } } -- 2 par jour : un seul à la fois
+        mode(true)
+        hv(true)
+        coller("NEGOCE2 V= A=")
+        hv(false)
+        monde({ { C, 3 } }, {})
+        hv(true)
+        FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        reponseObjet(C, { { 80, 1, true }, { 90, 1 } }) -- le nôtre, le moins cher
+        local r = lotsAffiches()
+        assertEquals(1, #r)
+        assertTrue(texteBouton(r[1]):find("attend : 1 en vente", 1, true) ~= nil, texteBouton(r[1]))
+        r[1].cells[#r[1].cells]:Click()
+        assertEquals(0, #poses, "déjà un en vente : rien à poser")
+        NegoceDonnees.debit[C] = 15 -- 15 par jour : 5 à la fois, 1 déjà en vente
+        FireEvent("BAG_UPDATE_DELAYED")
+        assertEquals("Poser 1 / 3", texteBouton(lotsAffiches()[1]))
+        coller("NEGOCE2 V= A=")
+    end)
+    NegoceDB.ledger, NegoceDB.owned = journal, nil
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
 test("V= sur l'objet d'un lot : plancher de la séance, sa quantité, pas de doublon à la Séance (#58)", function()
     local moi, journal = UnitGUID("player"), NegoceDB.ledger
     local ok, err = pcall(function()

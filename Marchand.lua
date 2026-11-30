@@ -57,9 +57,17 @@ local function enVente(id)
   return vu and vu.q and vu.q[id] or 0
 end
 ns.enVente = enVente
+-- Un objet vendu à l'unité (un patron) : pas plus d'exemplaires en vente à la fois que ce qui en part pendant la durée
+-- d'une annonce (8 h, le tiers du débit par jour de Donnees.lua), au moins un ; sans débit connu, un seul. Une
+-- marchandise : pas de borne. Connu après la recherche de l'objet (marche[id].marchandise).
+-- ponytail: le débit des objets à l'unité est une borne haute (annonces longues disparues) : la borne est large.
+function ns.enVenteMax(id)
+  local d = NegoceDonnees and NegoceDonnees.debit and NegoceDonnees.debit[id] or 0
+  return math.max(1, math.floor(d / 3))
+end
 local lotsVus = {}
 local function lots()
-  local t, vus, parV, mis = {}, {}, {}, {}
+  local t, vus, parV, mis, aPoser = {}, {}, {}, {}, {}
   for _, o in ipairs(ordres()) do parV[o.id] = parV[o.id] or { o = o, reste = o.reste } end
   for _, l in ipairs(ns.lotsEnCours and ns.lotsEnCours() or {}) do
     local k = l.id .. ":" .. l.colle
@@ -74,6 +82,12 @@ local function lots()
       o.plancher, o.seance, o.ordreV = v.o.plancher, v.o.plancher, v.o
       o.reste = math.min(o.reste, v.reste)
       v.reste = v.reste - o.reste
+    end
+    local m = marche[l.id]
+    if m and not m.marchandise then
+      aPoser[l.id] = aPoser[l.id] or math.max(0, ns.enVenteMax(l.id) - enVente(l.id))
+      o.reste = math.min(o.reste, aPoser[l.id])
+      aPoser[l.id] = aPoser[l.id] - o.reste
     end
     lotsVus[k], vus[k], t[#t + 1] = o, true, o
   end
@@ -376,11 +390,14 @@ local function etatLot(o)
     return d.marchandise and ("Poser %d"):format(d.q) or ("Poser 1 / %d"):format(o.reste), d
   end
   if d then return texte, d end
+  if texte == FAIT and o.lotReste and o.lotReste > (o.enVente or 0) and not o.ordreV then
+    return GRIS:format(("attend : %d en vente"):format(enVente(o.id)))
+  end
   if texte == FAIT and (o.enVente or 0) > 0 then return GRIS:format(("en vente : %d"):format(o.enVente)) end
   if texte == "pas dans les sacs" then
     local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")]
     local courrier, n = auCourrier(o.id), vu and vu.q and vu.q[o.id] or 0
-    if courrier > 0 then texte = ("au courrier : %d"):format(math.min(courrier, o.reste))
+    if courrier > 0 then texte = ("au courrier : %d"):format(math.min(courrier, o.qte or o.reste))
     elseif n > 0 then texte = ("en vente : %d"):format(math.min(n, o.reste)) end
   end
   return GRIS:format(texte)
