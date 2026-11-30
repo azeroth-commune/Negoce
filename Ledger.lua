@@ -8,6 +8,8 @@
 --     vente_marchand   vendu à un marchand (clic droit sur un objet, marchand ouvert)
 --     mise_hv          mis en vente à l'HV : money = −dépôt ; unit, duration ; annonce = identifiant de l'annonce
 --                      (auctionID, #65 : relie la mise, la vente et les instantanés de Bourselourde)
+--                      devant, memePrix (#68) : quantités moins chère et au même prix dans les résultats de recherche
+--                      présents à la pose (nos annonces comprises) ; absents sans recherche lisible
 --     achat_hv         acheté à l'HV : inscrit au rappel d'achat confirmé du socle (lot ou objet à l'unité), puis marqué
 --                      par le courrier « Vente gagnée » (mail = true) ; ce courrier inscrit seul un achat que le socle n'a
 --                      pas vu (enchère gagnée, socle absent)
@@ -93,11 +95,19 @@ local function poser(id, qty, dep, extra)
   poses[#poses + 1] = { id = id, qty = qty, money = -dep, extra = extra }
 end
 
+-- Devant nous à la pose (#68), lu par le mode marchand ; une lecture qui échoue n'empêche pas l'inscription.
+local function devantDe(item, prix, marchandise)
+  if not (prix and ns.devantALaPose) then return end
+  local ok, moins, meme = pcall(ns.devantALaPose, item, prix, marchandise)
+  if ok then return moins, meme end
+end
+
 hooksecurefunc(C_AuctionHouse, "PostCommodity", function(item, duration, quantity, unitPrice)
   pcall(function()
     local id = C_Item.GetItemID(item)
     local dep = C_AuctionHouse.CalculateCommodityDeposit(id, duration, quantity) or deposit(id, duration, quantity)
-    poser(id, quantity, dep, { unit = unitPrice, duration = duration, deposit = dep })
+    local devant, memePrix = devantDe(item, unitPrice, true)
+    poser(id, quantity, dep, { unit = unitPrice, duration = duration, deposit = dep, devant = devant, memePrix = memePrix })
   end)
 end)
 
@@ -105,7 +115,8 @@ hooksecurefunc(C_AuctionHouse, "PostItem", function(item, duration, quantity, bi
   pcall(function()
     local id = C_Item.GetItemID(item)
     local dep = deposit(id, duration, 1) * quantity -- objet non empilable : une annonce par objet
-    poser(id, quantity, dep, { unit = buyout or bid, duration = duration, deposit = dep })
+    local devant, memePrix = devantDe(item, buyout, false)
+    poser(id, quantity, dep, { unit = buyout or bid, duration = duration, deposit = dep, devant = devant, memePrix = memePrix })
   end)
 end)
 
