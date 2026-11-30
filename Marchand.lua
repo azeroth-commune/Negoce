@@ -298,12 +298,16 @@ end
 -- jeu), la quantité moins chère que prix et celle au même prix, nos annonces comprises ; rien sans résultat lisible.
 -- ponytail: une recherche vide est prise pour illisible (un marché vraiment vide n'inscrit rien, pas 0).
 function ns.devantALaPose(item, prix, marchandise)
-  local m
-  if marchandise then m = lireMarchandise(C_Item.GetItemID(item))
-  else
-    local cle = cleDe(item)
-    if not cle then return end
-    m = lireObjet(cle)
+  -- La réponse que le mode marchand a gardée pour cet objet d'abord : le jeu ne garde que la dernière recherche, et la
+  -- file du mode marchand en a lancé d'autres depuis (patron posé sans relevé, scénario du 30/11).
+  local m = marche[C_Item.GetItemID(item)]
+  if not (m and m.annonces and m.annonces[1]) then
+    if marchandise then m = lireMarchandise(C_Item.GetItemID(item))
+    else
+      local cle = cleDe(item)
+      if not cle then return end
+      m = lireObjet(cle)
+    end
   end
   if #m.annonces == 0 then return end
   local moins, meme = 0, 0
