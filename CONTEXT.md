@@ -69,6 +69,10 @@ _Avoid_: mode trader, mode acheteur
 Le prix sous lequel une mise en vente ne vend pas : pour un lot, sa revente, sauf quand la séance en fixe un autre (solder, remettre au niveau du jour), pour cette séance seulement ; pour le reste, fixé par la séance, qui décide seule de vendre ou non : la mise en vente se fait à l'HV, au moment du clic, au moins cher en vente (aligné, ou 1 pc dessous pour ce qui se vend à l'unité), sans jamais descendre sous le plancher ; un marché plus bas que lui, et l'annonce est posée au plancher, au-dessus du moins cher (c'est le cas voulu d'une mise en vente à la revente).
 _Avoid_: prix minimum, prix de vente
 
+**Plafond**:
+Le prix au-dessus duquel une mise en vente ne s'aligne plus sur le moins cher : le haut des prix auxquels l'objet s'est réellement vendu sur les 72 dernières heures (9 unités vendues sur 10 l'ont été au plus à ce prix), calculé hors du jeu (Bourselourde) et lu en jeu au `/reload` ; sans assez de ventes connues, deux fois le plancher. Un moins cher au-dessus (le vide laissé par nos achats, une annonce isolée hors marché) et l'annonce est posée au plafond ; une vraie hausse a du débit, donc garde un plafond haut. Jamais sous le plancher.
+_Avoid_: prix max (c'est l'achat)
+
 **Prix max**:
 Le prix à l'unité au-dessus duquel un ordre d'achat n'achète pas, fixé par la séance avec la revente du lot à venir : à l'HV, chaque clic achète au moins cher en vente, jamais au-dessus. Un ordre d'achat vaut 12 h après son collage ; au-delà, ses achats ne feraient plus partie d'un lot.
 _Avoid_: prix limite, prix d'achat
