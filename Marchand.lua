@@ -243,8 +243,29 @@ function veiller()
     pompe()
   end)
 end
+-- Le scan complet de l'HV d'abord (Negoce#80 ; le 30/11, 16 recherches devant lui l'ont retardé de 2 min 20) : tant que
+-- le socle a un scan dû ou en attente (ScanHVEnAttente), la pompe n'envoie rien, la file gardée ; elle repart au signal
+-- « cours de l'HV » (scan lu) ou 25 s après l'ouverture, au premier des deux, puis plus de retenue jusqu'à la fermeture.
+-- retenue = "cadre" juste après AUCTION_HOUSE_SHOW : le gestionnaire du socle (qui note l'HV ouverte) peut passer avant ou
+-- après le nôtre, ScanHVEnAttente ne se lit donc qu'au cadre suivant (C_Timer.After(0)) ; vrai : le socle est relu à
+-- chaque pompe (faux = lâché). Socle sans ScanHVEnAttente : jamais de retenue, recherches immédiates.
+local retenue, ouverture = nil, 0 -- ouverture : jeton de l'ouverture de l'HV, un minuteur d'une ancienne ouverture n'agit pas
+local function lacher() if retenue then retenue = nil; pompe() end end
+if lib and lib.QuandReleve then lib:QuandReleve("cours de l'HV", lacher) end
+local function retenir()
+  ouverture, retenue = ouverture + 1, nil
+  if not (hvOuverte and lib and lib.ScanHVEnAttente) then return end
+  local n = ouverture
+  retenue = "cadre"
+  C_Timer.After(0, function() if n == ouverture and retenue then retenue = true; pompe() end end)
+  C_Timer.After(25, function() if n == ouverture then lacher() end end)
+end
 function pompe()
   if not hvOuverte or enCours then return end
+  if retenue then
+    if retenue == "cadre" or lib:ScanHVEnAttente() then return end
+    retenue = nil
+  end
   if C_AuctionHouse.IsThrottledMessageSystemReady and not C_AuctionHouse.IsThrottledMessageSystemReady() then
     -- Bloqué « Recherche... » le 29/11 : AUCTION_HOUSE_THROTTLED_SYSTEM_READY n'arrive pas toujours après la liste (ou
     -- arrive avant sa réponse). On ne dépend plus de lui : on réessaie seul.
@@ -929,6 +950,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     hvOuverte = event == "AUCTION_HOUSE_SHOW"
     if attente and attente.marchandise and not attente.confirme then C_AuctionHouse.CancelCommoditiesPurchase() end
     marche, file, enCours, attente, raisons = {}, {}, nil, nil, {}
+    retenir()
     placer()
   elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then surReponse(a1, lireMarchandise(a1))
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
