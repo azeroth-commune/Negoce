@@ -352,6 +352,26 @@ test("plafond : aligné dessous, au plafond dessus, 3 × plancher sans données,
     assertTrue(ok, tostring(err))
 end)
 
+-- La découpe (PRD #67) : Donnees.lua donne la taille des annonces et l'écart au moins cher ; le clic pose cette taille, à
+-- cet écart du moins cher vu maintenant, jamais sous le plancher ; un objet sans découpe pose tout.
+test("découpe : le clic pose la taille conseillée à l'écart conseillé, jamais sous le plancher", function()
+    local ok, err = pcall(function()
+        preparer({ decoupe = { [A] = { q = 4, e = -3 }, [B_] = { q = 2, e = -10 } } })
+        reponseMarchandise(A, { { 120, 50 } })
+        assertEquals("Poser 4 × " .. P(116) .. " (découpe)", bouton(A):GetText(), "4 sur les 6 à poser, 3 % sous le moins cher")
+        bouton(A):Click()
+        assertEquals(4, poses[1][4])
+        assertEquals(116, poses[1][5], "120 − 3 % = 116,4 → 116")
+        FireEvent("AUCTION_HOUSE_AUCTION_CREATED", 1); pret()
+        reponseMarchandise(B_, { { 310, 50 } })
+        bouton(B_):Click()
+        assertEquals(2, poses[2][4])
+        assertEquals(300, poses[2][5], "310 − 10 % = 279 < plancher 300 : au plancher")
+    end)
+    finir()
+    if not ok then error(err) end
+end)
+
 test("clic : un seul PostCommodity (quantité, prix, 8 h), puis fait et au Journal", function()
     local ok, err = pcall(function()
         NegoceDonnees = nil -- rendu par finir()

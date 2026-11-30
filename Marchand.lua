@@ -353,11 +353,16 @@ local function etat(o)
   local st, S = C_AuctionHouse.GetItemCommodityStatus(loc), Enum.ItemCommodityStatus
   local marchandise = st == S.Commodity or (st ~= S.Item and m.marchandise)
   local aligne = m.bas and ((marchandise or m.aMoi) and m.bas or m.bas - 1)
+  -- La découpe (glossaire : échelonner ; PRD #67) : une marchandise est posée par annonces de la taille conseillée, à
+  -- l'écart conseillé du moins cher vu maintenant. Calculée hors du jeu (Donnees.lua, lu au /reload) ; sans elle, tout.
+  local dec = marchandise and NegoceDonnees and NegoceDonnees.decoupe and NegoceDonnees.decoupe[o.id]
+  if dec and aligne and not m.aMoi then aligne = math.max(1, math.floor(aligne * (1 + dec.e / 100) + 0.5)) end
   local prix, horsMarche = ns.prixPose(o.id, o.plancher, aligne)
-  local d = { n = n, loc = loc, m = m, marchandise = marchandise, prix = prix, horsMarche = horsMarche,
-    q = marchandise and math.min(o.reste, n) or 1, auDessus = m.bas ~= nil and m.bas < o.plancher }
+  local d = { n = n, loc = loc, m = m, marchandise = marchandise, prix = prix, horsMarche = horsMarche, decoupe = dec,
+    q = marchandise and math.min(o.reste, n, dec and dec.q or math.huge) or 1, auDessus = m.bas ~= nil and m.bas < o.plancher }
   local notes = {}
-  if marchandise and d.q < o.reste then notes[#notes + 1] = "sacs" end
+  if dec and d.q == dec.q and d.q < o.reste then notes[#notes + 1] = "découpe"
+  elseif marchandise and d.q < o.reste then notes[#notes + 1] = "sacs" end
   if d.auDessus then notes[#notes + 1] = "au-dessus" end
   local texte = marchandise and ("Poser %d × %s"):format(d.q, lib.Argent(d.prix))
     or ("Poser 1 / %d à %s"):format(o.reste, lib.Argent(d.prix))
@@ -566,6 +571,8 @@ local function bulleBouton(self)
     GameTooltip:AddLine(("Plancher %s ; %d dans tes sacs"):format(lib.Argent(o.plancher), d.n), 0.8, 0.8, 0.8)
     if d.auDessus then GameTooltip:AddLine("Le marché est sous le plancher : l'annonce attend au-dessus du moins cher.", 1, 0.82, 0, true) end
     if d.horsMarche then GameTooltip:AddLine("Moins cher hors marché : posé à " .. lib.Argent(d.prix), 1, 0.82, 0, true) end
+    if d.decoupe then GameTooltip:AddLine(("Découpe : annonces de %d à %+d %% du moins cher (9 fois sur 10 parties avant 8 h ; calculée au dernier /reload).")
+      :format(d.decoupe.q, d.decoupe.e), 0.6, 1, 0.6, true) end
   end
   GameTooltip:Show()
 end
