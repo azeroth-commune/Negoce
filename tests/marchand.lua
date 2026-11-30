@@ -317,22 +317,22 @@ test("recherches une à une, puis le prix et l'état sur chaque bouton", functio
     assertTrue(ok, tostring(err))
 end)
 
--- Plafond (#74) : prix posé = max(plancher, min(moins cher aligné, plafond)) ; plafond de Donnees.lua, sinon 2 × plancher.
-test("plafond : aligné dessous, au plafond dessus, 2 × plancher sans données, jamais sous le plancher", function()
+-- Plafond (#74) : prix posé = max(plancher, min(moins cher aligné, plafond)) ; plafond de Donnees.lua, sinon 3 × plancher.
+test("plafond : aligné dessous, au plafond dessus, 3 × plancher sans données, jamais sous le plancher", function()
     local ok, err = pcall(function()
         NegoceDonnees = nil -- rendu par finir()
         preparer({ t = 0, plafond = { [A] = 200, [B_] = 400, [G] = 50 } })
         reponseMarchandise(A, { { 150, 50 } })                      -- sous le plafond (200) : aligné
         reponseMarchandise(B_, { { 900, 1 } })                      -- annonce isolée au-dessus du plafond (400) : au plafond
         reponseObjet(C, { { 30, 1 } })                              -- marché sous le plancher (50) : au plancher, au-dessus
-        reponseObjet(D, { { 80, 17 } })                             -- sans données, sous 2 × plancher (100) : 1 pc dessous
-        reponseMarchandise(E, { { 500, 3 } })                       -- sans données : 2 × plancher (100) = 200
+        reponseObjet(D, { { 80, 17 } })                             -- sans données, sous 3 × plancher (300) : 1 pc dessous
+        reponseMarchandise(E, { { 500, 3 } })                       -- sans données : 3 × plancher (100) = 300
         reponseMarchandise(G, { { 900, 5 } })                       -- plafond (50) sous le plancher (100) : le plancher
         assertEquals("Poser 6 × " .. P(150), bouton(A):GetText())
         assertEquals("Poser 5 × " .. P(400), bouton(B_):GetText())
         assertEquals("Poser 1 / 3 à " .. P(50) .. " (au-dessus)", bouton(C):GetText())
         assertEquals("Poser 1 / 3 à " .. P(79), bouton(D):GetText())
-        assertEquals("Poser 4 × " .. P(200), bouton(E):GetText())
+        assertEquals("Poser 4 × " .. P(300), bouton(E):GetText())
         assertEquals("Poser 4 × " .. P(100) .. " (sacs)", bouton(G):GetText())
         local function bulle(id)
             bouton(id):GetScript("OnEnter")(bouton(id))
@@ -960,7 +960,7 @@ test("lots en cours : moins cher hors marché, écart en gris, pose au plafond (
         assertEquals("Poser 25", texteBouton(r[1]), "bouton inchangé")
         r[1].cells[#r[1].cells]:Click()
         assertEquals(1, #poses)
-        assertEquals(200, poses[1][5], "posé au plafond : 2 × revente")
+        assertEquals(300, poses[1][5], "posé au plafond : 3 × revente")
         coller("NEGOCE2 V= A=")
     end)
     NegoceDB.ledger, NegoceDB.owned = journal, nil

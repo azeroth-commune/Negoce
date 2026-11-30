@@ -198,13 +198,13 @@ for _, l in ipairs({ "NEGOCE0 V=1:1:1", "NEGOCE1 V=1:1:1", "NEGOCE1 A=1:1:1", "V
 end
 print("Négoce : ligne du mode marchand OK")
 
--- Le prix posé (#74) : aligné sous le plafond, au plafond au-dessus, 2 × plancher sans données, jamais sous le plancher.
+-- Le prix posé (#74) : aligné sous le plafond, au plafond au-dessus, 3 × plancher sans données, jamais sous le plancher.
 NegoceDonnees = nil
 assert(select(1, ns.prixPose(1, 100, nil)) == 100, "personne : le plancher")
 local p, hors = ns.prixPose(1, 100, 150)
-assert(p == 150 and not hors, "sans données, sous 2 × plancher : aligné")
+assert(p == 150 and not hors, "sans données, sous 3 × plancher : aligné")
 p, hors = ns.prixPose(1, 928, 17900)
-assert(p == 1856 and hors, "sans données : 2 × plancher (potion de sauvageonne)")
+assert(p == 2784 and hors, "sans données : 3 × plancher (potion de sauvageonne)")
 NegoceDonnees = { t = 0, plafond = { [1] = 1200 } }
 p, hors = ns.prixPose(1, 928, 1100)
 assert(p == 1100 and not hors, "sous le plafond : aligné")

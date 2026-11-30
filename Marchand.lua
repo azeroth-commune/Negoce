@@ -297,10 +297,10 @@ end
 
 -- Le prix posé (glossaire : plancher, plafond) : aligné sur le moins cher, jamais au-dessus du plafond ni sous le plancher.
 -- Plafond : celui de Donnees.lua (NegoceDonnees.plafond[id], en cuivre, écrit hors du jeu par Bourselourde), sinon
--- 2 × plancher. horsMarche : le moins cher dépasse le plafond, l'annonce est posée en dessous de lui.
+-- 3 × plancher. horsMarche : le moins cher dépasse le plafond, l'annonce est posée en dessous de lui.
 function ns.prixPose(id, plancher, aligne)
   if not aligne then return plancher, false end
-  local plafond = math.max(plancher, NegoceDonnees and NegoceDonnees.plafond and NegoceDonnees.plafond[id] or 2 * plancher)
+  local plafond = math.max(plancher, NegoceDonnees and NegoceDonnees.plafond and NegoceDonnees.plafond[id] or 3 * plancher)
   return math.max(plancher, math.min(aligne, plafond)), aligne > plafond
 end
 
