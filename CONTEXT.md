@@ -70,7 +70,7 @@ Le prix sous lequel une mise en vente ne vend pas : pour un lot, sa revente, sau
 _Avoid_: prix minimum, prix de vente
 
 **Plafond**:
-Le prix au-dessus duquel une mise en vente ne s'aligne plus sur le moins cher : le haut des prix auxquels l'objet s'est réellement vendu sur les 72 dernières heures (9 unités vendues sur 10 l'ont été au plus à ce prix), calculé hors du jeu (Bourselourde) et lu en jeu au `/reload` ; sans assez de ventes connues, deux fois le plancher. Un moins cher au-dessus (le vide laissé par nos achats, une annonce isolée hors marché) et l'annonce est posée au plafond ; une vraie hausse a du débit, donc garde un plafond haut. Jamais sous le plancher.
+Le prix au-dessus duquel une mise en vente ne s'aligne plus sur le moins cher : trois fois le haut des prix auxquels l'objet s'est réellement vendu sur les 72 dernières heures (9 unités vendues sur 10 l'ont été au plus à ce haut), calculé hors du jeu (Bourselourde) et lu en jeu au `/reload` ; sans assez de ventes connues, trois fois le plancher. Un filtre des aberrations, pas un prix conseillé : un vide laissé par nos achats peut se vendre bien au-dessus du marché habituel. Un moins cher au-dessus (le vide laissé par nos achats, une annonce isolée hors marché) et l'annonce est posée au plafond ; une vraie hausse a du débit, donc garde un plafond haut. Jamais sous le plancher.
 _Avoid_: prix max (c'est l'achat)
 
 **Prix max**:

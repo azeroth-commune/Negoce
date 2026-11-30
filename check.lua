@@ -198,6 +198,25 @@ for _, l in ipairs({ "NEGOCE0 V=1:1:1", "NEGOCE1 V=1:1:1", "NEGOCE1 A=1:1:1", "V
 end
 print("Négoce : ligne du mode marchand OK")
 
+-- Le prix posé (#74) : aligné sous le plafond, au plafond au-dessus, 3 × plancher sans données, jamais sous le plancher.
+NegoceDonnees = nil
+assert(select(1, ns.prixPose(1, 100, nil)) == 100, "personne : le plancher")
+local p, hors = ns.prixPose(1, 100, 150)
+assert(p == 150 and not hors, "sans données, sous 3 × plancher : aligné")
+p, hors = ns.prixPose(1, 928, 17900)
+assert(p == 2784 and hors, "sans données : 3 × plancher (potion de sauvageonne)")
+NegoceDonnees = { t = 0, plafond = { [1] = 1200 } }
+p, hors = ns.prixPose(1, 928, 1100)
+assert(p == 1100 and not hors, "sous le plafond : aligné")
+p, hors = ns.prixPose(1, 928, 17900)
+assert(p == 1200 and hors, "au-dessus : le plafond")
+NegoceDonnees.plafond[1] = 500
+p, hors = ns.prixPose(1, 928, 17900)
+assert(p == 928 and hors, "plafond sous le plancher : le plancher")
+assert(select(1, ns.prixPose(1, 928, 300)) == 928, "marché sous le plancher : au plancher (au-dessus)")
+NegoceDonnees = nil
+print("Négoce : prix posé (plafond) OK")
+
 
 -- Ventes vues dans l'onglet « Ventes » de l'HV : 26 charbons à 4 pa 63 (total 12 038), inscrits tout de suite.
 Enum = Enum or {}
@@ -410,8 +429,10 @@ NegoceDB.marchand[MOI] = nil
 print("Négoce : lots en cours OK")
 
 -- Tout relevé passe par le socle : plus de UnitFactionGroup dans le code chargé (#27).
+-- Le source d'un fichier de la TOC ; Donnees.lua (généré hors du jeu, #74) peut manquer : vide.
+local function source(f) local h = io.open("Negoce/" .. f .. ".lua") return h and h:read("*a") or "" end
 for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
-  assert(not io.open("Negoce/" .. f .. ".lua"):read("*a"):find("UnitFactionGroup", 1, true), f .. ".lua lit UnitFactionGroup")
+  assert(not source(f):find("UnitFactionGroup", 1, true), f .. ".lua lit UnitFactionGroup")
 end
 assert(not io.open("Negoce/Negoce.lua"):read("*a"):find("GetRealmName", 1, true), "Negoce.lua : appel direct au royaume")
 print("Négoce : faction lue par le socle seulement OK")
@@ -419,7 +440,7 @@ print("Négoce : faction lue par le socle seulement OK")
 -- Sacs et date : plus pris dans la base (LibCommune#20) ; les sacs passent par lib.Conteneurs / lib.EstSac.
 assert(acns.containers == nil and acns.isBag == nil and acns.isBank == nil, "la base n'expose plus sa lecture des sacs")
 for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
-  local src = io.open("Negoce/" .. f .. ".lua"):read("*a")
+  local src = source(f)
   for _, nom in ipairs({ "containers", "isBag", "isBank", "now" }) do
     assert(not src:find("G%." .. nom .. "%f[^%w_]"), f .. ".lua lit encore " .. nom .. " dans la base")
   end

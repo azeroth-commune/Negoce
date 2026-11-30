@@ -295,6 +295,15 @@ function ns.devantALaPose(item, prix, marchandise)
   return moins, meme
 end
 
+-- Le prix posé (glossaire : plancher, plafond) : aligné sur le moins cher, jamais au-dessus du plafond ni sous le plancher.
+-- Plafond : celui de Donnees.lua (NegoceDonnees.plafond[id], en cuivre, écrit hors du jeu par Bourselourde), sinon
+-- 3 × plancher. horsMarche : le moins cher dépasse le plafond, l'annonce est posée en dessous de lui.
+function ns.prixPose(id, plancher, aligne)
+  if not aligne then return plancher, false end
+  local plafond = math.max(plancher, NegoceDonnees and NegoceDonnees.plafond and NegoceDonnees.plafond[id] or 3 * plancher)
+  return math.max(plancher, math.min(aligne, plafond)), aligne > plafond
+end
+
 -- L'état d'un ordre, écrit sur son bouton ; d (nil : rien à poser) : ce que fera le clic.
 local FAIT = "fait |TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
 local CONFIRMER = "Confirmer (maintenance)"
@@ -308,7 +317,8 @@ local function etat(o)
   local st, S = C_AuctionHouse.GetItemCommodityStatus(loc), Enum.ItemCommodityStatus
   local marchandise = st == S.Commodity or (st ~= S.Item and m.marchandise)
   local aligne = m.bas and ((marchandise or m.aMoi) and m.bas or m.bas - 1)
-  local d = { n = n, loc = loc, m = m, marchandise = marchandise, prix = math.max(o.plancher, aligne or 0),
+  local prix, horsMarche = ns.prixPose(o.id, o.plancher, aligne)
+  local d = { n = n, loc = loc, m = m, marchandise = marchandise, prix = prix, horsMarche = horsMarche,
     q = marchandise and math.min(o.reste, n) or 1, auDessus = m.bas ~= nil and m.bas < o.plancher }
   local notes = {}
   if marchandise and d.q < o.reste then notes[#notes + 1] = "sacs" end
@@ -515,6 +525,7 @@ local function bulleBouton(self)
       or "Personne n'en vend : au plancher", 0.8, 0.8, 0.8)
     GameTooltip:AddLine(("Plancher %s ; %d dans tes sacs"):format(lib.Argent(o.plancher), d.n), 0.8, 0.8, 0.8)
     if d.auDessus then GameTooltip:AddLine("Le marché est sous le plancher : l'annonce attend au-dessus du moins cher.", 1, 0.82, 0, true) end
+    if d.horsMarche then GameTooltip:AddLine("Moins cher hors marché : posé à " .. lib.Argent(d.prix), 1, 0.82, 0, true) end
   end
   GameTooltip:Show()
 end
@@ -713,8 +724,12 @@ local COLS_LOTS = {
     fmt = function(v) return v and lib.ArgentCourt(v) or "–" end, tip = "Le moins cher en vente à l'HV, relevé à l'ouverture." },
   { key = "ecart", title = "Écart", w = 46, align = "RIGHT",
     get = function(o) local b = bas(o) return b and (b / o.plancher - 1) end,
-    fmt = function(v) return v == nil and "–" or ((v >= 0 and "|cff40ff40+%d %%|r" or "|cffff6060%d %%|r"):format(math.floor(v * 100 + 0.5))) end,
-    tip = "Le moins cher par rapport au plancher : en vert, il se vend tout de suite au-dessus de la revente." },
+    fmt = function(v, o)
+      if v == nil then return "–" end
+      local c = select(2, ns.prixPose(o.id, o.plancher, bas(o))) and "9d9d9d" or v >= 0 and "40ff40" or "ff6060"
+      return ("|cff%s%s%d %%|r"):format(c, v >= 0 and "+" or "", math.floor(v * 100 + 0.5))
+    end,
+    tip = "Le moins cher par rapport au plancher : en vert, il se vend tout de suite au-dessus de la revente ; en gris, il dépasse le plafond (hors marché) : la pose se fait au plafond." },
   { key = "age", title = "Âge", w = 42, align = "RIGHT", get = function(o) return time() - o.t0 end,
     fmt = function(_, o) return age(o.t0) end, tip = "Depuis le premier achat (pas de coupe au creux avant 72 h)." },
   { key = "bouton", title = "", w = 110, button = function(o) return (etatLot(o)) end,
@@ -729,6 +744,7 @@ local function bulleLot(o, tip)
   if d then
     tip:AddLine(("Clic : pose %d à %s (8 h)%s."):format(d.q, lib.Argent(d.prix),
       d.auDessus and ", au plancher, au-dessus du moins cher" or ""), 1, 1, 1, true)
+    if d.horsMarche then tip:AddLine("Moins cher hors marché : posé à " .. lib.Argent(d.prix), 1, 0.82, 0, true) end
   end
   if o.seance then
     tip:AddLine(("Revente %s, séance : %s (%d à poser pour cette séance)."):format(lib.Argent(o.revente), lib.Argent(o.seance),
