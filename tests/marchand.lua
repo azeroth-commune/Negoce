@@ -260,7 +260,10 @@ end
 local P = AzerothCommune.Argent
 
 local A, B_, C, D, E, F, G = 2589, 2592, 2771, 4306, 2318, 5000, 2319
-local function preparer()
+-- Donnees.lua (plafonds, #74) : celui du disque ne joue pas dans les tests ; donnees = ceux du test.
+local DONNEES = NegoceDonnees
+local function preparer(donnees)
+    NegoceDonnees = donnees
     mode(true)
     monde({ { A, 20 }, { B_, 10 }, { C, 3 }, { D, 3 }, { E, 10 }, { G, 4 } }, { [A] = true, [B_] = true, [E] = true, [G] = true }, { [D] = true })
     hv(true)
@@ -269,10 +272,11 @@ local function preparer()
     assertEquals(table.concat({ A, B_, C, D, E, F, G }, ","), table.concat(liste or {}, ","), "la liste : nos 7 ordres")
     FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED") -- la liste est montrée : les recherches objet par objet
 end
-local function finir() hv(false); mode(false); lever() end
+local function finir() hv(false); mode(false); lever(); NegoceDonnees = DONNEES end
 
 test("recherches une à une, puis le prix et l'état sur chaque bouton", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         preparer()
         assertEquals(1, #requetes, "une recherche à la fois")
         assertEquals(A, requetes[1])
@@ -313,8 +317,44 @@ test("recherches une à une, puis le prix et l'état sur chaque bouton", functio
     assertTrue(ok, tostring(err))
 end)
 
+-- Plafond (#74) : prix posé = max(plancher, min(moins cher aligné, plafond)) ; plafond de Donnees.lua, sinon 2 × plancher.
+test("plafond : aligné dessous, au plafond dessus, 2 × plancher sans données, jamais sous le plancher", function()
+    local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
+        preparer({ t = 0, plafond = { [A] = 200, [B_] = 400, [G] = 50 } })
+        reponseMarchandise(A, { { 150, 50 } })                      -- sous le plafond (200) : aligné
+        reponseMarchandise(B_, { { 900, 1 } })                      -- annonce isolée au-dessus du plafond (400) : au plafond
+        reponseObjet(C, { { 30, 1 } })                              -- marché sous le plancher (50) : au plancher, au-dessus
+        reponseObjet(D, { { 80, 17 } })                             -- sans données, sous 2 × plancher (100) : 1 pc dessous
+        reponseMarchandise(E, { { 500, 3 } })                       -- sans données : 2 × plancher (100) = 200
+        reponseMarchandise(G, { { 900, 5 } })                       -- plafond (50) sous le plancher (100) : le plancher
+        assertEquals("Poser 6 × " .. P(150), bouton(A):GetText())
+        assertEquals("Poser 5 × " .. P(400), bouton(B_):GetText())
+        assertEquals("Poser 1 / 3 à " .. P(50) .. " (au-dessus)", bouton(C):GetText())
+        assertEquals("Poser 1 / 3 à " .. P(79), bouton(D):GetText())
+        assertEquals("Poser 4 × " .. P(200), bouton(E):GetText())
+        assertEquals("Poser 4 × " .. P(100) .. " (sacs)", bouton(G):GetText())
+        local function bulle(id)
+            bouton(id):GetScript("OnEnter")(bouton(id))
+            local t = {}
+            for i = 1, GameTooltip:NumLines() do t[#t + 1] = _G["GameTooltipTextLeft" .. i]:GetText() or "" end
+            GameTooltip:Hide()
+            return table.concat(t, "\n")
+        end
+        local b = bulle(B_)
+        assertTrue(b:find("Moins cher hors marché : posé à " .. P(400), 1, true) ~= nil, b)
+        b = bulle(A)
+        assertTrue(b:find("hors marché", 1, true) == nil, b)
+        b = bulle(C)
+        assertTrue(b:find("sous le plancher", 1, true) ~= nil and b:find("hors marché", 1, true) == nil, b)
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
 test("clic : un seul PostCommodity (quantité, prix, 8 h), puis fait et au Journal", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         preparer()
         reponseMarchandise(A, { { 120, 50 } })
         local n = #(NegoceDB.ledger or {})
@@ -348,6 +388,7 @@ end)
 
 test("à l'unité : un clic pose un exemplaire, 1 / N descend", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         preparer()
         reponseMarchandise(A, {}); reponseMarchandise(B_, {}); reponseObjet(C, {})
         reponseObjet(D, { { 80, 1 } })
@@ -370,6 +411,7 @@ end)
 
 test("maintenance : la pose demande une confirmation, le clic suivant confirme (un clic, un appel)", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         preparer()
         confirmer()
         reponseMarchandise(A, { { 120, 50 } })
@@ -404,6 +446,7 @@ end)
 
 test("erreur de l'HV après un clic : l'attente se libère, l'objet est recherché à nouveau", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         preparer()
         reponseMarchandise(A, { { 120, 50 } })
         bouton(A):Click()
@@ -422,6 +465,7 @@ end)
 
 test("pile verrouillée pendant la pose : quand les sacs changent, l'objet sans prix est recherché", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         preparer()
         reponseMarchandise(A, { { 120, 50 } })
         reponseMarchandise(B_, { { 250, 40 } })
@@ -484,6 +528,7 @@ end
 
 test("achat d'objet : un clic = un PlaceBid sur la moins chère ≤ prix max, pas à moi", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         preparerAchat(("NEGOCE2 A=%d:2:900:1800"):format(C))
         assertEquals(C, requetes[1], "cherché sans être dans les sacs")
         assertEquals("recherche", comment[C])
@@ -521,6 +566,7 @@ end)
 
 test("ne s'empile pas : une ligne de l'HV = des annonces identiques d'une unité, un clic en achète une au buyoutAmount", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         preparerAchat(("NEGOCE2 A=%d:20:900:1800"):format(C), 1)
         -- 35 annonces d'une unité à 879 regroupées (Negoce#45) : plus que le reste, achetables quand même
         reponseObjet(C, { { 879, 35, false, 90 }, { 950, 4 } })
@@ -538,6 +584,7 @@ end)
 
 test("achat d'objet : rien sous le prix max, pas assez d'or, expiré 12 h après le collage", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         preparerAchat(("NEGOCE2 A=%d:3:900:1800,%d:2:500:1000"):format(C, D))
         reponseObjet(C, { { 1200, 1 }, { 800, 1, true } })
         assertEquals("rien sous le prix max (moins cher : " .. AzerothCommune.ArgentCourt(1200) .. ")", bouton(C):GetText())
@@ -567,6 +614,7 @@ end)
 
 test("achat d'objet : une erreur libère le bouton et relance la recherche, rien compté", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         preparerAchat(("NEGOCE2 A=%d:3:900:1800"):format(C))
         reponseObjet(C, { { 870, 1, false, 77 } })
         bouton(C):Click()
@@ -588,6 +636,7 @@ end)
 
 test("achat d'objet : HV fermée avant la réponse du jeu, l'achat est compté quand elle arrive", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         preparerAchat(("NEGOCE2 A=%d:1:900:1800"):format(C))
         reponseObjet(C, { { 870, 1, false, 77 } })
         bouton(C):Click()
@@ -602,6 +651,7 @@ end)
 
 test("pile hors marchandise : pas achetée d'ici (montant de PlaceBid inconnu, jamais payer trop)", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         preparerAchat(("NEGOCE2 A=%d:5:900:1800"):format(C), 20)
         reponseObjet(C, { { 500, 5, false, 77 } })
         assertEquals("pile hors marchandise : HV du jeu", bouton(C):GetText())
@@ -615,6 +665,7 @@ end)
 
 test("achats et ventes partagent la file des recherches, une à la fois", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         mode(true)
         monde({ { A, 20 } }, { [A] = true })
         bids = {}
@@ -654,6 +705,7 @@ local COURS = { { 90, 4 }, { 95, 5, true }, { 100, 3 }, { 120, 50 } }
 
 test("marchandise : clic 1 = un StartCommoditiesPurchase du bon N ; devis ≤ N × prix max → Confirmer ; clic 2 = un Confirm", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         marchandises(("NEGOCE2 A=%d:10:100:200"):format(E))
         assertEquals(E, requetes[1])
         reponseMarchandise(E, COURS)
@@ -690,6 +742,7 @@ end)
 
 test("marchandise : N limité par l'or ; pas assez d'or ; un échec relance la recherche sans rien compter", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         marchandises(("NEGOCE2 A=%d:10:100:200"):format(E))
         argent = 500
         reponseMarchandise(E, COURS)
@@ -717,6 +770,7 @@ end)
 
 test("marchandise : devis trop cher → annulé, nouvelle recherche, pas de Confirmer, la raison dans la bulle", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         marchandises(("NEGOCE2 A=%d:10:100:200"):format(E))
         reponseMarchandise(E, COURS)
         bouton(E):Click()
@@ -739,6 +793,7 @@ end)
 
 test("marchandise : devis expiré ou HV fermée → retour au clic 1, rien acheté", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         marchandises(("NEGOCE2 A=%d:10:100:200"):format(E))
         reponseMarchandise(E, COURS)
         bouton(E):Click()
@@ -780,6 +835,7 @@ end)
 
 test("marchandise : confirmée, ni une erreur étrangère ni l'HV fermée ne la perdent ; le devis de l'HV du jeu n'est pas le nôtre", function()
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         marchandises(("NEGOCE2 A=%d:10:100:200"):format(E))
         reponseMarchandise(E, COURS)
         bouton(E):Click()
@@ -821,6 +877,7 @@ local function texteBouton(r) return r.cells[#r.cells]:GetText() end
 test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dessus de la revente", function()
     local moi, journal = UnitGUID("player"), NegoceDB.ledger
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         mode(true)
         hv(true)
         coller("NEGOCE2 V= A=") -- rien à jouer à la séance
@@ -884,9 +941,37 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
     assertTrue(ok, tostring(err))
 end)
 
+test("lots en cours : moins cher hors marché, écart en gris, pose au plafond (#74)", function()
+    local moi, journal = UnitGUID("player"), NegoceDB.ledger
+    local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
+        NegoceDB.ledger = { { t = time() - 3600, who = moi, kind = "achat_hv", id = A, qty = 25, money = -2500, revente = 100, colle = 1 } }
+        mode(true)
+        hv(true)
+        coller("NEGOCE2 V= A=")
+        hv(false)
+        monde({ { A, 30 } }, { [A] = true })
+        hv(true)
+        FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        reponseMarchandise(A, { { 500, 1 } })
+        local r = lotsAffiches()
+        assertEquals(1, #r)
+        assertEquals("|cff9d9d9d+400 %|r", r[1].cells[6]:GetText(), "écart inchangé, en gris")
+        assertEquals("Poser 25", texteBouton(r[1]), "bouton inchangé")
+        r[1].cells[#r[1].cells]:Click()
+        assertEquals(1, #poses)
+        assertEquals(200, poses[1][5], "posé au plafond : 2 × revente")
+        coller("NEGOCE2 V= A=")
+    end)
+    NegoceDB.ledger, NegoceDB.owned = journal, nil
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
 test("V= sur l'objet d'un lot : plancher de la séance, sa quantité, pas de doublon à la Séance (#58)", function()
     local moi, journal = UnitGUID("player"), NegoceDB.ledger
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         NegoceDB.ledger = { { t = time() - 3600, who = moi, kind = "achat_hv", id = A, qty = 25, money = -2500, revente = 150, colle = 1 } }
         mode(true)
         monde({ { A, 30 }, { F, 2 } }, { [A] = true, [F] = true })
@@ -921,6 +1006,7 @@ end)
 test("lots : au courrier sur le bouton ; ⟳ relève le moins cher de chaque lot, même hors des sacs", function()
     local moi, journal = UnitGUID("player"), NegoceDB.ledger
     local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
         NegoceDB.ledger = {
             { t = time() - 3600, who = moi, kind = "achat_hv", id = A, qty = 25, money = -2500, revente = 150, colle = 1 },
             { t = time() - 900, who = moi, kind = "achat_hv", id = C, qty = 3, money = -900, revente = 500, colle = 3 },
