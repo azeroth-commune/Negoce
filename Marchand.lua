@@ -157,6 +157,14 @@ local function montrerListe()
   return true
 end
 
+-- La clé de recherche d'un objet à l'unité des sacs : un équipement au niveau d'objet 0 (AuctionHouseUtil.ConvertItemSellItemKey).
+local function cleDe(loc)
+  local cle = C_AuctionHouse.GetItemKeyFromItem(loc)
+  local info = cle and C_AuctionHouse.GetItemKeyInfo(cle)
+  if info and info.isEquipment then cle.itemLevel, cle.itemSuffix = 0, 0 end
+  return cle, info and info.isEquipment
+end
+
 local function envoyer(id)
   if id == LISTE then return montrerListe() end
   local _, loc = sacs(id)
@@ -172,10 +180,8 @@ local function envoyer(id)
     C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), TRI, true)
     return true
   end
-  local cle = C_AuctionHouse.GetItemKeyFromItem(loc)
-  local info = cle and C_AuctionHouse.GetItemKeyInfo(cle)
-  if info and info.isEquipment then
-    cle.itemLevel, cle.itemSuffix = 0, 0 -- AuctionHouseUtil.ConvertItemSellItemKey
+  local cle, equipement = cleDe(loc)
+  if equipement then
     C_AuctionHouse.SendSellSearchQuery(cle, TRI, true)
   else
     C_AuctionHouse.SendSearchQuery(cle or C_AuctionHouse.MakeItemKey(id), TRI, true)
@@ -268,6 +274,25 @@ local function lireObjet(cle)
   end
   table.sort(annonces, parPrix)
   return { bas = bas, aMoi = aMoi, marchandise = false, annonces = annonces }
+end
+
+-- Devant nous à la pose (#68), pour le Journal : dans les résultats de recherche présents (mode marchand ou interface du
+-- jeu), la quantité moins chère que prix et celle au même prix, nos annonces comprises ; rien sans résultat lisible.
+-- ponytail: une recherche vide est prise pour illisible (un marché vraiment vide n'inscrit rien, pas 0).
+function ns.devantALaPose(item, prix, marchandise)
+  local m
+  if marchandise then m = lireMarchandise(C_Item.GetItemID(item))
+  else
+    local cle = cleDe(item)
+    if not cle then return end
+    m = lireObjet(cle)
+  end
+  if #m.annonces == 0 then return end
+  local moins, meme = 0, 0
+  for _, a in ipairs(m.annonces) do
+    if a.prix < prix then moins = moins + a.q elseif a.prix == prix then meme = meme + a.q end
+  end
+  return moins, meme
 end
 
 -- L'état d'un ordre, écrit sur son bouton ; d (nil : rien à poser) : ce que fera le clic.

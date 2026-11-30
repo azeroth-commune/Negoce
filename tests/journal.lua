@@ -94,3 +94,44 @@ async_test("Journal agrandi : la colonne Objet s'élargit, plus de lignes (#37)"
         end)
     end)
 end)
+
+-- Devant nous à la pose (#68) : la mise en vente porte les quantités moins chère et au même prix lues dans la recherche
+-- présente ; sans recherche, rien. Recherche et objet bouchonnés le temps du test.
+test("Journal : devant nous à la pose (#68)", function()
+    local AH, garde = C_AuctionHouse, {}
+    local bouchons = {
+        GetNumCommoditySearchResults = function() return 3 end,
+        GetCommoditySearchResultInfo = function(_, i) return ({ { unitPrice = 400, quantity = 7 }, { unitPrice = 500, quantity = 5 },
+            { unitPrice = 600, quantity = 9 } })[i] end,
+        GetItemKeyFromItem = function() return { itemID = 2589, itemLevel = 20, itemSuffix = 0 } end,
+        GetItemKeyInfo = function() return { isEquipment = true } end,
+        GetNumItemSearchResults = function(cle) return cle.itemLevel == 0 and 2 or 0 end, -- équipement : clé au niveau 0
+        GetItemSearchResultInfo = function(_, i) return ({ { buyoutAmount = 900, quantity = 1 }, { buyoutAmount = 1000, quantity = 2 } })[i] end,
+        CalculateCommodityDeposit = function() return 10 end,
+    }
+    for k, v in pairs(bouchons) do garde[k], AH[k] = AH[k], v end
+    local gardeId, gardeLedger = C_Item.GetItemID, NegoceDB.ledger
+    C_Item.GetItemID = function() return 2589 end
+    NegoceDB.ledger = {}
+    local function pose(f, ...)
+        pcall(AH[f], ...) -- l'original peut refuser l'objet bouchonné ; le crochet du Journal passe quand même
+        FireEvent("AUCTION_HOUSE_AUCTION_CREATED", 4243)
+        return NegoceDB.ledger[#NegoceDB.ledger]
+    end
+    local ok, err = pcall(function()
+        local m = pose("PostCommodity", {}, 2, 10, 500)
+        assertEquals("mise_hv", m.kind)
+        assertEquals(7, m.devant, "marchandise : moins cher")
+        assertEquals(5, m.memePrix, "marchandise : au même prix")
+        m = pose("PostItem", {}, 2, 1, nil, 1000)
+        assertEquals(1, m.devant, "objet : moins cher")
+        assertEquals(2, m.memePrix, "objet : au même prix")
+        AH.GetNumCommoditySearchResults = function() return 0 end
+        m = pose("PostCommodity", {}, 2, 10, 500)
+        assertEquals(nil, m.devant, "sans recherche : absent")
+        assertEquals(nil, m.memePrix, "sans recherche : absent")
+    end)
+    for k, v in pairs(garde) do AH[k] = v end
+    C_Item.GetItemID, NegoceDB.ledger = gardeId, gardeLedger
+    assertTrue(ok, tostring(err))
+end)
