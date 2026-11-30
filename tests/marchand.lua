@@ -409,6 +409,25 @@ test("à l'unité : un clic pose un exemplaire, 1 / N descend", function()
     assertTrue(ok, tostring(err))
 end)
 
+-- Devant nous à la pose (#68) : le jeu ne garde que la dernière recherche ; le mode marchand, la sienne par objet.
+test("à l'unité : la pose relève devant nous dans la réponse gardée, même après une autre recherche", function()
+    local ok, err = pcall(function()
+        NegoceDonnees = nil
+        preparer()
+        reponseMarchandise(A, {}); reponseMarchandise(B_, {})
+        reponseObjet(D, { { 80, 1 }, { 90, 2 } })
+        reponseObjet(C, { { 40, 1 } }) -- la dernière recherche du jeu porte maintenant sur un autre objet
+        bouton(D):Click()
+        FireEvent("AUCTION_HOUSE_AUCTION_CREATED", 3)
+        local m = NegoceDB.ledger[#NegoceDB.ledger]
+        assertEquals("mise_hv", m.kind)
+        assertEquals(0, m.devant, "1 pc sous le moins cher : personne devant")
+        assertEquals(0, m.memePrix)
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
 test("maintenance : la pose demande une confirmation, le clic suivant confirme (un clic, un appel)", function()
     local ok, err = pcall(function()
         NegoceDonnees = nil -- rendu par finir()
