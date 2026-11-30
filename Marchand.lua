@@ -41,19 +41,38 @@ end
 -- Un ordre de vente de la séance sur l'objet d'un lot remplace son plancher (Negoce#58, glossaire : plancher) tant que sa
 -- section V= reste collée : seance = son plancher, ordreV = l'ordre, dont la quantité à poser se partage entre les lots de
 -- l'objet, le plus ancien d'abord (un lot qui n'a plus rien à poser pour la séance est « fait »).
+-- Ce qui reste à poser d'un lot ôte nos annonces déjà en vente (sinon on se couperait soi-même : un patron posé, le second
+-- proposé en dessous) : celles de la dernière recherche de l'HV, sinon celles du dernier relevé de l'onglet Ventes ; elles
+-- se partagent entre les lots de l'objet, le plus ancien d'abord. ponytail: nos annonces d'un objet sont toutes prises pour
+-- celles de ses lots (une annonce hors lot du même objet réduit aussi ce qui reste à poser).
+local marche = {} -- id → { bas, aMoi, marchandise, annonces } : la dernière réponse de l'HV, oubliée à sa fermeture
+local function enVente(id)
+  local m = marche[id]
+  if m then
+    local n = 0
+    for _, a in ipairs(m.annonces or {}) do n = n + (a.miens or (a.aMoi and a.q) or 0) end
+    return n
+  end
+  local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")]
+  return vu and vu.q and vu.q[id] or 0
+end
+ns.enVente = enVente
 local lotsVus = {}
 local function lots()
-  local t, vus, parV = {}, {}, {}
+  local t, vus, parV, mis = {}, {}, {}, {}
   for _, o in ipairs(ordres()) do parV[o.id] = parV[o.id] or { o = o, reste = o.reste } end
   for _, l in ipairs(ns.lotsEnCours and ns.lotsEnCours() or {}) do
     local k = l.id .. ":" .. l.colle
     local o = lotsVus[k] or {}
     o.id, o.achete, o.paye, o.revente, o.t0 = l.id, l.achete, l.paye, l.revente, l.t0
-    o.plancher, o.reste, o.qte, o.lotReste, o.seance, o.ordreV = l.revente, l.reste, l.reste, l.reste, nil, nil
+    mis[l.id] = mis[l.id] or enVente(l.id)
+    o.enVente = math.min(mis[l.id], l.reste)
+    mis[l.id] = mis[l.id] - o.enVente
+    o.plancher, o.reste, o.qte, o.lotReste, o.seance, o.ordreV = l.revente, l.reste - o.enVente, l.reste, l.reste, nil, nil
     local v = parV[l.id]
     if v then
       o.plancher, o.seance, o.ordreV = v.o.plancher, v.o.plancher, v.o
-      o.reste = math.min(l.reste, v.reste)
+      o.reste = math.min(o.reste, v.reste)
       v.reste = v.reste - o.reste
     end
     lotsVus[k], vus[k], t[#t + 1] = o, true, o
@@ -116,7 +135,6 @@ end
 -- une à la fois, au rythme que le jeu accepte.
 local DUREE = 2 -- Forever : 1 = 2 h, 2 = 8 h, 3 = 24 h ; 8 h, la durée pratiquée (celle du taux de dépôt relevé par le socle)
 local f, hvOuverte
-local marche = {} -- id → { bas, aMoi, marchandise } : la dernière réponse de l'HV, oubliée à sa fermeture
 -- Recherches à faire ; celle envoyée ; la pose envoyée, pas encore faite : { o, q, d, confirmer = le jeu demande une
 -- confirmation (avertissement de maintenance), que le clic suivant donne }.
 local file, enCours, attente = {}, nil, nil
@@ -354,6 +372,7 @@ local function etatLot(o)
     return d.marchandise and ("Poser %d"):format(d.q) or ("Poser 1 / %d"):format(o.reste), d
   end
   if d then return texte, d end
+  if texte == FAIT and (o.enVente or 0) > 0 then return GRIS:format(("en vente : %d"):format(o.enVente)) end
   if texte == "pas dans les sacs" then
     local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")]
     local courrier, n = auCourrier(o.id), vu and vu.q and vu.q[o.id] or 0

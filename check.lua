@@ -425,6 +425,11 @@ assert(l[1].revente == 130 and l[2].revente == 150, "la revente notée à l'acha
 NegoceDB.marchand[MOI].ordres = ns.lireLigneMarchand(("NEGOCE2 V=%d:5:300"):format(LOT2)).V
 l = aVendre(LOT3)
 assert(l[1].plancher == 130 and l[2].plancher == 150 and not l[1].seance and l[1].reste == 20, "recollé sans l'objet : la revente")
+-- Nos annonces déjà en vente (relevé de l'onglet Ventes) ôtées de ce qui reste à poser, le plus ancien lot d'abord.
+NegoceDB.owned = { [UnitGUID("player")] = { t = 0, q = { [LOT3] = 25 } } }
+l = aVendre(LOT3)
+assert(l[1].reste == 0 and l[1].enVente == 20 and l[2].reste == 15 and l[2].enVente == 5, "en vente : pas reproposé")
+NegoceDB.owned = nil
 NegoceDB.marchand[MOI] = nil
 print("Négoce : lots en cours OK")
 
