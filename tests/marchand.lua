@@ -207,6 +207,7 @@ local function monde(sac, marchandises, equipement)
     bouchon(C_AuctionHouse, "CalculateCommodityDeposit", function(_, _, q) return 12 * q end)
     bouchon(C_AuctionHouse, "CalculateItemDeposit", function() return 40 end)
     bouchon(C_AuctionHouse, "IsThrottledMessageSystemReady", function() return true end)
+    bouchon(AzerothCommune, "ScanHVEnAttente", nil) -- pas de retenue derrière le scan de l'HV (#80), sauf si un test la met
     bouchon(C_AuctionHouse, "GetItemKeyFromItem", function(loc) return { itemID = idDe(loc), itemLevel = 7, itemSuffix = 0, battlePetSpeciesID = 0 } end)
     bouchon(C_AuctionHouse, "GetItemKeyInfo", function(k) return { itemID = k.itemID, isEquipment = equipement[k.itemID] or false } end)
     requetes, comment, cles = {}, {}, {}
@@ -720,6 +721,72 @@ test("achats et ventes partagent la file des recherches, une à la fois", functi
         reponseObjet(C, {})
         assertEquals(D, requetes[3])
         assertEquals(3, #requetes)
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
+-- Le scan complet de l'HV d'abord (#80) : ScanHVEnAttente vrai → aucune recherche ; le scan lu (QuandReleve) ou 25 s après
+-- l'ouverture → elles partent. enAttente = nil : socle sans ScanHVEnAttente. Les minuteurs de l'ouverture, notés, joués à la main.
+local minuteurs
+local function ouvrirHV(enAttente)
+    NegoceDonnees = nil -- rendu par finir()
+    mode(true)
+    monde({ { A, 20 } }, { [A] = true })
+    if enAttente ~= nil then bouchon(AzerothCommune, "ScanHVEnAttente", function() return enAttente end) end
+    local vrai = C_Timer.After
+    minuteurs = {}
+    C_Timer.After = function(d, fn) minuteurs[#minuteurs + 1] = { d, fn } end
+    hv(true)
+    C_Timer.After = vrai
+    coller(("NEGOCE2 V=%d:6:100 A="):format(A))
+    return minuteurs
+end
+local function jouer(m, d) for _, t in ipairs(m) do if t[1] == d then t[2]() end end end
+local function retenu(quoi)
+    assertEquals(nil, liste, quoi .. " : pas de liste de l'HV")
+    assertEquals(0, #requetes, quoi .. " : pas de recherche")
+end
+
+test("scan de l'HV en attente : aucune recherche ; le scan lu, elles partent, sans nouvelle retenue", function()
+    local ok, err = pcall(function()
+        local m = ouvrirHV(true)
+        retenu("à l'ouverture")
+        jouer(m, 0)
+        retenu("au cadre suivant, scan toujours en attente")
+        AzerothCommune:Signaler("cours de l'HV")
+        assertEquals(tostring(A), table.concat(liste or {}, ","), "le scan lu : la liste de l'HV part")
+        FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        assertEquals(A, requetes[1], "puis les recherches, même si le socle dit encore « en attente »")
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
+test("scan de l'HV en attente : 25 s après l'ouverture, les recherches partent ; un minuteur d'une ouverture passée, rien", function()
+    local ok, err = pcall(function()
+        local vieux = ouvrirHV(true)
+        hv(false)
+        local m = ouvrirHV(true)
+        jouer(m, 0)
+        jouer(vieux, 25)
+        retenu("le minuteur de l'ouverture d'avant")
+        jouer(m, 25)
+        assertEquals(tostring(A), table.concat(liste or {}, ","), "25 s : la liste de l'HV part")
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
+test("scan de l'HV pas dû : lâché au cadre suivant ; socle sans ScanHVEnAttente : recherches immédiates", function()
+    local ok, err = pcall(function()
+        local m = ouvrirHV(false)
+        retenu("avant le cadre suivant (le socle n'a peut-être pas encore vu l'HV ouverte)")
+        jouer(m, 0)
+        assertEquals(tostring(A), table.concat(liste or {}, ","), "pas de scan dû : la liste part")
+        hv(false)
+        ouvrirHV(nil)
+        assertEquals(tostring(A), table.concat(liste or {}, ","), "socle ancien : la liste part tout de suite")
     end)
     finir()
     assertTrue(ok, tostring(err))
