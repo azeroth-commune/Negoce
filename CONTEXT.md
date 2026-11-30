@@ -79,6 +79,38 @@ Les unités achetées à l'HV pour un ordre d'achat, chaque achat confirmé le f
 **Lots en cours**:
 Ce que le mode marchand montre des lots pas encore tout vendus : pour chacun, ce qui reste à vendre et sa revente, et un bouton qui met en vente ce qui est dans les sacs, sans séance. Décider de vendre sous la revente (solder, remettre au niveau du jour) reste à la séance.
 
+**Annonce**:
+Une mise en vente à l'HV : une quantité d'un objet, à un prix, posée à un instant ; elle a sa propre place dans la file, donc sa propre attente. Ce qu'on a d'un objet, c'est ses annonces en cours plus ce qui reste dans les sacs, quelle qu'en soit l'origine (lot, fabrication, récolte).
+
+**Échelonner**:
+Découper ce qu'on a d'un objet en plusieurs annonces posées à des instants différents (25 maintenant, 25 dans 2 h) plutôt que tout d'un coup, pour que chacune arrive en tête de file quand elle peut partir.
+_Avoid_: tranche (la montée de Maîtrise), sous-lot
+
+**Devant nous**:
+Pour une annonce, les unités de l'objet qu'un acheteur prendra avant les siennes : toutes les moins chères, et, au même prix, celles posées après elle (à prix égal, la plus récente part la première ; c'est ce que gagne une remise en vente, et une annonce neuve passe aussi devant nos anciennes).
+_Avoid_: pile, file d'attente
+
+**Débit**:
+Les unités d'un objet achetées par heure ; les annonces retirées puis reposées ne sont pas des ventes.
+_Avoid_: ventes par jour (le chiffre de forever-ah, gonflé par les reposées)
+
+**Attente**:
+Le temps avant que la première unité d'une annonce parte : devant elle, divisé par le débit.
+
+**Écoulement**:
+Le temps avant que la dernière unité d'une annonce parte : devant elle plus ses unités, divisé par le débit ; celui d'un objet est celui de sa dernière annonce.
+
+**Chance de vente**:
+Pour une annonce et un instant à venir, la probabilité que ses unités soient parties avant cet instant (la première, puis la dernière) ; elle tient compte du débit qui change d'heure en heure et de ceux qui se placent devant entre-temps. Pour ce qui reste dans les sacs, c'est celle d'une annonce posée maintenant au prix que choisirait le mode marchand. L'attente et l'écoulement en sont les valeurs moyennes ; une échéance (la prochaine visite, la fin de l'annonce) se lit dessus, elle ne se choisit pas d'avance.
+_Avoid_: probabilité de vente
+
+**Échéance**:
+La fin d'une annonce (2, 8 ou 24 h après sa pose) : au-delà, elle revient et son dépôt est perdu. C'est à elle qu'on lit la chance de vente pour choisir un prix ; partir plus vite avant elle ne rapporte rien, l'or n'étant pas attendu avant.
+
+**Rejeu**:
+Refaire une estimation à un instant passé avec seulement ce qu'on savait alors, puis la comparer à ce qui est arrivé ; une chance de vente annoncée à 70 % doit se réaliser à peu près 7 fois sur 10. C'est ainsi qu'on juge une estimation, objets à l'unité compris, plutôt que de la déclarer bonne ou du bruit d'avance.
+_Avoid_: backtest
+
 **Rendez-vous**:
 Un moment à venir où un objet devrait être bon à acheter ou à vendre, annoncé en fin de séance quand il s'écarte d'au moins 10 % de son niveau ; indicatif, rien n'est programmé, et le gain réel est plutôt la moitié de l'écart annoncé.
 
