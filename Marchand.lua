@@ -871,13 +871,20 @@ local function ordreSoi(l)
   return o
 end
 -- Le bouton : l'état de l'achat ; vert sous le seuil (ou à lui), neutre au-dessus (le seuil alerte, il ne bloque pas),
--- grisé sans achat possible.
+-- grisé sans achat possible. Sans réponse de l'HV (loin d'elle, ou avant la recherche) : le dernier moins cher relevé par
+-- Bourselourde (NegoceDonnees.vu, Negoce#85), « vu à X il y a N min », vert sous le seuil.
+local VERT = "|cff40ff40%s|r"
 local function etatSurveillance(l)
   local o = ordreSoi(l)
   local texte, d, suite = etatAchat(o)
+  local s, vu = seuil(l), NegoceDonnees and NegoceDonnees.vu and NegoceDonnees.vu[l.id]
+  if texte == "Recherche..." and vu then
+    local min = math.max(0, math.floor((time() - vu.t) / 60))
+    local vuA = ("vu à %s il y a %s"):format(lib.ArgentCourt(vu.p), min < 120 and min .. " min" or math.floor(min / 60) .. " h")
+    return s and vu.p <= s and VERT:format(vuA) or vuA
+  end
   if not d then return GRIS:format(texte:find("^rien sous") and "rien en vente" or texte) end
-  local s = seuil(l)
-  return not suite and s and o.bas <= s and ("|cff40ff40%s|r"):format(texte) or texte
+  return not suite and s and o.bas <= s and VERT:format(texte) or texte
 end
 -- Saisie d'un nombre pour une ligne : quantité (entier ≥ 1) ou prix fixé (en pièces d'or, décimales permises ; vide ou
 -- 0 : plus de prix fixé).
@@ -928,8 +935,8 @@ local COLS_SURV = {
   { key = "pour", title = "Pour", w = 90, asc = true, get = function(l) return nomPerso(l.pour) end },
   { key = "origine", title = "Origine", w = 84, asc = true, get = function(l) return l.projet or "à la main" end },
   { key = "qte", title = "Qté", w = 34, align = "RIGHT", get = function(l) return l.qte end },
-  { key = "prix", title = "Prix fixé", w = 62, align = "RIGHT", get = function(l) return l.prix end,
-    fmt = function(v) return v and lib.ArgentCourt(v) or "–" end, tip = "Le prix fixé à la main (clic droit sur la ligne)." },
+  { key = "seuil", title = "Seuil", w = 62, align = "RIGHT", get = seuil, fmt = function(v) return v and lib.ArgentCourt(v) or "–" end,
+    tip = "Le prix fixé à la main (clic droit sur la ligne), sinon le premier quartile des plus bas sur 7 jours (Bourselourde) ; – : pas assez d'historique, toute annonce alerte." },
   { key = "bouton", title = "", w = 170, button = etatSurveillance, click = function(l) acheter(ordreSoi(l)) end },
   { key = "retirer", title = "", w = 64, button = function(l) return not l.projet and "Retirer" or nil end, click = function(l) ns.retirerSurveillance(l) end },
 }
@@ -937,7 +944,7 @@ local function bulleSurveillance(l, tip)
   tip:SetItemByID(l.id)
   tip:AddLine(" ")
   tip:AddLine(("Surveillé pour %s, %d voulu(s)%s."):format(nomPerso(l.pour), l.qte,
-    l.prix and (", prix fixé " .. lib.Argent(l.prix)) or ""), 1, 0.82, 0, true)
+    l.prix and (", prix fixé " .. lib.Argent(l.prix)) or seuil(l) and (", seuil calculé " .. lib.Argent(seuil(l))) or ", sans seuil"), 1, 0.82, 0, true)
   local o = ordreSoi(l)
   if o.bas then tip:AddLine(("Moins cher en vente : %s ; prix max d'un clic : %s"):format(lib.Argent(o.bas), lib.Argent(o.prixMax)), 1, 1, 1, true) end
   if raisons[o] then tip:AddLine(raisons[o], 1, 0.82, 0, true) end
