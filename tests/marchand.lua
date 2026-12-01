@@ -1410,3 +1410,97 @@ test("lignes de projet : origine le projet, sans Retirer ni menu, l'achat ne la 
     finir()
     assertEquals("ok", ok and "ok" or tostring(err))
 end)
+
+---------------------------------------------------------------------------------------------------
+-- Achat pour un autre perso (#88) : l'achat pour soi confirmé d'une ligne pour Bélégar est retenu « à envoyer », montré à
+-- part dans l'onglet ; boîte aux lettres ouverte, le bouton sous la boîte remplit la lettre du jeu (nom entier, quantité
+-- exacte : la pile coupée passe par un emplacement libre), sans l'envoyer ; l'envoi confirmé par le socle décompte.
+-- Les sacs et les appels du courrier sont ceux du test ; l'envoi passe par le vrai crochet du socle (SendMail).
+local function ecouler(s) pcall(A_Admin.SetManualClock, GetTime()); A_Admin.AdvanceTime(s) end
+test("achat pour un autre perso : à envoyer, lettre préparée d'un clic, envoi confirmé qui décompte (#88)", function()
+    local BEL, journal = "Player-" .. AzerothCommune.Royaume() .. "-00000BE1", NegoceDB.ledger
+    local cases, cur, jointes = {}, nil, {}
+    local function champ() local t return { SetText = function(_, x) t = x end, GetText = function() return t end } end
+    local G, faux = {}, {
+        SendMailNameEditBox = champ(), SendMailSubjectEditBox = champ(), MailFrameTab_OnClick = function() end,
+        ClickSendMailItemButton = function(i)
+            if cur and cur.from then jointes[i], cases[cur.from], cur = cur.n, nil, nil end
+        end,
+        GetSendMailItem = function(i) if jointes[i] then return "Minerai", C, 134, jointes[i] end end,
+        GetSendMailItemLink = function(i) if jointes[i] then return lien(C) end end,
+        ClearCursor = function() cur = nil end,
+    }
+    local ok, err = pcall(function()
+        for n, fn in pairs(faux) do G[n], _G[n] = _G[n], fn end
+        NegoceDonnees = nil
+        NegoceDB.ledger, NegoceDB.aEnvoyer = {}, nil
+        AzerothCommuneDB.chars[BEL] = { nom = "Bélégar Dupont", errors = {}, lots = {} }
+        NegoceDB.surveillance = { { id = C, qte = 3, pour = BEL, ajout = time() } }
+        mode(false)
+        monde({}, {})
+        bouchon(C_Item, "GetItemMaxStackSizeByID", function() return 1 end)
+        bouchon(_G, "GetMoney", function() return 1000000 end)
+        local avant = C_AuctionHouse.PlaceBid
+        bouchon(C_AuctionHouse, "PlaceBid", function(id, montant) avant(id, montant) end)
+        hv(true)
+        for k, auction in ipairs({ 77, 78 }) do
+            if k > 1 then pret() end
+            reponseObjet(C, { { 850, 1, false, auction } })
+            survBouton(C):Click()
+            FireEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", auction)
+        end
+        local t = NegoceDB.aEnvoyer
+        assertEquals(1, #t, "cumulé : une ligne par destinataire et objet")
+        assertEquals(2, t[1].qte)
+        assertEquals(BEL, t[1].pour)
+        assertTrue(dernierAchat(C).soi, "au Journal, pour soi")
+        local texte = NegoceMarchandFrame.survEnvoi:GetText() or ""
+        assertTrue(texte:find("À envoyer à Bélégar : 2 ", 1, true) ~= nil, texte)
+        hv(false)
+        -- Les sacs, deux emplacements : vides d'abord (l'achat est encore au courrier).
+        bouchon(C_Container, "GetContainerNumSlots", function(sac) return sac == 0 and 2 or 0 end)
+        bouchon(C_Container, "GetContainerItemInfo", function(sac, e) return sac == 0 and cases[e] or nil end)
+        bouchon(C_Container, "PickupContainerItem", function(_, e)
+            if cur and not cur.from then cases[e], cur = { itemID = cur.id, stackCount = cur.n }, nil -- la part posée
+            elseif cases[e] then cur = { id = cases[e].itemID, n = cases[e].stackCount, from = e } end
+        end)
+        bouchon(C_Container, "SplitContainerItem", function(_, e, n)
+            cases[e].stackCount, cur = cases[e].stackCount - n, { id = cases[e].itemID, n = n }
+        end)
+        MailFrame:Show(); FireEvent("MAIL_SHOW")
+        local b = NegoceLettreBouton
+        assertNotNil(b, "le bouton sous la boîte")
+        assertTrue(b:IsShown())
+        assertEquals("À envoyer à Bélégar : pas dans les sacs", b:GetText())
+        assertTrue(not b:IsEnabled(), "rien dans les sacs : grisé")
+        cases[1] = { itemID = C, stackCount = 1 }
+        FireEvent("BAG_UPDATE_DELAYED")
+        assertEquals("Préparer la lettre pour Bélégar (manque 1)", b:GetText())
+        cases[1] = { itemID = C, stackCount = 3 } -- pris au courrier : une pile de 3, il en faut 2
+        FireEvent("BAG_UPDATE_DELAYED")
+        assertEquals("Préparer la lettre pour Bélégar", b:GetText())
+        assertTrue(b:IsEnabled())
+        b:Click()
+        assertEquals("Lettre en préparation…", b:GetText())
+        ecouler(1); ecouler(1) -- la part dans l'emplacement libre, puis la pièce jointe
+        assertEquals("Bélégar Dupont", SendMailNameEditBox:GetText(), "« À : » au nom entier")
+        assertEquals(2, jointes[1], "la quantité exacte")
+        assertNil(jointes[2])
+        assertEquals(1, cases[1].stackCount, "la pile coupée : 1 reste dans les sacs")
+        assertNil(cases[2], "la part est partie de l'emplacement libre dans la lettre")
+        assertEquals("Lettre prête : clique Envoyer", b:GetText())
+        assertTrue(not b:IsEnabled(), "lettre prête : grisé")
+        assertEquals(2, NegoceDB.aEnvoyer[1].qte, "rien n'est décompté avant l'envoi")
+        -- Le joueur clique Envoyer : le socle confirme, à envoyer décompté, la ligne et le bouton partent.
+        SendMail(SendMailNameEditBox:GetText(), SendMailSubjectEditBox:GetText(), "")
+        FireEvent("MAIL_SEND_SUCCESS")
+        jointes = {}
+        assertEquals(0, #NegoceDB.aEnvoyer, "à 0, plus rien à envoyer")
+        assertTrue(not b:IsShown(), "plus de bouton")
+    end)
+    MailFrame:Hide(); FireEvent("MAIL_CLOSED")
+    for n in pairs(faux) do _G[n] = G[n] end
+    NegoceDB.ledger, NegoceDB.surveillance, NegoceDB.aEnvoyer, AzerothCommuneDB.chars[BEL] = journal, nil, nil, nil
+    finir()
+    assertEquals("ok", ok and "ok" or tostring(err))
+end)
