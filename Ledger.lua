@@ -12,7 +12,8 @@
 --                      présents à la pose (nos annonces comprises) ; absents sans recherche lisible
 --     achat_hv         acheté à l'HV : inscrit au rappel d'achat confirmé du socle (lot ou objet à l'unité), puis marqué
 --                      par le courrier « Vente gagnée » (mail = true) ; ce courrier inscrit seul un achat que le socle n'a
---                      pas vu (enchère gagnée, socle absent)
+--                      pas vu (enchère gagnée, socle absent) ; revente + colle : il fait un lot ; soi = true : achat pour
+--                      soi (Surveillance), jamais de lot
 --     vente_hv         vendu à l'HV : inscrit dès l'onglet « Ventes » de l'HV (src = "hv", montants estimés), puis
 --                      corrigé par la facture du courrier (mail = true) : money = prix − part de l'HV + dépôt rendu
 --     retour_hv        annonce expirée ou annulée, revenue par courrier (le dépôt est perdu : déjà compté à la mise)
@@ -126,9 +127,10 @@ if AzerothCommune.QuandAchatHV then
   AzerothCommune:QuandAchatHV(function(id, quantity, total, guid)
     if not total then return end -- devis manqué par le socle : la facture du courrier l'inscrira
     -- Un achat pour un ordre collé encore valable porte sa revente et son collage : il fait naître ou grossir un lot.
-    local revente, colle
-    if ns.ordreAchat then revente, colle = ns.ordreAchat(id) end
-    log("achat_hv", id, quantity, -total, { unit = total / math.max(1, quantity), who = guid, revente = revente, colle = colle })
+    -- Un achat lancé depuis la Surveillance est « pour soi » (soi = true) : jamais de revente, donc jamais de lot (Negoce#84).
+    local revente, colle, soi
+    if ns.ordreAchat then revente, colle, soi = ns.ordreAchat(id) end
+    log("achat_hv", id, quantity, -total, { unit = total / math.max(1, quantity), who = guid, revente = revente, colle = colle, soi = soi })
   end)
 end
 
@@ -479,7 +481,7 @@ local OPS = {
   { key = "t", title = "Date", w = 74, get = function(e) return e.t end, fmt = date },
   { key = "who", title = "Perso", w = 90, asc = true, get = function(e) return ns.nomDuPerso(e.who) end,
     fmt = function(v) return v end },
-  { key = "kind", title = "Opération", w = 96, asc = true, get = function(e) return KIND[e.kind] or e.kind end,
+  { key = "kind", title = "Opération", w = 96, asc = true, get = function(e) return (KIND[e.kind] or e.kind) .. (e.soi and " (pour soi)" or "") end,
     fmt = function(v, e) return (e.money or 0) >= 0 and v or ("|cffcccccc" .. v .. "|r") end },
   { key = "item", title = "Objet", w = 170, asc = true, extensible = true, get = itemName, fmt = itemText,
     icon = itemIcon },
