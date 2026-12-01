@@ -7,7 +7,7 @@
 -- vide), une ligne invalide est refusée, listes gardées. Une seule version lue (bêta : l'ancienne est refusée, on relance).
 -- Chaque ordre a son bouton, qui joue l'ordre en un clic au bon prix ; un clic = un seul appel du jeu (règle « le joueur
 -- clique » : ni envoi en chaîne, ni minuteur qui pose ou achète). Vente (#42) : PostCommodity ou PostItem (ou sa
--- confirmation demandée par le jeu), en 8 h. Achat : PlaceBid au prix d'achat immédiat pour un objet à l'unité (#48) ;
+-- confirmation demandée par le jeu), en 24 h. Achat : PlaceBid au prix d'achat immédiat pour un objet à l'unité (#48) ;
 -- StartCommoditiesPurchase puis, au devis, ConfirmCommoditiesPurchase pour une marchandise (#49).
 -- Le Journal inscrit les achats au rappel d'achat confirmé du socle (QuandAchatHV), pas à ces appels.
 -- Perso de négoce : /negoce marchand, ou la case de la page Négoce des options ; par perso (GUID), gardé dans NegoceDB :
@@ -58,12 +58,12 @@ local function enVente(id)
 end
 ns.enVente = enVente
 -- Un objet vendu à l'unité (un patron) : pas plus d'exemplaires en vente à la fois que ce qui en part pendant la durée
--- d'une annonce (8 h, le tiers du débit par jour de Donnees.lua), au moins un ; sans débit connu, un seul. Une
+-- d'une annonce (24 h, le débit par jour de Donnees.lua), au moins un ; sans débit connu, un seul. Une
 -- marchandise : pas de borne. Connu après la recherche de l'objet (marche[id].marchandise).
 -- ponytail: le débit des objets à l'unité est une borne haute (annonces longues disparues) : la borne est large.
 function ns.enVenteMax(id)
   local d = NegoceDonnees and NegoceDonnees.debit and NegoceDonnees.debit[id] or 0
-  return math.max(1, math.floor(d / 3))
+  return math.max(1, math.floor(d))
 end
 local lotsVus = {}
 local function lots()
@@ -147,7 +147,7 @@ end
 -- donné par le jeu), sans coupe quand le moins cher est à soi ; personne en vente : le plancher. Jamais d'état « attendre » :
 -- la séance a décidé de vendre. Le moins cher vient des recherches de l'HV lancées par l'add-on (pas une action protégée),
 -- une à la fois, au rythme que le jeu accepte.
-local DUREE = 2 -- Forever : 1 = 2 h, 2 = 8 h, 3 = 24 h ; 8 h, la durée pratiquée (celle du taux de dépôt relevé par le socle)
+local DUREE = 3 -- Forever : 1 = 2 h, 2 = 8 h, 3 = 24 h ; 24 h : une seule séance de vente par jour (étude de cadence du 01/12)
 local f, hvOuverte
 -- Recherches à faire ; celle envoyée ; la pose envoyée, pas encore faite : { o, q, d, confirmer = le jeu demande une
 -- confirmation (avertissement de maintenance), que le clic suivant donne }.
@@ -413,7 +413,7 @@ local function etatLot(o)
   return GRIS:format(texte)
 end
 
--- Le clic : un seul appel, au prix affiché, en 8 h. Si le jeu demande une confirmation (needsConfirmation :
+-- Le clic : un seul appel, au prix affiché, en 24 h. Si le jeu demande une confirmation (needsConfirmation :
 -- l'avertissement de maintenance hebdomadaire ; le dialogue du jeu ne confirme que ses propres poses), le bouton devient
 -- « Confirmer (maintenance) » et le clic suivant fait l'appel de confirmation. La quantité restante baisse quand le jeu
 -- confirme la pose (AUCTION_HOUSE_AUCTION_CREATED) ; d'ici là, plus de prix : le bouton attend la nouvelle recherche.
@@ -570,7 +570,7 @@ local function bulleBouton(self)
   elseif d then
     local depot = d.marchandise and C_AuctionHouse.CalculateCommodityDeposit(o.id, DUREE, d.q)
       or C_AuctionHouse.CalculateItemDeposit(d.loc, DUREE, 1)
-    GameTooltip:AddLine("Dépôt (8 h) : " .. lib.Argent(depot), 1, 1, 1)
+    GameTooltip:AddLine("Dépôt (24 h) : " .. lib.Argent(depot), 1, 1, 1)
     GameTooltip:AddLine(d.m.bas and ("Moins cher en vente : %s%s"):format(lib.Argent(d.m.bas), d.m.aMoi and " (à toi : pas de coupe)" or "")
       or "Personne n'en vend : au plancher", 0.8, 0.8, 0.8)
     GameTooltip:AddLine(("Plancher %s ; %d dans tes sacs"):format(lib.Argent(o.plancher), d.n), 0.8, 0.8, 0.8)
@@ -795,7 +795,7 @@ local function bulleLot(o, tip)
     lib.Argent(math.floor(o.paye + 0.5)), lib.Argent(o.revente)), 1, 0.82, 0, true)
   local _, d = etatLot(o)
   if d then
-    tip:AddLine(("Clic : pose %d à %s (8 h)%s."):format(d.q, lib.Argent(d.prix),
+    tip:AddLine(("Clic : pose %d à %s (24 h)%s."):format(d.q, lib.Argent(d.prix),
       d.auDessus and ", au plancher, au-dessus du moins cher" or ""), 1, 1, 1, true)
     if d.horsMarche then tip:AddLine("Moins cher hors marché : posé à " .. lib.Argent(d.prix), 1, 0.82, 0, true) end
   end

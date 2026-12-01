@@ -311,7 +311,7 @@ test("recherches une à une, puis le prix et l'état sur chaque bouton", functio
         for i = 1, GameTooltip:NumLines() do bulle[#bulle + 1] = _G["GameTooltipTextLeft" .. i]:GetText() or "" end
         GameTooltip:Hide()
         bulle = table.concat(bulle, "\n")
-        assertTrue(bulle:find("Dépôt (8 h) : " .. P(72), 1, true) ~= nil, bulle)
+        assertTrue(bulle:find("Dépôt (24 h) : " .. P(72), 1, true) ~= nil, bulle)
     end)
     finir()
     assertTrue(ok, tostring(err))
@@ -376,7 +376,7 @@ test("découpe : le clic pose la taille conseillée à l'écart conseillé, jama
     if not ok then error(err) end
 end)
 
-test("clic : un seul PostCommodity (quantité, prix, 8 h), puis fait et au Journal", function()
+test("clic : un seul PostCommodity (quantité, prix, 24 h), puis fait et au Journal", function()
     local ok, err = pcall(function()
         NegoceDonnees = nil -- rendu par finir()
         preparer()
@@ -386,7 +386,7 @@ test("clic : un seul PostCommodity (quantité, prix, 8 h), puis fait et au Journ
         assertEquals(1, #poses, "un clic, un appel")
         local p = poses[1]
         assertEquals("PostCommodity", p[1])
-        assertEquals(2, p[3], "8 h (durée 2 de Forever)")
+        assertEquals(3, p[3], "24 h (durée 3 de Forever)")
         assertEquals(6, p[4])
         assertEquals(120, p[5])
         assertEquals(A, C_Item.GetItemID(p[2]), "l'objet pris dans les sacs")
@@ -419,7 +419,7 @@ test("à l'unité : un clic pose un exemplaire, 1 / N descend", function()
         bouton(D):Click()
         assertEquals(1, #poses)
         assertEquals("PostItem", poses[1][1])
-        assertEquals(2, poses[1][3])
+        assertEquals(3, poses[1][3])
         assertEquals(1, poses[1][4])
         assertEquals(79, poses[1][5])
         FireEvent("AUCTION_HOUSE_AUCTION_CREATED", 2)
@@ -471,7 +471,7 @@ test("maintenance : la pose demande une confirmation, le clic suivant confirme (
         local c = confirmations[1]
         assertEquals("ConfirmPostCommodity", c[1])
         assertEquals(A, C_Item.GetItemID(c[2]))
-        assertEquals(2, c[3])
+        assertEquals(3, c[3])
         assertEquals(6, c[4])
         assertEquals(120, c[5])
         assertTrue(not bouton(A):IsEnabled(), "en attente de la pose")
@@ -1012,13 +1012,13 @@ test("lots en cours : moins cher hors marché, écart en gris, pose au plafond (
     assertTrue(ok, tostring(err))
 end)
 
--- Objet à l'unité (un patron) : pas plus en vente à la fois que le tiers du débit par jour (au moins un), nos annonces
+-- Objet à l'unité (un patron) : pas plus en vente à la fois que le débit par jour (annonces de 24 h) (au moins un), nos annonces
 -- déjà en vente ôtées de ce qui reste à poser.
 test("lots en cours : patron, en vente à la fois selon le débit", function()
     local moi, journal = UnitGUID("player"), NegoceDB.ledger
     local ok, err = pcall(function()
         NegoceDB.ledger = { { t = time() - 3600, who = moi, kind = "achat_hv", id = C, qty = 4, money = -400, revente = 50, colle = 1 } }
-        NegoceDonnees = { t = 0, plafond = {}, debit = { [C] = 2 } } -- 2 par jour : un seul à la fois
+        NegoceDonnees = { t = 0, plafond = {}, debit = { [C] = 1 } } -- 1 par jour : un seul à la fois
         mode(true)
         hv(true)
         coller("NEGOCE2 V= A=")
@@ -1032,7 +1032,7 @@ test("lots en cours : patron, en vente à la fois selon le débit", function()
         assertTrue(texteBouton(r[1]):find("attend : 1 en vente", 1, true) ~= nil, texteBouton(r[1]))
         r[1].cells[#r[1].cells]:Click()
         assertEquals(0, #poses, "déjà un en vente : rien à poser")
-        NegoceDonnees.debit[C] = 15 -- 15 par jour : 5 à la fois, 1 déjà en vente
+        NegoceDonnees.debit[C] = 15 -- 15 par jour : 15 à la fois, 1 déjà en vente
         FireEvent("BAG_UPDATE_DELAYED")
         assertEquals("Poser 1 / 3", texteBouton(lotsAffiches()[1]))
         coller("NEGOCE2 V= A=")
