@@ -1222,6 +1222,28 @@ test("Surveillance : à l'HV hors perso de négoce, le moins cher sur le bouton,
     assertTrue(ok, tostring(err))
 end)
 
+test("Surveillance : seuil effectif dans sa colonne ; avant la réponse de l'HV, le dernier vu par Bourselourde (#85)", function()
+    local ok, err = pcall(function()
+        NegoceDonnees = { seuil = { [C] = 900, [A] = 500 }, vu = { [C] = { p = 850, t = time() - 40 * 60 }, [A] = { p = 300, t = time() - 3 * 3600 } } }
+        NegoceDB.surveillance = { { id = C, qte = 1, pour = UnitGUID("player"), ajout = time() },
+            { id = A, qte = 1, pour = UnitGUID("player"), prix = 200, ajout = time() },
+            { id = D, qte = 1, pour = UnitGUID("player"), ajout = time() } }
+        mode(false)
+        monde({}, {})
+        hv(true)
+        local AC = AzerothCommune.ArgentCourt
+        assertEquals(AC(900), survLigne(C).cells[5]:GetText(), "seuil calculé")
+        assertEquals(AC(200), survLigne(A).cells[5]:GetText(), "le prix fixé passe devant le seuil calculé")
+        assertEquals("–", survLigne(D).cells[5]:GetText(), "sans seuil")
+        assertEquals("|cff40ff40vu à " .. AC(850) .. " il y a 40 min|r", survLigne(C).cells[6]:GetText(), "sous le seuil : vert")
+        assertEquals("vu à " .. AC(300) .. " il y a 3 h", survLigne(A).cells[6]:GetText(), "au-dessus du prix fixé : neutre")
+        assertEquals("|cff9d9d9dRecherche...|r", survLigne(D).cells[6]:GetText(), "jamais vu : la recherche")
+    end)
+    NegoceDB.surveillance = nil
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
 test("Surveillance : sur le perso de négoce, un onglet à part, sans les boutons de la séance", function()
     mode(true)
     hv(true)
