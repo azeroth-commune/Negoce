@@ -342,6 +342,7 @@ function ns.prixPose(id, plancher, aligne, revente)
   return math.max(plancher, math.min(aligne, plafond)), aligne > plafond
 end
 
+local GRIS = "|cff9d9d9d%s|r"
 -- L'état d'un ordre, écrit sur son bouton ; d (nil : rien à poser) : ce que fera le clic.
 local FAIT = "fait |TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
 local CONFIRMER = "Confirmer (maintenance)"
@@ -359,11 +360,14 @@ local function etat(o)
   -- l'écart conseillé du moins cher vu maintenant. Calculée hors du jeu (Donnees.lua, lu au /reload) ; sans elle, tout.
   local dec = marchandise and NegoceDonnees and NegoceDonnees.decoupe and NegoceDonnees.decoupe[o.id]
   if dec and aligne and not m.aMoi then aligne = math.max(1, math.floor(aligne * (1 + dec.e / 100) + 0.5)) end
+  -- Échelonner : une annonce de la découpe à la fois ; la suivante quand la nôtre est partie (en tout ou en partie).
+  local libre = dec and dec.q - enVente(o.id)
+  if libre and libre <= 0 then return GRIS:format(("attend : %d en vente"):format(enVente(o.id))) end
   local prix, horsMarche = ns.prixPose(o.id, o.plancher, aligne, o.revente)
   local d = { n = n, loc = loc, m = m, marchandise = marchandise, prix = prix, horsMarche = horsMarche, decoupe = dec,
-    q = marchandise and math.min(o.reste, n, dec and dec.q or math.huge) or 1, auDessus = m.bas ~= nil and m.bas < o.plancher }
+    q = marchandise and math.min(o.reste, n, libre or math.huge) or 1, auDessus = m.bas ~= nil and m.bas < o.plancher }
   local notes = {}
-  if dec and d.q == dec.q and d.q < o.reste then notes[#notes + 1] = "découpe"
+  if dec and d.q < o.reste then notes[#notes + 1] = "découpe"
   elseif marchandise and d.q < o.reste then notes[#notes + 1] = "sacs" end
   if d.auDessus then notes[#notes + 1] = "au-dessus" end
   local texte = marchandise and ("Poser %d × %s"):format(d.q, lib.Argent(d.prix))
@@ -377,7 +381,6 @@ end
 -- grise pas ses boutons ; le clic ne fait alors rien).
 -- Avec une pose possible, le bouton dit seulement la quantité : le prix se lit déjà dans les colonnes (au moins cher, ou
 -- à la revente quand l'écart est rouge) et dans la bulle de la ligne (ui-addon : pas d'info redite sur le bouton).
-local GRIS = "|cff9d9d9d%s|r"
 -- Combien d'exemplaires dans la boîte aux lettres de ce perso, au dernier relevé du socle (à la boîte ouverte, et l'achat
 -- HV confirmé ajouté par le socle : PRD Composants#43).
 local function auCourrier(id)
