@@ -472,6 +472,8 @@ local function compter(cle)
   local l = e.o.ligne
   if l then
     if not e.lu then soiCompte[l.id] = GetTime() end
+    -- pour un autre perso : à envoyer (Courrier.lua, Negoce#88)
+    if l.pour and l.pour ~= UnitGUID("player") then ns.retenirEnvoi(l.pour, l.id, e.q) end
     if not l.projet then
       l.qte = math.max(0, l.qte - e.q)
       if l.qte == 0 then ns.retirerSurveillance(l) end
@@ -692,6 +694,7 @@ function rafraichir()
   for _, l in ipairs(ns.lignesProjets()) do surv[#surv + 1] = l end -- relues de Composants à chaque fois
   f.surv:SetData(surv)
   f.survVide:SetShown(#surv == 0)
+  f.survEnvoi:SetText(ns.texteAEnvoyer() or "")
   local y, i = 0, 0
   for _, s in ipairs({ { f.titreV, ordresSeance() }, { f.titreA, achats() } }) do
     local titre, liste = s[1], s[2]
@@ -975,7 +978,7 @@ local function construire()
   f.vueSurv = CreateFrame("Frame", nil, f)
   f.vueSurv:SetAllPoints()
   f.surv, largeur = lib.Tableau(f.vueSurv, COLS_SURV, { store = NegoceDB.sort, name = "surveillance", sort = "objet",
-    bottom = 14, rowH = 22, tooltip = bulleSurveillance,
+    bottom = 60, rowH = 22, tooltip = bulleSurveillance,
     onClick = function(l, bouton)
       if bouton == "RightButton" then if not l.projet then menuSurveillance(l) end else HandleModifiedItemClick(lienObjet(l.id)) end
     end })
@@ -985,6 +988,11 @@ local function construire()
   f.survVide:SetPoint("RIGHT", -30, 0)
   f.survVide:SetJustifyH("LEFT")
   f.survVide:SetText("Rien de surveillé : Alt + clic sur un objet (sacs, lien du chat, HV) pour l'ajouter.")
+  -- Les achats pour soi à envoyer à un autre perso (Courrier.lua, Negoce#88), sous le tableau, à part des lignes.
+  f.survEnvoi = f.vueSurv:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  f.survEnvoi:SetPoint("BOTTOMLEFT", 18, 12)
+  f.survEnvoi:SetPoint("RIGHT", -30, 0)
+  f.survEnvoi:SetJustifyH("LEFT")
   local function entete(texte, x, w, align)
     local t = f.vueSeance:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     t:SetPoint("TOPLEFT", 14 + x, -36)

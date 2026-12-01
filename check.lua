@@ -216,6 +216,35 @@ do
 end
 print("Négoce : Surveillance OK")
 
+-- Achat pour un autre perso (#88) : retenu « à envoyer », cumulé par destinataire et objet ; les pièces de la lettre en
+-- quantités exactes (pile coupée, ce qui manque dans les sacs) ; l'envoi confirmé par le socle décompte.
+load("Courrier")
+do
+  local BEL, LYR = "Player-1-00000BE1", "Player-1-00000LY1"
+  ns.retenirEnvoi(BEL, 2589, 3)
+  ns.retenirEnvoi(BEL, 2589, 2)
+  ns.retenirEnvoi(BEL, 2592, 1)
+  ns.retenirEnvoi(LYR, 2589, 1)
+  local t = NegoceDB.aEnvoyer
+  assert(#t == 3 and t[1].qte == 5 and t[1].pour == BEL, "cumul par destinataire et objet")
+  local p, manque = ns.piecesLettre({ t[1], t[2] }, {
+    { sac = 0, emplacement = 1, id = 2589, count = 4 }, { sac = 0, emplacement = 2, id = 2589, count = 20 },
+    { sac = 1, emplacement = 3, id = 9999, count = 1 } })
+  assert(#p == 2 and p[1].n == 4 and p[1].pile == 4 and p[2].n == 1 and p[2].pile == 20 and p[2].emplacement == 2,
+    "la pile entière, puis une part coupée")
+  assert(manque == 1, "l'étoffe de laine pas dans les sacs : " .. manque)
+  assert(ns.texteAEnvoyer():find("À envoyer à", 1, true), "texte de l'onglet")
+  -- la lettre confirmée, par le rappel du socle (fn(GUID, nom saisi, objets)) : 4 étoffes de lin parties chez Bélégar
+  acns.rappelsLettre[#acns.rappelsLettre](BEL, "Bel Dupont", { { id = 2589, count = 4 } })
+  assert(#t == 3 and t[1].qte == 1, "décompté")
+  acns.rappelsLettre[#acns.rappelsLettre](BEL, "Bel Dupont", { { id = 2589, count = 1 }, { id = 2592, count = 1 } })
+  assert(#t == 1 and t[1].pour == LYR, "à 0, la ligne part ; celles de Lyra restent")
+  acns.rappelsLettre[#acns.rappelsLettre](nil, "Inconnu", { { id = 2589, count = 1 } })
+  assert(#t == 1, "une lettre à un autre que les miens : rien")
+  NegoceDB.aEnvoyer = nil
+end
+print("Négoce : à envoyer, pièces de la lettre OK")
+
 -- Le prix posé (#74) : aligné sous le plafond, au plafond au-dessus, 3 × plancher sans données, jamais sous le plancher.
 NegoceDonnees = nil
 assert(select(1, ns.prixPose(1, 100, nil)) == 100, "personne : le plancher")
