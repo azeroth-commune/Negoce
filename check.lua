@@ -213,6 +213,9 @@ assert(p == 1200 and hors, "au-dessus : le plafond")
 NegoceDonnees.plafond[1] = 500
 p, hors = ns.prixPose(1, 928, 17900)
 assert(p == 928 and hors, "plafond sous le plancher : le plancher")
+-- Un solde (plancher au marchand, 1422) ne baisse pas le plafond de secours : 3 × la revente du lot (9560).
+p, hors = ns.prixPose(10321, 1422, 29999, 9560)
+assert(p == 28680 and hors, "solde : plafond de secours sur la revente, pas sur le plancher abaissé")
 assert(select(1, ns.prixPose(1, 928, 300)) == 928, "marché sous le plancher : au plancher (au-dessus)")
 NegoceDonnees = nil
 print("Négoce : prix posé (plafond) OK")

@@ -333,10 +333,12 @@ end
 
 -- Le prix posé (glossaire : plancher, plafond) : aligné sur le moins cher, jamais au-dessus du plafond ni sous le plancher.
 -- Plafond : celui de Donnees.lua (NegoceDonnees.plafond[id], en cuivre, écrit hors du jeu par Bourselourde), sinon
--- 3 × plancher. horsMarche : le moins cher dépasse le plafond, l'annonce est posée en dessous de lui.
-function ns.prixPose(id, plancher, aligne)
+-- 3 × la revente du lot (revente : facultative, sinon le plancher ; un solde abaisse le plancher au marchand, pas le
+-- plafond). horsMarche : le moins cher dépasse le plafond, l'annonce est posée en dessous de lui.
+function ns.prixPose(id, plancher, aligne, revente)
   if not aligne then return plancher, false end
-  local plafond = math.max(plancher, NegoceDonnees and NegoceDonnees.plafond and NegoceDonnees.plafond[id] or 3 * plancher)
+  local defaut = 3 * math.max(plancher, revente or 0)
+  local plafond = math.max(plancher, NegoceDonnees and NegoceDonnees.plafond and NegoceDonnees.plafond[id] or defaut)
   return math.max(plancher, math.min(aligne, plafond)), aligne > plafond
 end
 
@@ -357,7 +359,7 @@ local function etat(o)
   -- l'écart conseillé du moins cher vu maintenant. Calculée hors du jeu (Donnees.lua, lu au /reload) ; sans elle, tout.
   local dec = marchandise and NegoceDonnees and NegoceDonnees.decoupe and NegoceDonnees.decoupe[o.id]
   if dec and aligne and not m.aMoi then aligne = math.max(1, math.floor(aligne * (1 + dec.e / 100) + 0.5)) end
-  local prix, horsMarche = ns.prixPose(o.id, o.plancher, aligne)
+  local prix, horsMarche = ns.prixPose(o.id, o.plancher, aligne, o.revente)
   local d = { n = n, loc = loc, m = m, marchandise = marchandise, prix = prix, horsMarche = horsMarche, decoupe = dec,
     q = marchandise and math.min(o.reste, n, dec and dec.q or math.huge) or 1, auDessus = m.bas ~= nil and m.bas < o.plancher }
   local notes = {}
@@ -773,7 +775,7 @@ local COLS_LOTS = {
     get = function(o) local b = bas(o) return b and (b / o.plancher - 1) end,
     fmt = function(v, o)
       if v == nil then return "–" end
-      local c = select(2, ns.prixPose(o.id, o.plancher, bas(o))) and "9d9d9d" or v >= 0 and "40ff40" or "ff6060"
+      local c = select(2, ns.prixPose(o.id, o.plancher, bas(o), o.revente)) and "9d9d9d" or v >= 0 and "40ff40" or "ff6060"
       return ("|cff%s%s%d %%|r"):format(c, v >= 0 and "+" or "", math.floor(v * 100 + 0.5))
     end,
     tip = "Le moins cher par rapport au plancher : en vert, il se vend tout de suite au-dessus de la revente ; en gris, il dépasse le plafond (hors marché) : la pose se fait au plafond." },
