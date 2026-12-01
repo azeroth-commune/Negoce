@@ -939,12 +939,12 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         reponseMarchandise(A, { { 180, 20 } })
         local r = lotsAffiches()
         assertEquals(3, #r, "un lot par ordre, l'achat sans ordre n'en est pas un")
-        -- écart décroissant : +20 % (revente 150), −10 % (revente 200), puis le lot sans prix relevé
+        -- écart au prix payé, décroissant : +80 % (payé 100), +50 % (payé 120), puis le lot sans prix relevé
         assertEquals(150, r[1].item.revente)
         assertEquals("25", r[1].cells[2]:GetText())
         assertEquals(AzerothCommune.ArgentCourt(100), r[1].cells[3]:GetText(), "payé à l'unité")
         assertEquals(AzerothCommune.ArgentCourt(180), r[1].cells[5]:GetText(), "le moins cher")
-        assertEquals("|cff40ff40+20 %|r", r[1].cells[6]:GetText())
+        assertEquals("|cff40ff40+80 %|r", r[1].cells[6]:GetText())
         assertEquals("Poser 25", texteBouton(r[1]))
         assertEquals(200, r[2].item.revente)
         assertEquals("Poser 10", texteBouton(r[2]))
@@ -1055,7 +1055,7 @@ test("V= sur l'objet d'un lot : plancher de la séance, sa quantité, pas de dou
         reponseMarchandise(A, { { 120, 20 } })
         local r = lotsAffiches()
         assertEquals(1, #r)
-        assertEquals("|cffff9933" .. AzerothCommune.ArgentCourt(100) .. "|r", r[1].cells[4]:GetText(), "plancher de la séance, en orange")
+        assertEquals("|cffff9933" .. AzerothCommune.ArgentCourt(150) .. "|r", r[1].cells[4]:GetText(), "la revente du lot, en orange : la séance la remplace")
         assertEquals("25", r[1].cells[2]:GetText(), "le reste du lot")
         assertEquals("Poser 5", texteBouton(r[1]), "la quantité de la séance")
         r[1].cells[#r[1].cells]:Click()

@@ -766,19 +766,19 @@ local COLS_LOTS = {
     tip = "Ce qui reste à vendre du lot, sur ce qui a été acheté." },
   { key = "paye", title = "Payé", w = 62, align = "RIGHT", get = function(o) return o.paye end,
     fmt = function(v) return lib.ArgentCourt(math.floor(v + 0.5)) end, tip = "Prix d'achat à l'unité." },
-  { key = "revente", title = "Revente", w = 62, align = "RIGHT", get = function(o) return o.plancher end,
+  { key = "revente", title = "Revente", w = 62, align = "RIGHT", get = function(o) return o.revente end,
     fmt = function(v, o) return o.seance and ("|cffff9933%s|r"):format(lib.ArgentCourt(v)) or lib.ArgentCourt(v) end,
-    tip = "Le plancher du lot : jamais vendu au-dessous. En orange, celui de la séance (solder, remettre au niveau du jour)." },
+    tip = "La revente notée à l'achat : le plancher du lot. En orange, la séance la remplace (solder, remettre au niveau du jour) : plancher dans la bulle." },
   { key = "bas", title = "Moins cher", w = 60, align = "RIGHT", get = bas,
     fmt = function(v) return v and lib.ArgentCourt(v) or "–" end, tip = "Le moins cher en vente à l'HV, relevé à l'ouverture." },
   { key = "ecart", title = "Écart", w = 46, align = "RIGHT",
-    get = function(o) local b = bas(o) return b and (b / o.plancher - 1) end,
+    get = function(o) local b = bas(o) return b and (b / o.paye - 1) end,
     fmt = function(v, o)
       if v == nil then return "–" end
       local c = select(2, ns.prixPose(o.id, o.plancher, bas(o), o.revente)) and "9d9d9d" or v >= 0 and "40ff40" or "ff6060"
       return ("|cff%s%s%d %%|r"):format(c, v >= 0 and "+" or "", math.floor(v * 100 + 0.5))
     end,
-    tip = "Le moins cher par rapport au plancher : en vert, il se vend tout de suite au-dessus de la revente ; en gris, il dépasse le plafond (hors marché) : la pose se fait au plafond." },
+    tip = "Le moins cher par rapport au prix payé : en vert, vendre maintenant rapporte, en rouge, c'est une perte ; en gris, il dépasse le plafond (hors marché) : la pose se fait au plafond." },
   { key = "age", title = "Âge", w = 42, align = "RIGHT", get = function(o) return time() - o.t0 end,
     fmt = function(_, o) return age(o.t0) end, tip = "Depuis le premier achat (pas de coupe au creux avant 72 h)." },
   { key = "bouton", title = "", w = 110, button = function(o) return (etatLot(o)) end,
