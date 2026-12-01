@@ -135,7 +135,7 @@ _Avoid_: réserve (le fond de roulement de Mécréant)
 ### La Surveillance
 
 **Surveillance**:
-Les objets que le joueur veut pour lui (équipement, composants), chacun pour un perso et en une quantité : ceux ajoutés à la main et les Besoins des projets tenus de Composants, chaque ligne disant d'où elle vient. Une seule pour le compte, visible à l'HV sur tous les persos ; rien à voir avec l'achat-revente.
+Les objets que le joueur veut pour lui (équipement, composants), chacun pour un perso et en une quantité : ceux ajoutés à la main et ce que les projets de Composants pas finis restent à acheter (leurs Besoins), chaque ligne disant d'où elle vient. Une seule pour le compte, visible à l'HV sur tous les persos ; rien à voir avec l'achat-revente.
 _Avoid_: watchlist, sniper, liste de souhaits
 
 **Seuil**:
