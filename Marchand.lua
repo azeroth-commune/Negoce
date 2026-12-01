@@ -217,7 +217,7 @@ local function envoyer(id)
   if not loc then
     local enLot = false
     for _, o in pairs(lotsVus) do if o.id == id then enLot = true end end
-    if not (aAcheter(id) or enLot or ns.surveille(id)) then return false end
+    if not (aAcheter(id) or enLot or ns.voulu(id)) then return false end
     -- ponytail: clé par id (niveau d'objet 0) : un équipement peut ne rien rendre ; sa clé complète si ça se voit en jeu.
     C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), TRI, true)
     return true
@@ -279,6 +279,7 @@ local function rechercher(id, devant)
     for _, o in ipairs(aVendre()) do if o.reste > 0 then rechercher(o.id) end end
     for _, o in ipairs(achats()) do if aAcheter(o.id) then rechercher(o.id) end end
     for _, l in ipairs(ns.surveillance()) do rechercher(l.id) end
+    for _, l in ipairs(ns.lignesProjets()) do rechercher(l.id) end
     return
   end
   if id == enCours then return end
@@ -291,7 +292,7 @@ ns.rechercher = rechercher
 local function surReponse(id, m)
   for _, o in ipairs(aVendre()) do if o.id == id then marche[id] = m end end
   for _, o in ipairs(achats()) do if o.id == id then marche[id] = m end end
-  if ns.surveille(id) then marche[id] = m end
+  if ns.voulu(id) then marche[id] = m end
   if id == enCours then enCours = nil end
   rafraichir()
   pompe() -- la recherche suivante, sans attendre AUCTION_HOUSE_THROTTLED_SYSTEM_READY
@@ -466,11 +467,15 @@ local function compter(cle)
   local e = envoyes[cle]
   if not e then return end
   envoyes[cle], e.o.reste = nil, math.max(0, e.o.reste - e.q)
-  local l = e.o.ligne -- achat pour soi : la ligne descend ; à 0, retirée (les lignes gardées sont toutes « à la main »)
+  -- achat pour soi : la ligne à la main descend ; à 0, retirée. Une ligne de projet, non : elle descend d'elle-même
+  -- (Composants compte l'achat au courrier).
+  local l = e.o.ligne
   if l then
     if not e.lu then soiCompte[l.id] = GetTime() end
-    l.qte = math.max(0, l.qte - e.q)
-    if l.qte == 0 then ns.retirerSurveillance(l) end
+    if not l.projet then
+      l.qte = math.max(0, l.qte - e.q)
+      if l.qte == 0 then ns.retirerSurveillance(l) end
+    end
   end
   rechercher(e.o.id, true)
 end
@@ -684,6 +689,7 @@ function rafraichir()
   f.lotsVide:SetShown(#ls == 0)
   local surv = {}
   for i, l in ipairs(ns.surveillance()) do surv[i] = l end -- une copie : le tableau trie la liste qu'il reçoit
+  for _, l in ipairs(ns.lignesProjets()) do surv[#surv + 1] = l end -- relues de Composants à chaque fois
   f.surv:SetData(surv)
   f.survVide:SetShown(#surv == 0)
   local y, i = 0, 0
@@ -835,6 +841,7 @@ end
 
 -- L'onglet Surveillance (Negoce#83) : une ligne par objet surveillé, ses propres boutons, rien des lots ni des ordres.
 -- Le bouton d'état fait l'achat pour soi (Negoce#84) ; Retirer : son bouton ; quantité, perso, prix fixé : clic droit.
+-- Les lignes de projet (Negoce#87, Surveillance.lua) : ni Retirer ni clic droit, Composants les tient.
 local function nomPerso(guid) local p = lib.Personnage(guid) return p and p.nom or "?" end
 -- Les persos du compte relevés par le socle (inventaires), le connecté toujours compris.
 local function persos()
@@ -916,12 +923,12 @@ local COLS_SURV = {
   { key = "objet", title = "Objet", w = 160, extensible = true, asc = true, get = function(l) return ns.nomObjet(l.id) end,
     icon = function(l) return C_Item.GetItemIconByID(l.id) or 134400 end },
   { key = "pour", title = "Pour", w = 90, asc = true, get = function(l) return nomPerso(l.pour) end },
-  { key = "origine", title = "Origine", w = 64, get = function() return "à la main" end },
+  { key = "origine", title = "Origine", w = 84, asc = true, get = function(l) return l.projet or "à la main" end },
   { key = "qte", title = "Qté", w = 34, align = "RIGHT", get = function(l) return l.qte end },
   { key = "prix", title = "Prix fixé", w = 62, align = "RIGHT", get = function(l) return l.prix end,
     fmt = function(v) return v and lib.ArgentCourt(v) or "–" end, tip = "Le prix fixé à la main (clic droit sur la ligne)." },
   { key = "bouton", title = "", w = 170, button = etatSurveillance, click = function(l) acheter(ordreSoi(l)) end },
-  { key = "retirer", title = "", w = 64, button = function() return "Retirer" end, click = function(l) ns.retirerSurveillance(l) end },
+  { key = "retirer", title = "", w = 64, button = function(l) return not l.projet and "Retirer" or nil end, click = function(l) ns.retirerSurveillance(l) end },
 }
 local function bulleSurveillance(l, tip)
   tip:SetItemByID(l.id)
@@ -932,7 +939,8 @@ local function bulleSurveillance(l, tip)
   if o.bas then tip:AddLine(("Moins cher en vente : %s ; prix max d'un clic : %s"):format(lib.Argent(o.bas), lib.Argent(o.prixMax)), 1, 1, 1, true) end
   if raisons[o] then tip:AddLine(raisons[o], 1, 0.82, 0, true) end
   tip:AddLine("Achat pour soi : au Journal, jamais dans un lot.", 0.8, 0.8, 0.8)
-  tip:AddLine("Clic droit : quantité, perso, prix fixé.", 0.8, 0.8, 0.8)
+  if l.projet then tip:AddLine(("Il manque au projet « %s » de Composants."):format(l.projet), 0.8, 0.8, 0.8, true)
+  else tip:AddLine("Clic droit : quantité, perso, prix fixé.", 0.8, 0.8, 0.8) end
 end
 
 local function construire()
@@ -969,7 +977,7 @@ local function construire()
   f.surv, largeur = lib.Tableau(f.vueSurv, COLS_SURV, { store = NegoceDB.sort, name = "surveillance", sort = "objet",
     bottom = 14, rowH = 22, tooltip = bulleSurveillance,
     onClick = function(l, bouton)
-      if bouton == "RightButton" then menuSurveillance(l) else HandleModifiedItemClick(lienObjet(l.id)) end
+      if bouton == "RightButton" then if not l.projet then menuSurveillance(l) end else HandleModifiedItemClick(lienObjet(l.id)) end
     end })
   f:SetWidth(math.max(f:GetWidth(), largeur + 50))
   f.survVide = f.vueSurv:CreateFontString(nil, "OVERLAY", "GameFontDisable")
