@@ -30,9 +30,22 @@ local function ordres() local p = perso() return p and p.ordres or {} end
 local function achats() local p = perso() return p and p.achats or {} end
 -- Un ordre d'achat vaut 12 h après son collage (glossaire : prix max) ; au-delà, ses achats ne feraient plus partie d'un lot.
 local function expire() local p = perso() return time() - (p and p.achatsColles or 0) > 12 * 3600 end
+-- Achats envoyés au jeu (PlaceBid, ou Confirmer d'une marchandise) : comptés quand le jeu les confirme, même après une erreur
+-- étrangère, la fermeture de l'HV ou un nouveau collage ; d'ici là (60 s au plus), retirés de ce qui reste à acheter.
+local envoyes = {} -- auctionID, ou "marchandise" → { o, q, t, lu = le Journal l'a vu }
+local soiCompte = {} -- id → GetTime() : achat pour soi compté par nous avant que le Journal ne l'ait lu
 -- La revente et l'instant du collage de l'ordre d'achat encore valable de cet objet (le Journal les note sur l'achat
--- confirmé : glossaire, lot), ou nil : pas d'ordre, ou expiré.
+-- confirmé : glossaire, lot), ou nil : pas d'ordre, ou expiré. Un achat envoyé depuis la Surveillance : nil, nil, true
+-- (achat pour soi, jamais de lot, même avec un ordre valable du même objet).
+-- Le rappel du socle (le Journal) et notre compter() entendent le même événement, dans un ordre qu'on ne choisit pas :
+-- l'achat pour soi est lu dans envoyes, ou, déjà compté, dans soiCompte (lu une fois).
 function ns.ordreAchat(id)
+  for _, e in pairs(envoyes) do
+    if e.o.soi and e.o.id == id and GetTime() - e.t < 60 then e.lu = true; return nil, nil, true end
+  end
+  local t = soiCompte[id]
+  soiCompte[id] = nil
+  if t and GetTime() - t < 60 then return nil, nil, true end
   if expire() then return nil end
   for _, o in ipairs(achats()) do if o.id == id then return o.revente, perso().achatsColles end end
 end
@@ -444,9 +457,6 @@ end
 -- pourquoi (dit dans la bulle).
 local EXPIRE = "expiré : relance la séance"
 local raisons = {} -- ordre → pourquoi le dernier achat n'a pas abouti (devis annulé…), dit dans la bulle jusqu'au clic suivant
--- Achats envoyés au jeu (PlaceBid, ou Confirmer d'une marchandise) : comptés quand le jeu les confirme, même après une erreur
--- étrangère, la fermeture de l'HV ou un nouveau collage ; d'ici là (60 s au plus), retirés de ce qui reste à acheter.
-local envoyes = {} -- auctionID, ou "marchandise" → { o, q, t }
 local function enVol(o)
   local n = 0
   for _, e in pairs(envoyes) do if e.o == o and GetTime() - e.t < 60 then n = n + e.q end end
@@ -456,6 +466,12 @@ local function compter(cle)
   local e = envoyes[cle]
   if not e then return end
   envoyes[cle], e.o.reste = nil, math.max(0, e.o.reste - e.q)
+  local l = e.o.ligne -- achat pour soi : la ligne descend ; à 0, retirée (les lignes gardées sont toutes « à la main »)
+  if l then
+    if not e.lu then soiCompte[l.id] = GetTime() end
+    l.qte = math.max(0, l.qte - e.q)
+    if l.qte == 0 then ns.retirerSurveillance(l) end
+  end
   rechercher(e.o.id, true)
 end
 local function etatAchat(o)
@@ -466,7 +482,7 @@ local function etatAchat(o)
     return attente.marchandise and not attente.devis and "Devis..." or "Achat..."
   end
   if o.reste <= 0 then return FAIT end
-  if expire() then return EXPIRE end
+  if not o.soi and expire() then return EXPIRE end
   local reste = o.reste - enVol(o)
   if reste <= 0 then return "Achat..." end
   local m = marche[o.id]
@@ -510,7 +526,7 @@ local function etatAchat(o)
   if GetMoney() < d.total then
     return "pas assez d'or", nil, nil, ("Il faut %s, tu as %s."):format(lib.Argent(d.total), lib.Argent(GetMoney()))
   end
-  return ("Acheter %d à %s (%d / %d)"):format(d.q, lib.Argent(a.prix), o.reste, o.qte), d
+  return ("Acheter %d à %s"):format(d.q, lib.Argent(a.prix)) .. (o.soi and "" or (" (%d / %d)"):format(o.reste, o.qte)), d
 end
 
 -- Retour au clic 1 : l'achat en attente est abandonné (le devis annulé : n'achète rien), l'objet recherché à nouveau.
@@ -818,8 +834,7 @@ local function bulleLot(o, tip)
 end
 
 -- L'onglet Surveillance (Negoce#83) : une ligne par objet surveillé, ses propres boutons, rien des lots ni des ordres.
--- Le bouton d'état donne le moins cher du moment devant l'HV ; il n'achète pas encore (l'achat pour soi : Negoce#84),
--- son texte est donc grisé et son clic ne fait rien. Retirer : son bouton ; quantité, perso, prix fixé : clic droit.
+-- Le bouton d'état fait l'achat pour soi (Negoce#84) ; Retirer : son bouton ; quantité, perso, prix fixé : clic droit.
 local function nomPerso(guid) local p = lib.Personnage(guid) return p and p.nom or "?" end
 -- Les persos du compte relevés par le socle (inventaires), le connecté toujours compris.
 local function persos()
@@ -828,11 +843,31 @@ local function persos()
   for g in pairs(d and d.persos or {}) do if not vus[g] then vus[g] = true; t[#t + 1] = g end end
   return t
 end
-local function etatSurveillance(l)
+-- L'achat pour soi passe par le mécanisme des ordres d'achat, sous un « ordre » propre à la ligne (le même objet Lua d'une
+-- fois à l'autre : l'achat en attente le reconnaît), soi = true : pas d'expiration, rien au lot. Prix max d'un clic =
+-- max(seuil effectif, moins cher du moment hors les miens), figé à la dernière réponse de l'HV (le devis est contrôlé
+-- contre lui) ; seuil effectif = le prix fixé, sinon le seuil calculé (Donnees.lua, Negoce#85), sinon aucun.
+local soi = setmetatable({}, { __mode = "k" })
+local function seuil(l) return l.prix or NegoceDonnees and NegoceDonnees.seuil and NegoceDonnees.seuil[l.id] end
+local function ordreSoi(l)
+  local o = soi[l] or { id = l.id, soi = true, ligne = l }
+  soi[l], o.qte, o.reste = o, l.qte, l.qte
   local m = marche[l.id]
-  if not m then return GRIS:format("Recherche...") end
-  if not m.bas then return GRIS:format("rien en vente") end
-  return GRIS:format(lib.Argent(m.bas))
+  if m then
+    o.bas = nil
+    for _, x in ipairs(m.annonces) do if not x.aMoi and x.q > (x.miens or 0) then o.bas = x.prix; break end end
+    o.prixMax = o.bas and math.max(seuil(l) or 0, o.bas)
+  end
+  return o
+end
+-- Le bouton : l'état de l'achat ; vert sous le seuil (ou à lui), neutre au-dessus (le seuil alerte, il ne bloque pas),
+-- grisé sans achat possible.
+local function etatSurveillance(l)
+  local o = ordreSoi(l)
+  local texte, d, suite = etatAchat(o)
+  if not d then return GRIS:format(texte:find("^rien sous") and "rien en vente" or texte) end
+  local s = seuil(l)
+  return not suite and s and o.bas <= s and ("|cff40ff40%s|r"):format(texte) or texte
 end
 -- Saisie d'un nombre pour une ligne : quantité (entier ≥ 1) ou prix fixé (en pièces d'or, décimales permises ; vide ou
 -- 0 : plus de prix fixé).
@@ -885,7 +920,7 @@ local COLS_SURV = {
   { key = "qte", title = "Qté", w = 34, align = "RIGHT", get = function(l) return l.qte end },
   { key = "prix", title = "Prix fixé", w = 62, align = "RIGHT", get = function(l) return l.prix end,
     fmt = function(v) return v and lib.ArgentCourt(v) or "–" end, tip = "Le prix fixé à la main (clic droit sur la ligne)." },
-  { key = "bouton", title = "", w = 120, button = etatSurveillance, click = function() end },
+  { key = "bouton", title = "", w = 170, button = etatSurveillance, click = function(l) acheter(ordreSoi(l)) end },
   { key = "retirer", title = "", w = 64, button = function() return "Retirer" end, click = function(l) ns.retirerSurveillance(l) end },
 }
 local function bulleSurveillance(l, tip)
@@ -893,8 +928,10 @@ local function bulleSurveillance(l, tip)
   tip:AddLine(" ")
   tip:AddLine(("Surveillé pour %s, %d voulu(s)%s."):format(nomPerso(l.pour), l.qte,
     l.prix and (", prix fixé " .. lib.Argent(l.prix)) or ""), 1, 0.82, 0, true)
-  local m = marche[l.id]
-  if m and m.bas then tip:AddLine("Moins cher en vente : " .. lib.Argent(m.bas), 1, 1, 1) end
+  local o = ordreSoi(l)
+  if o.bas then tip:AddLine(("Moins cher en vente : %s ; prix max d'un clic : %s"):format(lib.Argent(o.bas), lib.Argent(o.prixMax)), 1, 1, 1, true) end
+  if raisons[o] then tip:AddLine(raisons[o], 1, 0.82, 0, true) end
+  tip:AddLine("Achat pour soi : au Journal, jamais dans un lot.", 0.8, 0.8, 0.8)
   tip:AddLine("Clic droit : quantité, perso, prix fixé.", 0.8, 0.8, 0.8)
 end
 

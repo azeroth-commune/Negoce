@@ -1176,12 +1176,14 @@ test("Surveillance : à l'HV hors perso de négoce, le moins cher sur le bouton,
         dits(function() HandleModifiedItemClick(lien(C)); HandleModifiedItemClick(lien(A)) end)
         mode(false)
         monde({}, {}) -- rien dans les sacs : les objets surveillés se cherchent quand même
+        bouchon(C_Item, "GetItemMaxStackSizeByID", function() return 1 end)
+        bouchon(_G, "GetMoney", function() return 1000000 end)
         hv(true)
         assertTrue(NegoceMarchandFrame.vueSurv:IsShown(), "l'onglet Surveillance")
         assertEquals(C, requetes[1], "cherché par son id")
         assertEquals("|cff9d9d9dRecherche...|r", survLigne(C).cells[6]:GetText())
         reponseObjet(C, { { 870, 1, false, 77 }, { 950, 1 } })
-        assertEquals("|cff9d9d9d" .. P(870) .. "|r", survLigne(C).cells[6]:GetText(), "le moins cher, grisé (achat : #84)")
+        assertEquals("Acheter 1 à " .. P(870), survLigne(C).cells[6]:GetText(), "sans seuil : au moins cher, neutre (#84)")
         pret()
         assertEquals(A, requetes[2])
         reponseMarchandise(A, {})
@@ -1232,4 +1234,105 @@ test("Surveillance : sur le perso de négoce, un onglet à part, sans les bouton
     assertTrue(f.coller:IsShown() and not f.vueSurv:IsShown())
     hv(false)
     mode(false)
+end)
+
+---------------------------------------------------------------------------------------------------
+-- L'achat pour soi (#84) : le bouton de la ligne achète par le mécanisme des ordres d'achat ; au Journal par le rappel du
+-- socle (ses crochets gardés sous nos bouchons), marqué « pour soi », jamais un lot, même avec un ordre valable du même objet.
+-- (La confirmation du simulateur annonce l'achat réussi d'elle-même, avant que le socle ne l'ait retenu : le rappel du
+-- socle vient alors après notre compte, à l'événement suivant ; les deux ordres sont ainsi couverts.)
+local function survBouton(id) local r = survLigne(id) return r and r.cells[6] end
+local function dernierAchat(id)
+    for i = #NegoceDB.ledger, 1, -1 do local e = NegoceDB.ledger[i]; if e.kind == "achat_hv" and e.id == id then return e end end
+end
+
+test("achat pour soi, objet à l'unité : prix max = max(prix fixé, moins cher), la ligne descend puis part, aucun lot (#84)", function()
+    local moi, journal = UnitGUID("player"), NegoceDB.ledger
+    local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
+        NegoceDB.ledger = {}
+        NegoceDB.surveillance = { { id = C, qte = 2, pour = moi, prix = 800, ajout = time() } }
+        local avant = C_AuctionHouse.PlaceBid -- avec le crochet du socle : l'achat confirmé passe par son rappel
+        preparerAchat(("NEGOCE2 A=%d:5:900:1800"):format(C)) -- un ordre d'achat valable du même objet
+        bouchon(C_AuctionHouse, "PlaceBid", function(id, montant) bids[#bids + 1] = { id, montant }; avant(id, montant) end)
+        NegoceMarchandFrame.Tabs[3]:Click()
+        assertEquals(C, requetes[1])
+        reponseObjet(C, { { 850, 1, false, 77 }, { 870, 1, false, 78 } })
+        assertEquals("Acheter 1 à " .. P(850), survBouton(C):GetText(), "au-dessus du prix fixé : neutre, cliquable")
+        survBouton(C):Click()
+        assertEquals(1, #bids, "un clic, un appel")
+        assertEquals(77, bids[1][1])
+        assertEquals(850, bids[1][2], "le moins cher, jamais au-dessus de max(seuil, moins cher)")
+        FireEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 77)
+        assertEquals(1, NegoceDB.surveillance[1].qte, "la ligne descend à l'achat confirmé")
+        local e = dernierAchat(C)
+        assertNotNil(e, "au Journal")
+        assertEquals(-850, e.money)
+        assertTrue(e.soi, "marqué pour soi")
+        assertNil(e.revente, "pas de revente, même avec un ordre valable")
+        pret()
+        reponseObjet(C, { { 780, 1, false, 79 } })
+        assertEquals("|cff40ff40Acheter 1 à " .. P(780) .. "|r", survBouton(C):GetText(), "sous le prix fixé : vert")
+        survBouton(C):Click()
+        FireEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 79)
+        assertEquals(0, #NegoceDB.surveillance, "à 0, la ligne à la main est retirée")
+        assertNil(survLigne(C))
+        assertTrue(dernierAchat(C).soi)
+        NegoceMarchandFrame.Tabs[2]:Click()
+        assertEquals("5", ligne(C).qte:GetText(), "l'ordre d'achat n'a pas bougé")
+        NegoceMarchandFrame.Tabs[1]:Click()
+        assertEquals(0, #lotsAffiches(), "aucun lot")
+    end)
+    NegoceDB.ledger, NegoceDB.surveillance = journal, nil
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
+test("achat pour soi, marchandise : seuil calculé, devis contrôlé contre q × prix max, Confirmer, au Journal pour soi (#84)", function()
+    local moi, journal = UnitGUID("player"), NegoceDB.ledger
+    local ok, err = pcall(function()
+        NegoceDB.ledger = {}
+        NegoceDB.surveillance = { { id = E, qte = 10, pour = moi, ajout = time() } }
+        local start, confirm = C_AuctionHouse.StartCommoditiesPurchase, C_AuctionHouse.ConfirmCommoditiesPurchase
+        marchandises(("NEGOCE2 A=%d:10:100:200"):format(E)) -- un ordre d'achat valable du même objet
+        -- les crochets du socle (le devis retenu, l'achat compté), sans les appels du simulateur derrière eux
+        bouchon(C_AuctionHouse, "StartCommoditiesPurchase", function(id, q) starts[#starts + 1] = { id, q }; pcall(start, id, q) end)
+        NegoceDonnees = { seuil = { [E] = 100 } } -- rendu par finir()
+        NegoceMarchandFrame.Tabs[3]:Click()
+        reponseMarchandise(E, COURS)
+        -- prix max = max(100, 90) : 4 à 90 et 3 à 100, pas les miennes ni celles à 120 ; sous le seuil : vert
+        assertEquals("|cff40ff40Acheter 7 à ≤ " .. P(100) .. "|r", survBouton(E):GetText())
+        survBouton(E):Click()
+        assertEquals(1, #starts)
+        assertEquals(7, starts[1][2])
+        FireEvent("COMMODITY_PRICE_UPDATED", 110, 701) -- > 7 × 100
+        assertEquals(1, annulations, "devis au-dessus de q × prix max : annulé")
+        assertEquals(0, #confirms)
+        pret()
+        reponseMarchandise(E, COURS)
+        survBouton(E):Click()
+        FireEvent("COMMODITY_PRICE_UPDATED", 95, 665)
+        assertEquals("Confirmer 7 pour " .. P(665), survBouton(E):GetText())
+        bouchon(C_AuctionHouse, "ConfirmCommoditiesPurchase", function(id, q) confirms[#confirms + 1] = { id, q }; pcall(confirm, id, q) end)
+        survBouton(E):Click()
+        assertEquals(1, #confirms)
+        FireEvent("COMMODITY_PURCHASE_SUCCEEDED")
+        assertEquals(3, NegoceDB.surveillance[1].qte, "la ligne descend")
+        local e = dernierAchat(E)
+        assertNotNil(e, "au Journal")
+        assertEquals(7, e.qty)
+        assertTrue(e.soi, "marqué pour soi")
+        assertNil(e.revente)
+        NegoceMarchandFrame.Tabs[2]:Click()
+        assertEquals("10", ligne(E).qte:GetText(), "l'ordre d'achat n'a pas bougé")
+        -- sans seuil : prix max = le moins cher du moment, neutre
+        NegoceDonnees = nil
+        NegoceMarchandFrame.Tabs[3]:Click()
+        pret()
+        reponseMarchandise(E, { { 90, 4 }, { 120, 50 } })
+        assertEquals("Acheter 3 à ≤ " .. P(90), survBouton(E):GetText())
+    end)
+    NegoceDB.ledger, NegoceDB.surveillance = journal, nil
+    finir()
+    assertEquals("ok", ok and "ok" or tostring(err))
 end)
