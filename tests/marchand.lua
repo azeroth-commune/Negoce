@@ -1336,3 +1336,77 @@ test("achat pour soi, marchandise : seuil calculé, devis contrôlé contre q ×
     finir()
     assertEquals("ok", ok and "ok" or tostring(err))
 end)
+
+---------------------------------------------------------------------------------------------------
+-- Les lignes de projet (#87) : ce qui manque aux projets de Composants (Composants.AAcheter, bouchonné ici), relu à chaque
+-- rafraîchissement ; origine = le projet, pour = le perso connecté, ni Retirer ni menu ; l'achat pour soi ne la retire
+-- pas (elle descend quand Composants compte l'achat) ; la liste du moment dans NegoceDB.surveillanceProjets.
+test("lignes de projet : origine le projet, sans Retirer ni menu, l'achat ne la retire pas, elle part avec le besoin (#87)", function()
+    local moi, journal = UnitGUID("player"), NegoceDB.ledger
+    local ok, err = pcall(function()
+        assertNotNil(Composants, "Composants chargé avec le Négoce")
+        NegoceDonnees = nil -- rendu par finir()
+        NegoceDB.ledger = {}
+        NegoceDB.surveillance = { { id = C, qte = 1, pour = moi, ajout = time() } } -- le même objet, aussi à la main
+        local besoins = { { projet = "Épée de bronze", id = C, qte = 2 }, { projet = "Épée de bronze", id = A, qte = 5 } }
+        bouchon(Composants, "AAcheter", function() return besoins end)
+        mode(false)
+        monde({}, {})
+        bouchon(C_Item, "GetItemMaxStackSizeByID", function() return 1 end)
+        bouchon(_G, "GetMoney", function() return 1000000 end)
+        local bids = {}
+        local avant = C_AuctionHouse.PlaceBid
+        bouchon(C_AuctionHouse, "PlaceBid", function(id, montant) bids[#bids + 1] = { id, montant }; avant(id, montant) end)
+        hv(true)
+        local function projet(id)
+            for _, r in ipairs(survAffichees()) do if r.item.id == id and r.item.projet then return r end end
+        end
+        assertEquals(3, #survAffichees(), "deux lignes de projet et la ligne à la main du même objet")
+        local r = projet(C)
+        assertNotNil(r, "la ligne de projet")
+        assertEquals("Épée de bronze", r.cells[3]:GetText(), "origine : le projet")
+        assertEquals("2", r.cells[4]:GetText())
+        assertEquals(AzerothCommune.Personnage().nom, r.cells[2]:GetText(), "pour le perso connecté")
+        assertTrue(not r.cells[7]:IsShown(), "pas de Retirer")
+        for _, x in ipairs(survAffichees()) do
+            if x.item.id == C and not x.item.projet then assertTrue(x.cells[7]:IsShown(), "la ligne à la main garde Retirer") end
+        end
+        local menus = 0
+        bouchon(MenuUtil, "CreateContextMenu", function() menus = menus + 1 end)
+        r:GetScript("OnMouseUp")(r, "RightButton")
+        assertEquals(0, menus, "pas de menu de modification")
+        local s = NegoceDB.surveillanceProjets
+        assertEquals(2, #s, "la liste du moment, pour l'atelier")
+        assertEquals("Épée de bronze", s[1].projet)
+        assertEquals(C, s[1].id)
+        assertEquals(2, s[1].qte)
+        -- l'achat pour soi depuis la ligne de projet : au Journal pour soi, ni la table à la main ni la ligne ne bougent
+        -- (une recherche du test précédent peut être encore en cours : on y répond, rien en vente)
+        for _ = 1, 3 do
+            local id = requetes[#requetes]
+            if id == C then break end
+            if id then reponseObjet(id, {}) else pret() end
+        end
+        assertEquals(C, requetes[#requetes], "cherché par son id : " .. table.concat(requetes, ","))
+        reponseObjet(C, { { 850, 1, false, 77 } })
+        r = projet(C)
+        assertEquals("Acheter 1 à " .. P(850), r.cells[6]:GetText())
+        r.cells[6]:Click()
+        assertEquals(1, #bids, "un clic, un appel")
+        FireEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 77)
+        assertTrue(dernierAchat(C) and dernierAchat(C).soi, "au Journal, pour soi")
+        assertEquals(1, #NegoceDB.surveillance, "la table à la main intacte")
+        assertEquals(1, NegoceDB.surveillance[1].qte)
+        assertEquals("2", projet(C).cells[4]:GetText(), "la ligne de projet attend Composants")
+        -- Composants l'a compté (réuni) : la ligne part d'elle-même au rafraîchissement suivant
+        besoins = { { projet = "Épée de bronze", id = A, qte = 5 } }
+        reponseObjet(C, {}) -- la recherche relancée après l'achat : un rafraîchissement
+        assertNil(projet(C), "réunie : plus de ligne de projet")
+        assertEquals(C, NegoceDB.surveillance[1].id, "la ligne à la main reste")
+        assertEquals(2, #survAffichees())
+        assertEquals(1, #NegoceDB.surveillanceProjets)
+    end)
+    NegoceDB.ledger, NegoceDB.surveillance, NegoceDB.surveillanceProjets = journal, nil, nil
+    finir()
+    assertEquals("ok", ok and "ok" or tostring(err))
+end)
