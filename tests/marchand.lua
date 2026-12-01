@@ -943,12 +943,13 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         reponseMarchandise(A, { { 180, 20 } })
         local r = lotsAffiches()
         assertEquals(3, #r, "un lot par ordre, l'achat sans ordre n'en est pas un")
-        -- écart au prix payé, décroissant : +80 % (payé 100), +50 % (payé 120), puis le lot sans prix relevé
+        -- écart à la revente, décroissant : +20 % (revente 150), −10 % jaune (revente 200, payé 120), puis le lot sans prix relevé
         assertEquals(150, r[1].item.revente)
         assertEquals("25", r[1].cells[2]:GetText())
         assertEquals(AzerothCommune.ArgentCourt(100), r[1].cells[3]:GetText(), "payé à l'unité")
         assertEquals(AzerothCommune.ArgentCourt(180), r[1].cells[5]:GetText(), "le moins cher")
-        assertEquals("|cff40ff40+80 %|r", r[1].cells[6]:GetText())
+        assertEquals("|cff40ff40+20 %|r", r[1].cells[6]:GetText())
+        assertEquals("|cffffd100-10 %|r", r[2].cells[6]:GetText(), "sous la revente, au-dessus du prix payé : attendre")
         assertEquals("Poser 25", texteBouton(r[1]))
         assertEquals(200, r[2].item.revente)
         assertEquals("Poser 10", texteBouton(r[2]))

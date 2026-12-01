@@ -775,13 +775,14 @@ local COLS_LOTS = {
   { key = "bas", title = "Moins cher", w = 60, align = "RIGHT", get = bas,
     fmt = function(v) return v and lib.ArgentCourt(v) or "–" end, tip = "Le moins cher en vente à l'HV, relevé à l'ouverture." },
   { key = "ecart", title = "Écart", w = 46, align = "RIGHT",
-    get = function(o) local b = bas(o) return b and (b / o.paye - 1) end,
+    get = function(o) local b = bas(o) return b and (b / o.revente - 1) end,
     fmt = function(v, o)
       if v == nil then return "–" end
-      local c = select(2, ns.prixPose(o.id, o.plancher, bas(o), o.revente)) and "9d9d9d" or v >= 0 and "40ff40" or "ff6060"
+      local c = select(2, ns.prixPose(o.id, o.plancher, bas(o), o.revente)) and "9d9d9d" or v >= 0 and "40ff40"
+        or bas(o) >= o.paye and "ffd100" or "ff6060"
       return ("|cff%s%s%d %%|r"):format(c, v >= 0 and "+" or "", math.floor(v * 100 + 0.5))
     end,
-    tip = "Le moins cher par rapport au prix payé : en vert, vendre maintenant rapporte, en rouge, c'est une perte ; en gris, il dépasse le plafond (hors marché) : la pose se fait au plafond." },
+    tip = "Le moins cher par rapport à la revente (prix payé + marge). Vert : au-dessus, vendre. Jaune : entre le prix payé et la revente, la marge n'y est pas : attendre. Rouge : sous le prix payé, une perte. Gris : au-dessus du plafond (hors marché), pose au plafond." },
   { key = "age", title = "Âge", w = 42, align = "RIGHT", get = function(o) return time() - o.t0 end,
     fmt = function(_, o) return age(o.t0) end, tip = "Depuis le premier achat (pas de coupe au creux avant 72 h)." },
   { key = "bouton", title = "", w = 110, button = function(o) return (etatLot(o)) end,
