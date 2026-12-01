@@ -132,6 +132,22 @@ _Avoid_: capital, fond de roulement
 L'autre moitié de chaque gain réalisé, retirée du jeu pour de bon.
 _Avoid_: réserve (le fond de roulement de Mécréant)
 
+### La Surveillance
+
+**Surveillance**:
+Les objets que le joueur veut pour lui (équipement, composants), chacun pour un perso et en une quantité : ceux ajoutés à la main et les Besoins des projets tenus de Composants, chaque ligne disant d'où elle vient. Une seule pour le compte, visible à l'HV sur tous les persos ; rien à voir avec l'achat-revente.
+_Avoid_: watchlist, sniper, liste de souhaits
+
+**Seuil**:
+Le prix sous lequel un objet de la Surveillance alerte : le premier quartile des prix les plus bas des 7 jours, ou le prix que le joueur a fixé sur la ligne. N'empêche jamais d'acheter.
+_Avoid_: prix max (l'ordre d'achat), plancher (la vente)
+
+**Alerte**:
+Un objet de la Surveillance mis en vente sous son seuil, ou mis en vente tout court quand il n'a pas assez d'historique ; annoncée une fois par annonce, sur le bureau du PC et dans l'onglet.
+
+**Achat pour soi**:
+Un achat fait depuis la Surveillance : il entre au Journal (donc au stock à coût connu), mais ne fait jamais de lot et ne touche jamais à la mise ; toujours montré à part des lots. Pour un autre perso, il part au courrier.
+
 ## Limites connues
 
 - Le stock à coût connu fait la moyenne quand il mélange du récolté et de l'acheté, et dérive quand des objets partent par courrier ou par échange.
