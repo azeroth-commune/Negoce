@@ -1,5 +1,6 @@
 -- Négoce, mode marchand (CONTEXT.md) : sur le perso de négoce seulement, à l'HV, les ordres de la séance (les ventes en
--- haut, les achats en bas, une seule liste) dans une fenêtre du socle collée à droite de l'HV, ouverte et fermée avec elle. Ailleurs, rien.
+-- haut, les achats en bas, une seule liste) dans une fenêtre du socle collée à droite de l'HV, ouverte et fermée avec elle.
+-- Ailleurs, la même fenêtre ne montre que l'onglet Surveillance (Surveillance.lua), présent aussi sur le perso de négoce.
 -- La séance (tools/negoce.py) imprime la ligne du mode marchand, à sections : « NEGOCE2 V=id:quantité:plancher,… » (vendre),
 -- « NEGOCE2 A=id:quantité:prix max:revente,… » (retenir), ou les deux séparées par une espace (prix à l'unité, en cuivre).
 -- La revente d'un ordre d'achat est celle du lot qu'il fera naître (glossaire : lot) : notée sur chaque achat au Journal.
@@ -203,7 +204,7 @@ local function envoyer(id)
   if not loc then
     local enLot = false
     for _, o in pairs(lotsVus) do if o.id == id then enLot = true end end
-    if not (aAcheter(id) or enLot) then return false end
+    if not (aAcheter(id) or enLot or ns.surveille(id)) then return false end
     -- ponytail: clé par id (niveau d'objet 0) : un équipement peut ne rien rendre ; sa clé complète si ça se voit en jeu.
     C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), TRI, true)
     return true
@@ -264,6 +265,7 @@ local function rechercher(id, devant)
     rechercher(LISTE)
     for _, o in ipairs(aVendre()) do if o.reste > 0 then rechercher(o.id) end end
     for _, o in ipairs(achats()) do if aAcheter(o.id) then rechercher(o.id) end end
+    for _, l in ipairs(ns.surveillance()) do rechercher(l.id) end
     return
   end
   if id == enCours then return end
@@ -271,10 +273,12 @@ local function rechercher(id, devant)
   table.insert(file, devant and 1 or #file + 1, id)
   pompe()
 end
+ns.rechercher = rechercher
 
 local function surReponse(id, m)
   for _, o in ipairs(aVendre()) do if o.id == id then marche[id] = m end end
   for _, o in ipairs(achats()) do if o.id == id then marche[id] = m end end
+  if ns.surveille(id) then marche[id] = m end
   if id == enCours then enCours = nil end
   rafraichir()
   pompe() -- la recherche suivante, sans attendre AUCTION_HOUSE_THROTTLED_SYSTEM_READY
@@ -662,6 +666,10 @@ function rafraichir()
   local ls = lots()
   f.lots:SetData(ls)
   f.lotsVide:SetShown(#ls == 0)
+  local surv = {}
+  for i, l in ipairs(ns.surveillance()) do surv[i] = l end -- une copie : le tableau trie la liste qu'il reçoit
+  f.surv:SetData(surv)
+  f.survVide:SetShown(#surv == 0)
   local y, i = 0, 0
   for _, s in ipairs({ { f.titreV, ordresSeance() }, { f.titreA, achats() } }) do
     local titre, liste = s[1], s[2]
@@ -698,13 +706,17 @@ function rafraichir()
 end
 ns.rafraichirMarchand = rafraichir
 
--- Les deux onglets (Negoce#57) : 1 = Lots en cours, 2 = Séance.
-local LOTS, SEANCE = 1, 2
+-- Les onglets (Negoce#57, #83) : 1 = Lots en cours, 2 = Séance, 3 = Surveillance (le seul hors perso de négoce).
+-- « Coller la séance » et ⚙ sont ceux de la séance : pas sur la Surveillance.
+local LOTS, SEANCE, SURV = 1, 2, 3
 local function onglet(i)
   f.onglet = i
   PanelTemplates_SetTab(f, i)
   f.vueLots:SetShown(i == LOTS)
   f.vueSeance:SetShown(i == SEANCE)
+  f.vueSurv:SetShown(i == SURV)
+  f.coller:SetShown(i ~= SURV)
+  f.reglage:SetShown(i ~= SURV)
 end
 -- À l'ouverture : la Séance s'il y reste quelque chose à jouer (un achat valable, une vente pas encore posée), sinon les lots.
 local function ongletUtile()
@@ -805,6 +817,87 @@ local function bulleLot(o, tip)
   end
 end
 
+-- L'onglet Surveillance (Negoce#83) : une ligne par objet surveillé, ses propres boutons, rien des lots ni des ordres.
+-- Le bouton d'état donne le moins cher du moment devant l'HV ; il n'achète pas encore (l'achat pour soi : Negoce#84),
+-- son texte est donc grisé et son clic ne fait rien. Retirer : son bouton ; quantité, perso, prix fixé : clic droit.
+local function nomPerso(guid) local p = lib.Personnage(guid) return p and p.nom or "?" end
+-- Les persos du compte relevés par le socle (inventaires), le connecté toujours compris.
+local function persos()
+  local d, t, vus = lib:Lire("inventaires", "tous"), {}, {}
+  for _, g in ipairs({ UnitGUID("player") }) do vus[g] = true; t[#t + 1] = g end
+  for g in pairs(d and d.persos or {}) do if not vus[g] then vus[g] = true; t[#t + 1] = g end end
+  return t
+end
+local function etatSurveillance(l)
+  local m = marche[l.id]
+  if not m then return GRIS:format("Recherche...") end
+  if not m.bas then return GRIS:format("rien en vente") end
+  return GRIS:format(lib.Argent(m.bas))
+end
+-- Saisie d'un nombre pour une ligne : quantité (entier ≥ 1) ou prix fixé (en pièces d'or, décimales permises ; vide ou
+-- 0 : plus de prix fixé).
+StaticPopupDialogs.NEGOCE_SURVEILLANCE = {
+  text = "%s", button1 = OKAY or "OK", button2 = CANCEL or "Annuler", hasEditBox = true, maxLetters = 12,
+  timeout = 0, whileDead = true, hideOnEscape = true,
+  OnShow = function(self, d)
+    local box = self.GetEditBox and self:GetEditBox() or self.editBox
+    box:SetText(d.champ == "qte" and tostring(d.l.qte) or d.l.prix and tostring(d.l.prix / 10000) or "")
+    box:HighlightText()
+  end,
+  OnAccept = function(self, d)
+    local box = self.GetEditBox and self:GetEditBox() or self.editBox
+    local v = tonumber((box:GetText():gsub(",", ".")))
+    if d.champ == "qte" then
+      if v and v >= 1 then d.l.qte = math.floor(v) end
+    else
+      d.l.prix = v and v > 0 and math.floor(v * 10000 + 0.5) or nil
+    end
+    rafraichir()
+  end,
+  EditBoxOnEnterPressed = function(box)
+    local p = box:GetParent()
+    while p and not p.which do p = p:GetParent() end
+    if p then StaticPopup_OnClick(p, 1) end
+  end,
+  EditBoxOnEscapePressed = function(box) box:GetParent():Hide() end,
+}
+local function menuSurveillance(l)
+  MenuUtil.CreateContextMenu(f, function(_, root)
+    root:CreateTitle(ns.nomObjet(l.id))
+    root:CreateButton(("Quantité (%d)..."):format(l.qte), function()
+      StaticPopup_Show("NEGOCE_SURVEILLANCE", "Combien en veux-tu ?", nil, { l = l, champ = "qte" })
+    end)
+    local pour = root:CreateButton("Pour")
+    for _, g in ipairs(persos()) do
+      pour:CreateRadio(nomPerso(g), function() return l.pour == g end, function() l.pour = g; rafraichir() end)
+    end
+    root:CreateButton(l.prix and ("Prix fixé (%s)..."):format(lib.ArgentCourt(l.prix)) or "Fixer un prix...", function()
+      StaticPopup_Show("NEGOCE_SURVEILLANCE", "Prix fixé, en pièces d'or (vide : aucun) :", nil, { l = l, champ = "prix" })
+    end)
+    if l.prix then root:CreateButton("Sans prix fixé", function() l.prix = nil; rafraichir() end) end
+  end)
+end
+local COLS_SURV = {
+  { key = "objet", title = "Objet", w = 160, extensible = true, asc = true, get = function(l) return ns.nomObjet(l.id) end,
+    icon = function(l) return C_Item.GetItemIconByID(l.id) or 134400 end },
+  { key = "pour", title = "Pour", w = 90, asc = true, get = function(l) return nomPerso(l.pour) end },
+  { key = "origine", title = "Origine", w = 64, get = function() return "à la main" end },
+  { key = "qte", title = "Qté", w = 34, align = "RIGHT", get = function(l) return l.qte end },
+  { key = "prix", title = "Prix fixé", w = 62, align = "RIGHT", get = function(l) return l.prix end,
+    fmt = function(v) return v and lib.ArgentCourt(v) or "–" end, tip = "Le prix fixé à la main (clic droit sur la ligne)." },
+  { key = "bouton", title = "", w = 120, button = etatSurveillance, click = function() end },
+  { key = "retirer", title = "", w = 64, button = function() return "Retirer" end, click = function(l) ns.retirerSurveillance(l) end },
+}
+local function bulleSurveillance(l, tip)
+  tip:SetItemByID(l.id)
+  tip:AddLine(" ")
+  tip:AddLine(("Surveillé pour %s, %d voulu(s)%s."):format(nomPerso(l.pour), l.qte,
+    l.prix and (", prix fixé " .. lib.Argent(l.prix)) or ""), 1, 0.82, 0, true)
+  local m = marche[l.id]
+  if m and m.bas then tip:AddLine("Moins cher en vente : " .. lib.Argent(m.bas), 1, 1, 1) end
+  tip:AddLine("Clic droit : quantité, perso, prix fixé.", 0.8, 0.8, 0.8)
+end
+
 local function construire()
   f = lib.Fenetre("NegoceMarchandFrame", "Mode marchand", L_OBJET + L_QTE + L_PRIX + L_BOUTON + 64, 340)
   f.vueLots = CreateFrame("Frame", nil, f)
@@ -834,6 +927,19 @@ local function construire()
   f.lotsVide:SetPoint("RIGHT", -30, 0)
   f.lotsVide:SetJustifyH("LEFT")
   f.lotsVide:SetText("Pas de lot en cours : ils naissent des achats d'un ordre de la séance.")
+  f.vueSurv = CreateFrame("Frame", nil, f)
+  f.vueSurv:SetAllPoints()
+  f.surv, largeur = lib.Tableau(f.vueSurv, COLS_SURV, { store = NegoceDB.sort, name = "surveillance", sort = "objet",
+    bottom = 14, rowH = 22, tooltip = bulleSurveillance,
+    onClick = function(l, bouton)
+      if bouton == "RightButton" then menuSurveillance(l) else HandleModifiedItemClick(lienObjet(l.id)) end
+    end })
+  f:SetWidth(math.max(f:GetWidth(), largeur + 50))
+  f.survVide = f.vueSurv:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  f.survVide:SetPoint("TOPLEFT", 18, -66)
+  f.survVide:SetPoint("RIGHT", -30, 0)
+  f.survVide:SetJustifyH("LEFT")
+  f.survVide:SetText("Rien de surveillé : Alt + clic sur un objet (sacs, lien du chat, HV) pour l'ajouter.")
   local function entete(texte, x, w, align)
     local t = f.vueSeance:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     t:SetPoint("TOPLEFT", 14 + x, -36)
@@ -860,7 +966,7 @@ local function construire()
   f.vide:SetJustifyH("LEFT")
   f.vide:SetText("Pas d'ordre : colle la ligne de la séance.")
   f.Tabs = {}
-  for i, texte in ipairs({ "Lots en cours", "Séance" }) do
+  for i, texte in ipairs({ "Lots en cours", "Séance", "Surveillance" }) do
     local t = CreateFrame("Button", nil, f, "PanelTabButtonTemplate")
     t:SetID(i)
     t:SetText(texte)
@@ -868,8 +974,7 @@ local function construire()
     f.Tabs[i] = t
   end
   f.Tabs[1]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2)
-  PanelTemplates_SetNumTabs(f, 2)
-  onglet(LOTS)
+  PanelTemplates_SetNumTabs(f, 3)
   f.coller = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
   f.coller:SetSize(140, 22)
   f.coller:SetPoint("BOTTOMLEFT", 12, 10)
@@ -881,13 +986,14 @@ local function construire()
   f.reglage:SetupMenu(function(_, root)
     root:CreateButton("Vider la liste", function() remplacer({ V = {}, A = {} }) end)
   end)
+  onglet(LOTS)
   f:SetScript("OnShow", rafraichir)
 end
 
--- Montrée à l'HV, sur le perso de négoce seulement ; collée à droite du cadre de l'HV.
+-- Montrée à l'HV, sur tous les persos, collée à droite du cadre de l'HV : les trois onglets sur le perso de négoce, la
+-- Surveillance seule ailleurs.
 local function placer()
-  local montrer = hvOuverte and actif()
-  if not montrer then
+  if not hvOuverte then
     if f then f:Hide() end
     return
   end
@@ -896,7 +1002,15 @@ local function placer()
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPRIGHT", 4, 0)
   end
-  if not f:IsShown() then onglet(ongletUtile()); f:Show(); rechercher() end
+  local marchand = actif()
+  f.Tabs[1]:SetShown(marchand)
+  f.Tabs[2]:SetShown(marchand)
+  f.Tabs[3]:ClearAllPoints()
+  if marchand then f.Tabs[3]:SetPoint("TOPLEFT", f.Tabs[2], "TOPRIGHT", 3, 0)
+  else f.Tabs[3]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2) end
+  if f.SetTitle then f:SetTitle(marchand and "Mode marchand" or "Négoce") end
+  if not f:IsShown() then onglet(marchand and ongletUtile() or SURV); f:Show(); rechercher()
+  elseif not marchand then onglet(SURV) end
 end
 
 local case -- la case de la page Négoce des options, tenue à jour par /negoce marchand
