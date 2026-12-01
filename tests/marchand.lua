@@ -39,12 +39,18 @@ local function lignes()
     return t
 end
 
-test("sans mode marchand, ouvrir l'HV n'ouvre rien", function()
+test("sans mode marchand, l'HV ouvre la fenêtre sur la Surveillance seule (#83)", function()
     mode(false)
     hv(true)
     assertTrue(AuctionHouseFrame:IsShown(), "l'HV du jeu est ouverte")
-    assertTrue(not visible(), "pas de fenêtre du mode marchand")
+    assertTrue(visible(), "la fenêtre, pour la Surveillance")
+    local f = NegoceMarchandFrame
+    assertTrue(not f.Tabs[1]:IsShown() and not f.Tabs[2]:IsShown(), "ni Lots en cours ni Séance")
+    assertTrue(f.Tabs[3]:IsShown(), "l'onglet Surveillance")
+    assertTrue(f.vueSurv:IsShown() and not f.vueLots:IsShown() and not f.vueSeance:IsShown())
+    assertTrue(not f.coller:IsShown() and not f.reglage:IsShown(), "pas les boutons de la séance")
     hv(false)
+    assertTrue(not visible(), "fermée avec l'HV")
 end)
 
 test("/negoce marchand : la fenêtre s'ouvre avec l'HV, à sa droite ; retapée, elle n'y est plus", function()
@@ -58,11 +64,12 @@ test("/negoce marchand : la fenêtre s'ouvre avec l'HV, à sa droite ; retapée,
     d = mode(false)
     assertTrue(d:find("désactivé", 1, true) ~= nil, d)
     hv(true)
-    assertTrue(not visible(), "plus de fenêtre")
-    mode(true) -- HV ouverte : elle apparaît tout de suite
-    assertTrue(visible(), "le mode activé HV ouverte la montre")
+    assertTrue(not NegoceMarchandFrame.Tabs[1]:IsShown(), "plus que la Surveillance")
+    mode(true) -- HV ouverte : les onglets du marchand apparaissent tout de suite
+    assertTrue(NegoceMarchandFrame.Tabs[1]:IsShown(), "le mode activé HV ouverte montre les lots")
     mode(false)
-    assertTrue(not visible(), "le mode retiré HV ouverte la cache")
+    assertTrue(not NegoceMarchandFrame.Tabs[1]:IsShown(), "le mode retiré HV ouverte les cache")
+    assertTrue(NegoceMarchandFrame.vueSurv:IsShown(), "et revient à la Surveillance")
     hv(false)
 end)
 
@@ -72,7 +79,7 @@ test("la case des options règle le même mode", function()
     assertTrue(not NegoceCaseMarchand:GetChecked())
     NegoceCaseMarchand:Click()
     hv(true)
-    assertTrue(visible(), "case cochée : la fenêtre s'ouvre à l'HV")
+    assertTrue(visible() and NegoceMarchandFrame.Tabs[1]:IsShown(), "case cochée : le mode marchand à l'HV")
     hv(false)
     mode(false)
     assertTrue(not NegoceCaseMarchand:GetChecked(), "/negoce marchand décoche la case")
@@ -1116,4 +1123,113 @@ test("lots : au courrier sur le bouton ; ⟳ relève le moins cher de chaque lot
     NegoceDB.ledger = journal
     finir()
     assertEquals("ok", ok and "ok" or tostring(err))
+end)
+
+---------------------------------------------------------------------------------------------------
+-- La Surveillance (#83) : Alt+clic par le crochet du jeu, onglet sur tous les persos, lignes à la main.
+local function survAffichees()
+    local t = {}
+    for _, r in ipairs(NegoceMarchandFrame.surv.rows) do if r:IsShown() then t[#t + 1] = r end end
+    table.sort(t, function(a, b) return a:GetTop() > b:GetTop() end)
+    return t
+end
+local function survLigne(id) for _, r in ipairs(survAffichees()) do if r.item.id == id then return r end end end
+local function lien(id) return ("|cffffffff|Hitem:%d::::::::::::::::|h[%d]|h|r"):format(id, id) end
+
+test("Surveillance : Alt+clic ajoute par le crochet, une fois ; rien sans Alt ni chez un marchand", function()
+    local ok, err = pcall(function()
+        NegoceDB.surveillance = nil
+        local alt = true
+        bouchon(_G, "IsAltKeyDown", function() return alt end)
+        local d = dits(function() HandleModifiedItemClick(lien(C)) end)
+        assertTrue(d:find("ajouté", 1, true) ~= nil, d)
+        local t = NegoceDB.surveillance
+        assertEquals(1, #t)
+        assertEquals(C, t[1].id)
+        assertEquals(1, t[1].qte)
+        assertEquals(UnitGUID("player"), t[1].pour, "pour le perso connecté")
+        assertNil(t[1].prix)
+        d = dits(function() HandleModifiedItemClick(lien(C)) end)
+        assertTrue(d:find("déjà surveillé", 1, true) ~= nil, d)
+        assertEquals(1, #t)
+        MerchantFrame:Show()
+        dits(function() HandleModifiedItemClick(lien(A)) end)
+        MerchantFrame:Hide()
+        assertEquals(1, #t, "chez un marchand : l'achat en lot garde l'Alt+clic")
+        alt = false
+        dits(function() HandleModifiedItemClick(lien(A)) end)
+        assertEquals(1, #t, "sans Alt : rien")
+    end)
+    lever()
+    NegoceDB.surveillance = nil
+    assertTrue(ok, tostring(err))
+end)
+
+test("Surveillance : à l'HV hors perso de négoce, le moins cher sur le bouton, Retirer, quantité et prix fixé", function()
+    local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
+        NegoceDB.surveillance = nil
+        bouchon(_G, "IsAltKeyDown", function() return false end)
+        dits(function() HandleModifiedItemClick(lien(C)) end) -- sans Alt : rien
+        assertNil(NegoceDB.surveillance and NegoceDB.surveillance[1])
+        bouchon(_G, "IsAltKeyDown", function() return true end)
+        dits(function() HandleModifiedItemClick(lien(C)); HandleModifiedItemClick(lien(A)) end)
+        mode(false)
+        monde({}, {}) -- rien dans les sacs : les objets surveillés se cherchent quand même
+        hv(true)
+        assertTrue(NegoceMarchandFrame.vueSurv:IsShown(), "l'onglet Surveillance")
+        assertEquals(C, requetes[1], "cherché par son id")
+        assertEquals("|cff9d9d9dRecherche...|r", survLigne(C).cells[6]:GetText())
+        reponseObjet(C, { { 870, 1, false, 77 }, { 950, 1 } })
+        assertEquals("|cff9d9d9d" .. P(870) .. "|r", survLigne(C).cells[6]:GetText(), "le moins cher, grisé (achat : #84)")
+        pret()
+        assertEquals(A, requetes[2])
+        reponseMarchandise(A, {})
+        assertEquals("|cff9d9d9drien en vente|r", survLigne(A).cells[6]:GetText())
+        local r = survLigne(C)
+        assertEquals("à la main", r.cells[3]:GetText())
+        assertEquals("1", r.cells[4]:GetText())
+        assertEquals(AzerothCommune.Personnage().nom, r.cells[2]:GetText())
+        -- le menu de la ligne (clic droit) s'ouvre ; ses saisies : quantité, prix fixé (po), vide = aucun
+        r:GetScript("OnMouseUp")(r, "RightButton")
+        local l = r.item
+        local function saisir(champ, texte)
+            StaticPopup_Show("NEGOCE_SURVEILLANCE", "?", nil, { l = l, champ = champ })
+            local p = StaticPopup_FindVisible("NEGOCE_SURVEILLANCE")
+            local box = p.GetEditBox and p:GetEditBox() or p.editBox
+            box:SetText(texte)
+            StaticPopup_OnClick(p, 1)
+        end
+        saisir("qte", "3")
+        saisir("prix", "1,5")
+        assertEquals(3, l.qte)
+        assertEquals(15000, l.prix)
+        r = survLigne(C)
+        assertEquals("3", r.cells[4]:GetText())
+        assertEquals(AzerothCommune.ArgentCourt(15000), r.cells[5]:GetText())
+        saisir("prix", "")
+        assertNil(l.prix)
+        -- Retirer : la ligne part de la table du compte (NegoceDB, sauvegardée : elle survit au /reload)
+        survLigne(A).cells[7]:Click()
+        assertEquals(1, #NegoceDB.surveillance)
+        assertEquals(C, NegoceDB.surveillance[1].id)
+        assertNil(survLigne(A))
+    end)
+    NegoceDB.surveillance = nil
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
+test("Surveillance : sur le perso de négoce, un onglet à part, sans les boutons de la séance", function()
+    mode(true)
+    hv(true)
+    local f = NegoceMarchandFrame
+    assertTrue(f.Tabs[1]:IsShown() and f.Tabs[2]:IsShown() and f.Tabs[3]:IsShown())
+    f.Tabs[3]:Click()
+    assertTrue(f.vueSurv:IsShown() and not f.vueLots:IsShown() and not f.vueSeance:IsShown())
+    assertTrue(not f.coller:IsShown() and not f.reglage:IsShown())
+    f.Tabs[2]:Click()
+    assertTrue(f.coller:IsShown() and not f.vueSurv:IsShown())
+    hv(false)
+    mode(false)
 end)

@@ -198,6 +198,24 @@ for _, l in ipairs({ "NEGOCE0 V=1:1:1", "NEGOCE1 V=1:1:1", "NEGOCE1 A=1:1:1", "V
 end
 print("Négoce : ligne du mode marchand OK")
 
+-- Surveillance (#83) : l'ajout par id ou par lien, une fois par objet, pour le perso connecté ; le retrait.
+load("Surveillance")
+do
+  local dits, vrai = {}, print
+  print = function(t) dits[#dits + 1] = t end
+  ns.surveiller("|cffffffff|Hitem:2589::::::::::::::::|h[Étoffe de lin]|h|r")
+  ns.surveiller(2589)
+  ns.surveiller(2592)
+  print = vrai
+  local t = NegoceDB.surveillance
+  assert(#t == 2 and t[1].id == 2589 and t[1].qte == 1 and t[1].pour == MOI and t[1].prix == nil and t[1].ajout, "ajout")
+  assert(dits[1]:find("ajouté") and dits[2]:find("déjà surveillé"), table.concat(dits, " | "))
+  ns.retirerSurveillance(t[1])
+  assert(#t == 1 and t[1].id == 2592 and ns.surveille(2592) and not ns.surveille(2589), "retrait")
+  NegoceDB.surveillance = nil
+end
+print("Négoce : Surveillance OK")
+
 -- Le prix posé (#74) : aligné sous le plafond, au plafond au-dessus, 3 × plancher sans données, jamais sous le plancher.
 NegoceDonnees = nil
 assert(select(1, ns.prixPose(1, 100, nil)) == 100, "personne : le plancher")
