@@ -1371,7 +1371,8 @@ test("lignes de projet : origine le projet, sans Retirer ni menu, l'achat ne la 
         NegoceDB.ledger = {}
         NegoceDB.surveillance = { { id = C, qte = 1, pour = moi, ajout = time() } } -- le même objet, aussi à la main
         local besoins = { { projet = "Épée de bronze", id = C, qte = 2 }, { projet = "Épée de bronze", id = A, qte = 5 } }
-        bouchon(Composants, "AAcheter", function() return besoins end)
+        local appels = 0
+        bouchon(Composants, "AAcheter", function() appels = appels + 1; return besoins end)
         mode(false)
         monde({}, {})
         bouchon(C_Item, "GetItemMaxStackSizeByID", function() return 1 end)
@@ -1410,7 +1411,9 @@ test("lignes de projet : origine le projet, sans Retirer ni menu, l'achat ne la 
             if id then reponseObjet(id, {}) else pret() end
         end
         assertEquals(C, requetes[#requetes], "cherché par son id : " .. table.concat(requetes, ","))
+        local a0 = appels
         reponseObjet(C, { { 850, 1, false, 77 } })
+        assertEquals(a0, appels, "une réponse de recherche ne refait pas les lignes de projet (~300 ms chez Composants)")
         r = projet(C)
         assertEquals("Acheter 1 à " .. P(850), r.cells[6]:GetText())
         r.cells[6]:Click()
@@ -1422,6 +1425,7 @@ test("lignes de projet : origine le projet, sans Retirer ni menu, l'achat ne la 
         assertEquals("2", projet(C).cells[4]:GetText(), "la ligne de projet attend Composants")
         -- Composants l'a compté (réuni) : la ligne part d'elle-même au rafraîchissement suivant
         besoins = { { projet = "Épée de bronze", id = A, qte = 5 } }
+        FireEvent("MAIL_INBOX_UPDATE") -- l'achat arrive au courrier : ce qui reste à acheter a pu changer
         reponseObjet(C, {}) -- la recherche relancée après l'achat : un rafraîchissement
         assertNil(projet(C), "réunie : plus de ligne de projet")
         assertEquals(C, NegoceDB.surveillance[1].id, "la ligne à la main reste")

@@ -21,10 +21,22 @@ end
 -- Récolte ou d'un projet fini disparaît d'elle-même, et un achat pour soi la fait descendre quand Composants le compte au
 -- courrier. Le même objet Lua d'un appel à l'autre pour un même projet et un même objet (l'achat en attente le
 -- reconnaît). La liste du moment va dans NegoceDB.surveillanceProjets = { { projet, id, qte }, … }, pour l'atelier.
+-- Gardées entre deux appels : Composants.AAcheter refait l'arbre de chaque projet (~300 ms, mesuré le 02/12/2026 par le
+-- scénario negoce-chrono : un gel à chaque réponse de recherche de l'HV, qui redessine le mode marchand). Recalculées
+-- seulement quand ce qui reste à acheter peut avoir changé : sacs, courrier, un projet de Composants, ou après 60 s.
 local projets = {} -- projet \0 id → ligne, au dernier appel
+local derniere, quand, perime = nil, 0, true
+local function perimer() perime = true end
+local veille = CreateFrame("Frame")
+for _, e in ipairs({ "BAG_UPDATE_DELAYED", "MAIL_INBOX_UPDATE", "AUCTION_HOUSE_SHOW" }) do veille:RegisterEvent(e) end
+veille:SetScript("OnEvent", perimer)
+local abonne = false
 function ns.lignesProjets()
   local api = Composants and Composants.AAcheter
   if not api then return {} end
+  if not abonne and Composants.QuandChange then abonne = true; Composants.QuandChange(perimer) end
+  if derniere and not perime and GetTime() - quand < 60 then return derniere end
+  perime, quand = false, GetTime()
   local t, nouveaux, sauve = {}, {}, {}
   for _, a in ipairs(api()) do
     local k = a.projet .. "\0" .. a.id
@@ -39,6 +51,7 @@ function ns.lignesProjets()
   projets = nouveaux
   for i, l in ipairs(t) do sauve[i] = { projet = l.projet, id = l.id, qte = l.qte } end
   NegoceDB.surveillanceProjets = sauve
+  derniere = t
   return t
 end
 -- Voulu pour soi : surveillé à la main, ou dans une ligne de projet du dernier appel (de quoi chercher l'objet à l'HV).
