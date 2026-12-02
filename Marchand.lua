@@ -167,7 +167,6 @@ local f, hvOuverte
 -- confirmation (avertissement de maintenance), que le clic suivant donne }.
 local file, enCours, attente = {}, nil, nil
 local rafraichir -- plus bas
-local chrono, chronoT -- plus bas : le chrono du rafraîchissement
 local veiller -- plus bas
 
 -- Combien d'exemplaires dans les sacs, et où en prendre un (pas un objet verrouillé : celui d'une pose en cours).
@@ -291,9 +290,7 @@ end
 ns.rechercher = rechercher
 
 local function surReponse(id, m)
-  local t0 = debugprofilestop and debugprofilestop()
   for _, o in ipairs(aVendre()) do if o.id == id then marche[id] = m end end
-  if t0 then chronoT = t0; chrono("réponse : aVendre") end
   for _, o in ipairs(achats()) do if o.id == id then marche[id] = m end end
   if ns.voulu(id) then marche[id] = m end
   if id == enCours then enCours = nil end
@@ -687,41 +684,17 @@ local function nouveauTitre(texte, prix)
   return t
 end
 
--- Chrono du rafraîchissement (gel à chaque réponse de recherche, 02/12/2026) : par partie, la dernière et la pire durée
--- en ms, dans NegoceDB.chrono, lu par les scénarios. ponytail: à retirer une fois le gel trouvé.
-
-chrono = function(nom)
-  local t = debugprofilestop and debugprofilestop()
-  if not t then return end
-  if nom then
-    local c = NegoceDB.chrono or {}
-    NegoceDB.chrono = c
-    local e = c[nom] or { n = 0, pire = 0 }
-    e.dernier, e.n = t - chronoT, e.n + 1
-    if e.dernier > e.pire then e.pire = e.dernier end
-    c[nom] = e
-  end
-  chronoT = t
-end
 function rafraichir()
   if not (f and f:IsShown()) then return end
-  local debut = debugprofilestop and debugprofilestop()
-  chrono()
   local ls = lots()
-  chrono("lots")
   f.lots:SetData(ls)
-  chrono("tableau des lots")
   f.lotsVide:SetShown(#ls == 0)
   local surv = {}
   for i, l in ipairs(ns.surveillance()) do surv[i] = l end -- une copie : le tableau trie la liste qu'il reçoit
-  chrono()
   for _, l in ipairs(ns.lignesProjets()) do surv[#surv + 1] = l end -- relues de Composants à chaque fois
-  chrono("lignes de projet")
   f.surv:SetData(surv)
-  chrono("tableau surveillance")
   f.survVide:SetShown(#surv == 0)
   f.survEnvoi:SetText(ns.texteAEnvoyer() or "")
-  chrono("à envoyer")
   local y, i = 0, 0
   for _, s in ipairs({ { f.titreV, ordresSeance() }, { f.titreA, achats() } }) do
     local titre, liste = s[1], s[2]
@@ -755,8 +728,6 @@ function rafraichir()
   for j = i + 1, #f.lignes do f.lignes[j]:Hide() end
   f.contenu:SetHeight(math.max(1, y))
   f.vide:SetShown(i == 0)
-  chrono("séance")
-  if debut then chronoT = debut; chrono("tout") end
 end
 ns.rafraichirMarchand = rafraichir
 
