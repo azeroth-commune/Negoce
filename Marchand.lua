@@ -59,7 +59,11 @@ end
 -- proposé en dessous) : celles de la dernière recherche de l'HV, sinon celles du dernier relevé de l'onglet Ventes ; elles
 -- se partagent entre les lots de l'objet, le plus ancien d'abord. ponytail: nos annonces d'un objet sont toutes prises pour
 -- celles de ses lots (une annonce hors lot du même objet réduit aussi ce qui reste à poser).
-local marche = {} -- id → { bas, aMoi, marchandise, annonces } : la dernière réponse de l'HV, oubliée à sa fermeture
+-- La dernière réponse de l'HV : gardée à sa fermeture (rouverte, les prix sont là tout de suite, puis remplacés par les
+-- recherches relancées) ; oubliée à l'ouverture si elle a plus de GARDE secondes.
+-- ponytail: en mémoire seulement (perdue au /reload) ; dans NegoceDB si le /reload gêne.
+local marche = {} -- id → { bas, aMoi, marchandise, annonces, t = GetTime() de la réponse }
+local GARDE = 600
 local function enVente(id)
   local m = marche[id]
   if m then
@@ -290,6 +294,7 @@ end
 ns.rechercher = rechercher
 
 local function surReponse(id, m)
+  m.t = GetTime()
   for _, o in ipairs(aVendre()) do if o.id == id then marche[id] = m end end
   for _, o in ipairs(achats()) do if o.id == id then marche[id] = m end end
   if ns.voulu(id) then marche[id] = m end
@@ -1108,7 +1113,10 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
   if event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
     hvOuverte = event == "AUCTION_HOUSE_SHOW"
     if attente and attente.marchandise and not attente.confirme then C_AuctionHouse.CancelCommoditiesPurchase() end
-    marche, file, enCours, attente, raisons = {}, {}, nil, nil, {}
+    file, enCours, attente, raisons = {}, nil, nil, {}
+    if hvOuverte then
+      for id, m in pairs(marche) do if GetTime() - (m.t or 0) > GARDE then marche[id] = nil end end
+    end
     placer()
   elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then surReponse(a1, lireMarchandise(a1))
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then

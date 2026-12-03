@@ -1,6 +1,11 @@
 -- Mode marchand dans wow-ui-sim (tools/sim.sh test Negoce), par la fenêtre seulement (Negoce#41, #42) : le simulateur
 -- ouvre l'HV du jeu sur AUCTION_HOUSE_SHOW et la ferme sur AUCTION_HOUSE_CLOSED.
-local function hv(ouverte) FireEvent(ouverte and "AUCTION_HOUSE_SHOW" or "AUCTION_HOUSE_CLOSED") end
+local function ecouler(s) pcall(A_Admin.SetManualClock, GetTime()); A_Admin.AdvanceTime(s) end
+-- Ouverte par hv(true), l'HV a oublié les réponses gardées d'avant (plus de 10 min) : chaque test part de zéro.
+local function hv(ouverte)
+    if ouverte then ecouler(601) end
+    FireEvent(ouverte and "AUCTION_HOUSE_SHOW" or "AUCTION_HOUSE_CLOSED")
+end
 local function visible() return NegoceMarchandFrame ~= nil and NegoceMarchandFrame:IsShown() end
 
 -- Ce que dit le chat pendant fn().
@@ -319,6 +324,28 @@ test("recherches une à une, puis le prix et l'état sur chaque bouton", functio
         GameTooltip:Hide()
         bulle = table.concat(bulle, "\n")
         assertTrue(bulle:find("Dépôt (24 h) : " .. P(72), 1, true) ~= nil, bulle)
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
+test("HV fermée puis rouverte : les prix sont là tout de suite, puis remplacés par les recherches relancées", function()
+    local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
+        preparer()
+        reponseMarchandise(A, { { 120, 50 } })
+        assertEquals("Poser 6 × " .. P(120), bouton(A):GetText())
+        FireEvent("AUCTION_HOUSE_CLOSED")
+        FireEvent("AUCTION_HOUSE_SHOW")
+        assertEquals("Poser 6 × " .. P(120), bouton(A):GetText(), "le prix gardé, sans attendre")
+        FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        assertEquals(A, requetes[#requetes], "la recherche relancée")
+        reponseMarchandise(A, { { 110, 50 } })
+        assertEquals("Poser 6 × " .. P(110), bouton(A):GetText(), "remplacé par la nouvelle réponse")
+        FireEvent("AUCTION_HOUSE_CLOSED")
+        ecouler(601)
+        FireEvent("AUCTION_HOUSE_SHOW")
+        assertEquals("Recherche...", bouton(A):GetText(), "plus de 10 min : oublié")
     end)
     finir()
     assertTrue(ok, tostring(err))
@@ -1442,7 +1469,6 @@ end)
 -- part dans l'onglet ; boîte aux lettres ouverte, le bouton sous la boîte remplit la lettre du jeu (nom entier, quantité
 -- exacte : la pile coupée passe par un emplacement libre), sans l'envoyer ; l'envoi confirmé par le socle décompte.
 -- Les sacs et les appels du courrier sont ceux du test ; l'envoi passe par le vrai crochet du socle (SendMail).
-local function ecouler(s) pcall(A_Admin.SetManualClock, GetTime()); A_Admin.AdvanceTime(s) end
 test("achat pour un autre perso : à envoyer, lettre préparée d'un clic, envoi confirmé qui décompte (#88)", function()
     local BEL, journal = "Player-" .. AzerothCommune.Royaume() .. "-00000BE1", NegoceDB.ledger
     local cases, cur, jointes = {}, nil, {}
