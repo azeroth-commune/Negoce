@@ -135,3 +135,40 @@ test("Journal : devant nous à la pose (#68)", function()
     C_Item.GetItemID, NegoceDB.ledger = gardeId, gardeLedger
     assertTrue(ok, tostring(err))
 end)
+
+-- Courrier entre mes persos (Negoce#94) : une lettre confirmée par le jeu, vue par le crochet de SendMail du socle, est
+-- inscrite au Journal avec l'or sortant ; une lettre qui échoue n'inscrit rien.
+test("Journal : une lettre envoyée avec or et objet → courrier_envoye", function()
+    local n = #(NegoceDB.ledger or {})
+    local argent, item = GetSendMailMoney, GetSendMailItem
+    GetSendMailMoney = function() return 10000 end
+    GetSendMailItem = function(i) if i == 1 then return "Étoffe de lin", 2589, 134, 5, 1 end end
+    local ok, err = pcall(SendMail, "Faelith", "or", "")
+    GetSendMailMoney, GetSendMailItem = argent, item
+    assert(ok, err)
+    FireEvent("MAIL_SEND_SUCCESS")
+    assertEquals(n + 1, #NegoceDB.ledger)
+    local e = NegoceDB.ledger[#NegoceDB.ledger]
+    assertEquals("courrier_envoye", e.kind)
+    assertEquals(-10000, e.money)
+    assertEquals("Faelith", e.dest)
+    assertEquals(2589, e.objets[1].id); assertEquals(5, e.objets[1].count)
+    assertNil(e.id)
+end)
+
+test("Journal : une lettre qui échoue n'est pas inscrite", function()
+    local n = #(NegoceDB.ledger or {})
+    local argent = GetSendMailMoney
+    GetSendMailMoney = function() return 500 end
+    local ok, err = pcall(SendMail, "Faelith", "or", "")
+    GetSendMailMoney = argent
+    assert(ok, err)
+    FireEvent("MAIL_FAILED")
+    assertEquals(n, #NegoceDB.ledger)
+end)
+
+test("Journal : la fenêtre s'ouvre avec des lignes de courrier", function()
+    outil("Journal").ouvrir()
+    assertTrue(NegoceLedgerFrame:IsShown())
+    NegoceLedgerFrame:Hide()
+end)
