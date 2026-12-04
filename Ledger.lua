@@ -140,7 +140,7 @@ if AzerothCommune.QuandAchatHV then
 end
 
 ---------------------------------------------------------------------------------------------------
--- Courriers : factures de l'HV (ventes) et annonces revenues (expirées, annulées).
+-- Courriers : factures de l'HV (ventes), annonces revenues (expirées, annulées) et courrier entre mes persos.
 local nameIndex
 local function idByName(name)
   if not name then return nil end
@@ -216,10 +216,10 @@ end
 -- se confondent (le courrier ne passe pas d'un royaume à l'autre : sans effet).
 local function estAMoi(sender)
   if type(sender) ~= "string" or sender == "" then return false end
-  local prenom = sender:match("^[^%-]+"):lower()
+  local prenom = (sender:match("^[^%-]+") or ""):lower()
   for _, c in pairs(AzerothCommuneDB and AzerothCommuneDB.chars or {}) do
     local nom = type(c.nom) == "string" and c.nom or (c.character and c.character.name)
-    if type(nom) == "string" and nom:match("^%S+"):lower() == prenom then return true end
+    if type(nom) == "string" and (nom:match("^%S+") or ""):lower() == prenom and prenom ~= "" then return true end
   end
   return false
 end
@@ -239,11 +239,15 @@ local function scanMail()
   -- la cause du retour (#65) : une annonce annulée n'a pas attendu son terme
   local returned = { { "expire", subjectPattern(AUCTION_EXPIRED_MAIL_SUBJECT) }, { "annule", subjectPattern(AUCTION_REMOVED_MAIL_SUBJECT) } }
   for i = 1, GetInboxNumItems() do
-    local _, _, sender, subject, money, _, daysLeft, itemCount = GetInboxHeaderInfo(i)
+    local _, _, sender, subject, money, _, daysLeft, itemCount, _, wasReturned = GetInboxHeaderInfo(i)
     -- clé stable d'une session à l'autre : sujet, argent et heure d'expiration du courrier
     local key = ("%s|%.0f|%.0f"):format(subject or "", money or 0, math.floor((time() + (daysLeft or 0) * 86400) / 3600))
     -- courriers identiques (21 objets à l'unité achetés dans l'heure, 27/11/2026) : le n-ième garde un numéro
     -- ponytail: un identique arrivé après en avoir retiré d'autres dans la même heure peut passer inaperçu
+    -- courrier d'un de mes persos : clé sans l'or (pris avant les objets, il change la clé de l'HV et doublerait la ligne)
+    local perso = ("perso|%s|%s|%.0f"):format(sender or "", subject or "", math.floor((time() + (daysLeft or 0) * 86400) / 3600))
+    rang[perso] = (rang[perso] or 0) + 1
+    if rang[perso] > 1 then perso = perso .. "#" .. rang[perso] end
     rang[key] = (rang[key] or 0) + 1
     if rang[key] > 1 then key = key .. "#" .. rang[key] end
     if subject and not seen[key] then
@@ -261,14 +265,17 @@ local function scanMail()
         local e = matchBuy(id, name, qty)
         if e then e.mail = true
         else log("achat_hv", id, qty, -bid, { name = name, unit = bid / math.max(1, qty), mail = true }) end
-      elseif not kind and estAMoi(sender) and ((money or 0) > 0 or (itemCount or 0) > 0) then
-        seen[key] = time()
-        local objets = {}
-        for a = 1, ATTACHMENTS_MAX_RECEIVE or 16 do
-          local _, id, _, n = GetInboxItem(i, a)
-          if id then objets[#objets + 1] = { id = id, count = n or 1 } end
+      elseif not kind and not wasReturned and estAMoi(sender) then
+        -- ponytail: une lettre retournée (envoyée par moi, revenue) n'est pas comptée : son envoi reste au Journal
+        if not seen[perso] and ((money or 0) > 0 or (itemCount or 0) > 0) then
+          seen[perso], seen[key] = time(), time()
+          local objets = {}
+          for a = 1, ATTACHMENTS_MAX_RECEIVE or 16 do
+            local _, id, _, n = GetInboxItem(i, a)
+            if id then objets[#objets + 1] = { id = id, count = n or 1 } end
+          end
+          log("courrier_recu", nil, nil, money or 0, { name = "Courrier de " .. sender, de = sender, objets = objets, sujet = subject })
         end
-        log("courrier_recu", nil, nil, money or 0, { name = "Courrier de " .. sender, de = sender, objets = objets, sujet = subject })
       elseif (itemCount or 0) > 0 and (money or 0) == 0 and not kind then
         for _, r in ipairs(returned) do
           local itemName = r[2] and subject:match(r[2])
@@ -436,7 +443,9 @@ function ns.ledgerSummary(days)
   local since = days and (time() - days * 86400) or 0
   local by, total = {}, 0
   for _, e in ipairs(NegoceDB.ledger or {}) do
-    if e.t >= since then
+    if e.t >= since and (e.kind == "courrier_envoye" or e.kind == "courrier_recu") then
+      total = total + (e.money or 0) -- le courrier : dans le total de la bourse, pas une ligne d'objet
+    elseif e.t >= since then
       local key = e.id or e.name or "?"
       local s = by[key] or { key = key, id = e.id, name = e.name, money = 0, bought = 0, spent = 0, sold = 0, earned = 0,
         posted = 0, back = 0, deposits = 0, refunds = 0, postings = 0, sales = 0, made = 0, craftCost = 0, used = 0, own = 0, last = 0 }

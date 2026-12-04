@@ -348,6 +348,14 @@ lf.fn(lf, "MAIL_INBOX_UPDATE"); lf.fn(lf, "MAIL_INBOX_UPDATE")
 local r = NegoceDB.ledger[#NegoceDB.ledger]
 assert(#NegoceDB.ledger == n1 + 1 and r.kind == "courrier_recu" and r.money == 5000 and r.de == "Durgan", "courrier de Durgan : une ligne")
 assert(r.objets[1].id == 4304 and r.objets[1].count == 20 and r.id == nil, "ses objets, sans id de ligne")
+-- l'or pris avant les objets : relu à 0 or, toujours une seule ligne (relecture du #96)
+GetInboxHeaderInfo = function() return nil, nil, "Durgan", "pour toi", 0, 0, 29.5, 1 end
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+assert(#NegoceDB.ledger == n1 + 1, "or pris avant les objets : pas de deuxième ligne")
+-- une lettre retournée (wasReturned) n'est pas un courrier reçu
+GetInboxHeaderInfo = function() return nil, nil, "Durgan", "revenue", 300, 0, 27.5, 0, nil, true end
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+assert(#NegoceDB.ledger == n1 + 1, "lettre retournée : rien")
 GetInboxHeaderInfo = function() return nil, nil, "Inconnu", "salut", 100, 0, 28.5, 0 end
 lf.fn(lf, "MAIL_INBOX_UPDATE")
 assert(#NegoceDB.ledger == n1 + 1, "courrier d'un joueur qui n'est pas à moi : rien")
@@ -359,7 +367,8 @@ for _, fn in ipairs(acns.rappelsLettre) do fn(nil, "Quelquun", {}, { money = 0, 
 assert(#NegoceDB.ledger == n2, "lettre sans or ni objet : rien")
 for _, fn in ipairs(acns.rappelsLettre) do fn(nil, "Quelquun", { { id = 4304, count = 3 } }, { money = 0, cod = 0, sujet = "" }) end
 assert(NegoceDB.ledger[#NegoceDB.ledger].kind == "courrier_envoye" and NegoceDB.ledger[#NegoceDB.ledger].money == 0, "objets seuls : inscrite")
-assert(ns.ledgerSummary(nil), "le bilan par objet passe sur les lignes sans id")
+local lignes, total = ns.ledgerSummary(nil)
+for _, l in ipairs(lignes) do assert(not tostring(l.key):find("^Courrier"), "pas de ligne d'objet pour le courrier") end
 print("Négoce : courrier envoyé et reçu entre mes persos OK")
 -- Achat HV d'un objet à l'unité : seul le courrier « Vente gagnée » le voit (0 or, l'objet joint, prix dans la facture).
 GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente gagnée : Arc court lourd", 0, 0, 29.5, 1 end
