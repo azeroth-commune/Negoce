@@ -337,6 +337,30 @@ sales = {}
 for _, e in ipairs(NegoceDB.ledger) do if e.kind == "vente_hv" then sales[#sales + 1] = e end end
 assert(#sales == 1 and sales[1].money == 11986, "doublon à 0 purgé")
 print("Négoce : facture relue après prise de l'or OK")
+-- Courrier entre mes persos (Negoce#94). Reçu : un courrier de Durgan (relevé par le socle) avec or et objets, inscrit une
+-- fois même relu ; une lettre d'un inconnu, rien. Envoyé : le rappel du socle (4e argument : la lettre) inscrit l'or sortant.
+AzerothCommuneDB.chars["Player-1-0000D06A"] = { nom = "Durgan Bourselourde" }
+GetInboxHeaderInfo = function() return nil, nil, "Durgan", "pour toi", 5000, 0, 29.5, 1 end
+GetInboxInvoiceInfo = function() return nil end
+GetInboxItem = function(_, a) if a == 1 then return "Cuir épais", 4304, 134, 20 end end
+local n1 = #NegoceDB.ledger
+lf.fn(lf, "MAIL_INBOX_UPDATE"); lf.fn(lf, "MAIL_INBOX_UPDATE")
+local r = NegoceDB.ledger[#NegoceDB.ledger]
+assert(#NegoceDB.ledger == n1 + 1 and r.kind == "courrier_recu" and r.money == 5000 and r.de == "Durgan", "courrier de Durgan : une ligne")
+assert(r.objets[1].id == 4304 and r.objets[1].count == 20 and r.id == nil, "ses objets, sans id de ligne")
+GetInboxHeaderInfo = function() return nil, nil, "Inconnu", "salut", 100, 0, 28.5, 0 end
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+assert(#NegoceDB.ledger == n1 + 1, "courrier d'un joueur qui n'est pas à moi : rien")
+for _, fn in ipairs(acns.rappelsLettre) do fn("Player-1-0000FAE1", "Faelith", {}, { money = 100000, cod = 0, sujet = "or" }) end
+local env = NegoceDB.ledger[#NegoceDB.ledger]
+assert(env.kind == "courrier_envoye" and env.money == -100000 and env.dest == "Faelith" and env.pour == "Player-1-0000FAE1", "10 po envoyés")
+local n2 = #NegoceDB.ledger
+for _, fn in ipairs(acns.rappelsLettre) do fn(nil, "Quelquun", {}, { money = 0, cod = 0, sujet = "texte" }) end
+assert(#NegoceDB.ledger == n2, "lettre sans or ni objet : rien")
+for _, fn in ipairs(acns.rappelsLettre) do fn(nil, "Quelquun", { { id = 4304, count = 3 } }, { money = 0, cod = 0, sujet = "" }) end
+assert(NegoceDB.ledger[#NegoceDB.ledger].kind == "courrier_envoye" and NegoceDB.ledger[#NegoceDB.ledger].money == 0, "objets seuls : inscrite")
+assert(ns.ledgerSummary(nil), "le bilan par objet passe sur les lignes sans id")
+print("Négoce : courrier envoyé et reçu entre mes persos OK")
 -- Achat HV d'un objet à l'unité : seul le courrier « Vente gagnée » le voit (0 or, l'objet joint, prix dans la facture).
 GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente gagnée : Arc court lourd", 0, 0, 29.5, 1 end
 GetInboxInvoiceInfo = function() return "buyer", "Arc court lourd", "Vendeur", 1500, 1500, 0, 0, nil, nil, nil, 1 end

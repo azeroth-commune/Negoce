@@ -21,6 +21,11 @@
 --     consommation     composant consommé par une fabrication : money = +sa valeur ; craft = l'objet fabriqué ; own, ownValue :
 --                      la part « utilisé par nous » (au-delà du stock à coût connu), au prix d'achat de la lib ; noPrice : sans prix
 --                      Les lignes d'une fabrication s'annulent : le total du Journal reste l'argent de la bourse.
+--     courrier_envoye  lettre dont le jeu confirme l'envoi (rappel QuandLettreEnvoyee du socle), avec or ou objets (Negoce#94) :
+--                      money = −or envoyé ; pour = GUID du destinataire s'il est à moi (nil sinon), dest = nom saisi,
+--                      objets = { { id, count }, … }, cod, sujet ; ni id ni qty (une lettre porte plusieurs objets)
+--     courrier_recu    courrier d'un de mes persos (ni facture ni retour de l'HV), lu boîte ouverte : money = +or de la lettre,
+--                      de = l'expéditeur, objets ; compté dès qu'il est lu, même si l'or n'est pas encore retiré
 -- Les courriers ne sont lus que boîte aux lettres ouverte ; chaque courrier n'est compté qu'une fois.
 local _, ns = ...
 local lib = AzerothCommune -- fenêtres, tableaux, montants, noms d'objets
@@ -206,6 +211,27 @@ local function matchBuy(id, name, qty)
   end
 end
 
+-- L'expéditeur d'un courrier est-il l'un de mes persos relevés par le socle ? Le jeu donne le prénom (même royaume) ou
+-- « Prénom-Royaume » ; on compare au prénom des persos relevés. ponytail: deux persos de même prénom sur deux royaumes
+-- se confondent (le courrier ne passe pas d'un royaume à l'autre : sans effet).
+local function estAMoi(sender)
+  if type(sender) ~= "string" or sender == "" then return false end
+  local prenom = sender:match("^[^%-]+"):lower()
+  for _, c in pairs(AzerothCommuneDB and AzerothCommuneDB.chars or {}) do
+    local nom = type(c.nom) == "string" and c.nom or (c.character and c.character.name)
+    if type(nom) == "string" and nom:match("^%S+"):lower() == prenom then return true end
+  end
+  return false
+end
+
+-- Une lettre envoyée, confirmée par le jeu (rappel du socle, AzerothCommune#124) : inscrite si elle porte de l'or ou des objets.
+lib:QuandLettreEnvoyee(function(pour, nom, objets, lettre)
+  lettre = lettre or {}
+  if (lettre.money or 0) == 0 and #(objets or {}) == 0 then return end
+  log("courrier_envoye", nil, nil, -(lettre.money or 0), { name = "Courrier → " .. tostring(nom), pour = pour, dest = nom,
+    objets = objets, cod = lettre.cod, sujet = lettre.sujet })
+end)
+
 local function scanMail()
   NegoceDB.ledger_seen = NegoceDB.ledger_seen or {}
   local seen = NegoceDB.ledger_seen
@@ -213,7 +239,7 @@ local function scanMail()
   -- la cause du retour (#65) : une annonce annulée n'a pas attendu son terme
   local returned = { { "expire", subjectPattern(AUCTION_EXPIRED_MAIL_SUBJECT) }, { "annule", subjectPattern(AUCTION_REMOVED_MAIL_SUBJECT) } }
   for i = 1, GetInboxNumItems() do
-    local _, _, _, subject, money, _, daysLeft, itemCount = GetInboxHeaderInfo(i)
+    local _, _, sender, subject, money, _, daysLeft, itemCount = GetInboxHeaderInfo(i)
     -- clé stable d'une session à l'autre : sujet, argent et heure d'expiration du courrier
     local key = ("%s|%.0f|%.0f"):format(subject or "", money or 0, math.floor((time() + (daysLeft or 0) * 86400) / 3600))
     -- courriers identiques (21 objets à l'unité achetés dans l'heure, 27/11/2026) : le n-ième garde un numéro
@@ -235,6 +261,14 @@ local function scanMail()
         local e = matchBuy(id, name, qty)
         if e then e.mail = true
         else log("achat_hv", id, qty, -bid, { name = name, unit = bid / math.max(1, qty), mail = true }) end
+      elseif not kind and estAMoi(sender) and ((money or 0) > 0 or (itemCount or 0) > 0) then
+        seen[key] = time()
+        local objets = {}
+        for a = 1, ATTACHMENTS_MAX_RECEIVE or 16 do
+          local _, id, _, n = GetInboxItem(i, a)
+          if id then objets[#objets + 1] = { id = id, count = n or 1 } end
+        end
+        log("courrier_recu", nil, nil, money or 0, { name = "Courrier de " .. sender, de = sender, objets = objets, sujet = subject })
       elseif (itemCount or 0) > 0 and (money or 0) == 0 and not kind then
         for _, r in ipairs(returned) do
           local itemName = r[2] and subject:match(r[2])
@@ -446,7 +480,8 @@ end
 local frame, byItem, ops
 local PERIODS = { { 1, "24 h" }, { 7, "7 jours" }, { 30, "30 jours" }, { nil, "tout" } }
 local KIND = { achat_marchand = "Achat marchand", vente_marchand = "Vente marchand", mise_hv = "Mise en vente",
-  achat_hv = "Achat HV", vente_hv = "Vente HV", retour_hv = "Retour HV", fabrication = "Fabrication", consommation = "Consommation" }
+  achat_hv = "Achat HV", vente_hv = "Vente HV", retour_hv = "Retour HV", fabrication = "Fabrication", consommation = "Consommation",
+  courrier_envoye = "Courrier envoyé", courrier_recu = "Courrier reçu" }
 local function date(t) return t and t > 0 and _G.date("%d/%m %H:%M", t) or "–" end
 local function itemName(e) return e.id and (C_Item.GetItemNameByID(e.id) or e.name) or e.name or "" end
 local function itemText(_, e) return e.id and ns.nomObjet(e.id) or (e.name or "?") end
