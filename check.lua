@@ -164,9 +164,11 @@ do -- mise à zéro : la perte avale la mise de départ
   local _, c = calcul(perdant, { mise = 150, cote = 0, envoye = 0 })
   assert(c.mise == -70 and c.disponible == 0, "mise à zéro")
 end
-do -- deux collages, deux lots ; le premier arrêté par défaut
+do -- deux collages d'avant #102, deux lots ; deux achats d'une même séance, sur deux collages, un seul lot ; le premier arrêté
   local lots = calcul({ achat(100, A, 5, -250, 100), achat(150, A, 5, -260, 140, { revente = 150 }) })
   assert(#lots == 2 and lots[1].revente == 100 and lots[2].revente == 150, "deux lots")
+  lots = calcul({ op("achat_hv", 100, A, 5, -250, { revente = 100, seance = 90, colle = 95 }), op("achat_hv", 150, A, 4, -200, { revente = 100, seance = 90, colle = 140 }) })
+  assert(#lots == 1 and lots[1].achete == 9 and lots[1].seance == 90, "une séance, un lot (#102)")
   local _, c = Lot.calculer(nil, {})
   assert(c.mise == Lot.PREMIER.mise and c.cote == Lot.PREMIER.cote and c.envoye == Lot.PREMIER.envoye, "le premier arrêté")
 end
@@ -329,16 +331,17 @@ local o = s.V
 assert(s.A == nil, "pas de section A= : les achats ne sont pas touchés")
 assert(#o == 2 and o[1].id == 2589 and o[1].qte == 20 and o[1].plancher == 150 and o[1].reste == 20 and o[2].plancher == 30000)
 assert(#ns.lireLigneMarchand("NEGOCE2 V=").V == 0, "liste vide : la séance n'a rien à vendre")
-s = ns.lireLigneMarchand("NEGOCE2 A=2771:7:90:130")
+s = ns.lireLigneMarchand("NEGOCE2 S=1796500000 A=2771:7:90:130")
 assert(s.V == nil and #s.A == 1 and s.A[1].id == 2771 and s.A[1].qte == 7 and s.A[1].prixMax == 90 and s.A[1].revente == 130
-  and s.A[1].reste == 7, "achat : prix max et revente du lot à venir")
-s = ns.lireLigneMarchand("NEGOCE2 V=2589:1:150 A=2771:7:90:130,2592:3:400:520")
-assert(#s.V == 1 and #s.A == 2 and s.A[2].prixMax == 400 and s.A[2].revente == 520, "les deux sections")
+  and s.S == 1796500000, "achat : prix max, revente du lot à venir et séance (#102)")
+s = ns.lireLigneMarchand("NEGOCE2 V=2589:1:150 S=7 A=2771:7:90:130,2592:3:400:520")
+assert(#s.V == 1 and #s.A == 2 and s.A[2].prixMax == 400 and s.A[2].revente == 520 and s.S == 7, "les deux sections et la séance")
 s = ns.lireLigneMarchand("NEGOCE2 A= V=2589:1:150")
 assert(#s.A == 0 and #s.V == 1, "A= vide : vide les achats ; ordre des sections libre")
 for _, l in ipairs({ "NEGOCE0 V=1:1:1", "NEGOCE1 V=1:1:1", "NEGOCE1 A=1:1:1", "V=1:1:1", "NEGOCE2 V=1:1", "NEGOCE2 V=1:0:5", "NEGOCE2",
   "NEGOCE2 A=1:1:1", "NEGOCE2 V=1:1:1:1", "NEGOCE2 A=1:1:1:0", "NEGOCE2 V=1:1:1 A=1:0:1:1", "NEGOCE2 A=1:1:1:1 A=2:2:2:2",
-  "NEGOCE2 X=1:1:1", "NEGOCE2 V=1:1:1 tralala" }) do
+  "NEGOCE2 X=1:1:1", "NEGOCE2 V=1:1:1 tralala",
+  "NEGOCE2 A=2771:7:90:130", "NEGOCE2 S=5", "NEGOCE2 S=5 S=6 A=1:1:1:1", "NEGOCE2 S=x A=1:1:1:1", "NEGOCE2 S= A=1:1:1:1" }) do
   local r, pourquoi = ns.lireLigneMarchand(l)
   assert(r == nil and pourquoi, l)
 end
@@ -610,9 +613,11 @@ print("Négoce : achats HV au rappel du socle OK")
 -- Lots en cours (#56, calculés par Lot.lua depuis #100) : un achat confirmé pour un ordre collé encore valable porte sa
 -- revente ; les achats d'un même ordre forment un lot ; les ventes de l'objet qui suivent le consomment, le plus ancien d'abord.
 local LOT1, LOT2 = 7001, 7002
+-- depuis : l'âge de la séance de la ligne (S=), en secondes.
 local function collerAchats(ligne, depuis)
   NegoceDB.marchand = NegoceDB.marchand or {}
-  NegoceDB.marchand[MOI] = { actif = true, achats = ns.lireLigneMarchand(ligne).A, achatsColles = time() - (depuis or 0) }
+  local s = ns.lireLigneMarchand(ligne:gsub("^NEGOCE2 ", "NEGOCE2 S=" .. (time() - (depuis or 0)) .. " ", 1))
+  NegoceDB.marchand[MOI] = { actif = true, achats = s.A, seance = s.S }
 end
 local function lot(id)
   local r = {}
@@ -631,12 +636,19 @@ l = lot(LOT1)
 assert(#l == 1 and l[1].achete == 35 and l[1].reste == 35 and math.abs(l[1].paye - 2900 / 35) < 1e-9, "même ordre : même lot, grossi")
 achatSocle(LOT2, 5, 500)
 assert(#lot(LOT2) == 0, "objet sans ordre : pas de lot")
--- Deuxième collage, une autre revente : un deuxième lot du même objet.
+-- La même ligne recollée (même séance) : le même lot (#102) ; ce qui reste à acheter se lit au Journal.
+local seance1 = NegoceDB.marchand[MOI].seance
+NegoceDB.marchand[MOI] = { actif = true, achats = ns.lireLigneMarchand(("NEGOCE2 S=%d A=%d:40:90:130"):format(seance1, LOT1)).A, seance = seance1 }
+achatSocle(LOT1, 2, 180)
+l = lot(LOT1)
+assert(#l == 1 and l[1].achete == 37, "recollée : un seul lot")
+for _, e in ipairs(NegoceDB.ledger) do if e.id == LOT1 and e.kind == "achat_hv" then assert(e.seance == seance1 and not e.colle, "l'achat porte la séance") end end
+-- Deuxième séance, une autre revente : un deuxième lot du même objet.
 collerAchats(("NEGOCE2 A=%d:10:95:150"):format(LOT1), 60)
 achatSocle(LOT1, 10, 950)
 l = lot(LOT1)
 assert(#l == 2 and l[1].revente == 130 and l[2].revente == 150 and l[2].reste == 10, "deux lots, deux reventes")
-vente("vente_hv", LOT1, 30)
+vente("vente_hv", LOT1, 32)
 l = lot(LOT1)
 assert(#l == 2 and l[1].reste == 5 and l[2].reste == 10, "la vente consomme le plus ancien d'abord")
 vente("vente_marchand", LOT1, 8)

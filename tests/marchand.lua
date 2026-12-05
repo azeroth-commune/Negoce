@@ -39,6 +39,15 @@ local function coller(ligne)
     end)
 end
 
+-- Une ligne d'achats de la séance : S= (la séance, Negoce#102) ajouté, une séance neuve à chaque appel (time() ne suit pas
+-- l'horloge avancée des tests : chacune 10 min avant la précédente, jamais la même), ou il y a « age » secondes.
+local seances = 0
+local function seance(ligne, age)
+    if ligne:find(" S=", 1, true) then return ligne end
+    seances = seances + 1
+    return (ligne:gsub("^NEGOCE2 ", "NEGOCE2 S=" .. (time() - (age or 0) - 600 * seances) .. " ", 1))
+end
+
 -- Les lignes d'ordre montrées, dans l'ordre.
 local function lignes()
     local t = {}
@@ -124,8 +133,7 @@ test("une seule liste, ventes en haut, achats en bas ; coller A= garde les vente
     mode(true)
     hv(true)
     coller("NEGOCE2 V=2589:20:150")
-    local avant = time()
-    local d = coller("NEGOCE2 A=2771:7:90:180,2592:3:30000:60000")
+    local d = coller("NEGOCE2 S=1796500000 A=2771:7:90:180,2592:3:30000:60000")
     assertTrue(d:find("2 ordre(s) d'achat", 1, true) ~= nil, d)
     assertEquals("2589,2771,2592", ids(), "ventes puis achats")
     local f, l = NegoceMarchandFrame, lignes()
@@ -135,16 +143,16 @@ test("une seule liste, ventes en haut, achats en bas ; coller A= garde les vente
     assertEquals(AzerothCommune.ArgentCourt(90), l[2].prix:GetText(), "le prix max")
     assertEquals("Prix max", f.titreA.prix:GetText())
     assertEquals("Plancher", f.titreV.prix:GetText())
-    assertTrue((NegoceDB.marchand[UnitGUID("player")].achatsColles or 0) >= avant, "l'heure du collage des achats gardée")
+    assertEquals(1796500000, NegoceDB.marchand[UnitGUID("player")].seance, "la séance des achats gardée (S=)")
     coller("NEGOCE2 V=4306:2:50")
     assertEquals("4306,2771,2592", ids(), "les achats gardés")
-    coller("NEGOCE2 V=2589:1:1 A=2318:4:100:200")
+    coller(seance("NEGOCE2 V=2589:1:1 A=2318:4:100:200"))
     assertEquals("2589,2318", ids())
     coller("NEGOCE2 A=")
     assertEquals("2589", ids(), "A= vide efface les achats, garde les ventes")
     assertTrue(not f.titreA:IsShown(), "section Achats vide : cachée")
-    coller("NEGOCE2 A=2318:4:100:200")
-    for _, mauvaise in ipairs({ "NEGOCE2 A=1:1:1", "NEGOCE2 A=1:1", "NEGOCE2 A=1:1:1 V=2" }) do
+    coller(seance("NEGOCE2 A=2318:4:100:200"))
+    for _, mauvaise in ipairs({ "NEGOCE2 A=1:1:1", "NEGOCE2 A=1:1", "NEGOCE2 A=1:1:1 V=2", "NEGOCE2 A=2771:7:90:180" }) do
         coller(mauvaise)
         assertEquals("2589,2318", ids(), "listes gardées après " .. mauvaise)
     end
@@ -158,7 +166,7 @@ end)
 test("achat : l'objet se comporte comme un objet du jeu, le bouton est grisé", function()
     mode(true)
     hv(true)
-    coller("NEGOCE2 A=2771:7:90:180")
+    coller(seance("NEGOCE2 A=2771:7:90:180"))
     local l = lignes()[1]
     l.objet:GetScript("OnEnter")(l.objet)
     local bulle = {}
@@ -175,7 +183,7 @@ end)
 test("⚙ → Vider la liste vide achats et ventes", function()
     mode(true)
     hv(true)
-    coller("NEGOCE2 V=2589:20:150 A=2771:7:90:180")
+    coller(seance("NEGOCE2 V=2589:20:150 A=2771:7:90:180"))
     assertEquals(2, #lignes())
     local dd = NegoceMarchandFrame.reglage
     dd:GenerateMenu()
@@ -583,7 +591,7 @@ end)
 local bids -- chaque PlaceBid, noté
 local argent = 1000000
 local pile = 1 -- taille de pile des objets achetés (1 : ne s'empile pas)
-local function preparerAchat(ligne, taille)
+local function preparerAchat(ligne, taille, age)
     pile = taille or 1
     bouchon(C_Item, "GetItemMaxStackSizeByID", function() return pile end)
     mode(true)
@@ -594,7 +602,7 @@ local function preparerAchat(ligne, taille)
     bouchon(_G, "GetMoney", function() return argent end)
     hv(true)
     coller("NEGOCE2 V=") -- les ventes d'un test précédent passeraient devant (même objet, liste unique)
-    coller(ligne)
+    coller(seance(ligne, age))
     FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 end
 local function bulle(b)
@@ -661,7 +669,7 @@ test("ne s'empile pas : une ligne de l'HV = des annonces identiques d'une unité
     assertTrue(ok, tostring(err))
 end)
 
-test("achat d'objet : rien sous le prix max, pas assez d'or, expiré 12 h après le collage", function()
+test("achat d'objet : rien sous le prix max, pas assez d'or, expiré 12 h après la séance (même collé à l'instant)", function()
     local ok, err = pcall(function()
         NegoceDonnees = nil -- rendu par finir()
         preparerAchat(("NEGOCE2 A=%d:3:900:1800,%d:2:500:1000"):format(C, D))
@@ -680,7 +688,7 @@ test("achat d'objet : rien sous le prix max, pas assez d'or, expiré 12 h après
         argent = 400
         FireEvent("PLAYER_MONEY")
         assertTrue(bouton(D):IsEnabled(), "assez d'or")
-        NegoceDB.marchand[UnitGUID("player")].achatsColles = time() - 12 * 3600 - 1
+        coller(seance(("NEGOCE2 A=%d:3:900:1800,%d:2:500:1000"):format(C, D), 12 * 3600 + 1)) -- la séance a 12 h : collée à l'instant
         hv(false); hv(true)
         assertEquals("expiré : relance la séance", bouton(D):GetText())
         assertTrue(not bouton(D):IsEnabled())
@@ -750,7 +758,7 @@ test("achats et ventes partagent la file des recherches, une à la fois", functi
         bids = {}
         bouchon(_G, "GetMoney", function() return 1000000 end)
         hv(true)
-        coller(("NEGOCE2 V=%d:6:100 A=%d:3:900:1800,%d:1:50:100"):format(A, C, D))
+        coller(seance(("NEGOCE2 V=%d:6:100 A=%d:3:900:1800,%d:1:50:100"):format(A, C, D)))
         assertEquals(table.concat({ A, C, D }, ","), table.concat(liste or {}, ","), "la liste de l'HV : ventes et achats")
         FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
         assertEquals(1, #requetes, "une recherche à la fois")
@@ -1008,7 +1016,7 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         FireEvent("BAG_UPDATE_DELAYED")
         assertEquals(2, #lotsAffiches(), "tout vendu : le lot quitte l'onglet")
         -- un collage d'achats montre l'onglet Séance
-        coller(("NEGOCE2 A=%d:2:900:1800"):format(C))
+        coller(seance(("NEGOCE2 A=%d:2:900:1800"):format(C)))
         assertTrue(f.vueSeance:IsShown() and not f.vueLots:IsShown(), "collage : onglet Séance")
         f.Tabs[1]:Click()
         assertTrue(f.vueLots:IsShown(), "l'onglet Lots en cours")
@@ -1330,6 +1338,46 @@ local function dernierAchat(id)
     for i = #NegoceDB.ledger, 1, -1 do local e = NegoceDB.ledger[i]; if e.kind == "achat_hv" and e.id == id then return e end end
 end
 
+-- La séance dans la ligne (#102) : l'achat confirmé, inscrit au Journal par le socle (ses crochets, sans les appels du
+-- simulateur derrière eux), porte la séance ; ce qui reste à acheter se lit au Journal : une ligne recollée ne rouvre rien.
+test("ligne S= : 3 achetés sur 5, la même ligne recollée, il en reste 2 ; sans S=, refusée (#102)", function()
+    local journal = NegoceDB.ledger
+    local ok, err = pcall(function()
+        NegoceDB.ledger = {}
+        NegoceDonnees = nil -- rendu par finir()
+        local start, confirm = C_AuctionHouse.StartCommoditiesPurchase, C_AuctionHouse.ConfirmCommoditiesPurchase
+        local S = time() - 1000 -- une séance à elle
+        local l = ("NEGOCE2 S=%d A=%d:5:100:200"):format(S, E)
+        marchandises(l)
+        bouchon(C_AuctionHouse, "StartCommoditiesPurchase", function(id, q) starts[#starts + 1] = { id, q }; pcall(start, id, q) end)
+        bouchon(C_AuctionHouse, "ConfirmCommoditiesPurchase", function(id, q) confirms[#confirms + 1] = { id, q }; pcall(confirm, id, q) end)
+        reponseMarchandise(E, { { 90, 3 }, { 120, 50 } })
+        assertEquals("Acheter 3 à ≤ " .. P(90), bouton(E):GetText())
+        bouton(E):Click()
+        FireEvent("COMMODITY_PRICE_UPDATED", 90, 270)
+        bouton(E):Click()
+        FireEvent("COMMODITY_PURCHASE_SUCCEEDED")
+        local e = dernierAchat(E)
+        assertNotNil(e, "au Journal")
+        assertEquals(3, e.qty)
+        assertEquals(S, e.seance, "l'achat porte la séance de la ligne")
+        assertEquals(200, e.revente)
+        assertEquals("2 / 5", ligne(E).qte:GetText(), "3 achetés sur 5")
+        coller(l)
+        assertEquals("2 / 5", ligne(E).qte:GetText(), "la même ligne recollée : il en reste 2")
+        -- un achat de cette séance inscrit au Journal par un autre chemin (l'HV du jeu) compte aussi : le Journal fait foi
+        NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time(), who = UnitGUID("player"), kind = "achat_hv", id = E, qty = 1, money = -90, revente = 200, seance = S }
+        FireEvent("BAG_UPDATE_DELAYED")
+        assertEquals("1 / 5", ligne(E).qte:GetText(), "lu au Journal")
+        local d = coller(("NEGOCE2 A=%d:5:100:200"):format(E))
+        assertTrue(d:find("refusée", 1, true) ~= nil and d:find("S=", 1, true) ~= nil, d)
+        assertEquals("1 / 5", ligne(E).qte:GetText(), "sans S= : refusée, la liste gardée")
+    end)
+    NegoceDB.ledger = journal
+    finir()
+    assertEquals("ok", ok and "ok" or tostring(err))
+end)
+
 test("achat pour soi, objet à l'unité : prix max = max(prix fixé, moins cher), la ligne descend puis part, aucun lot (#84)", function()
     local moi, journal = UnitGUID("player"), NegoceDB.ledger
     local ok, err = pcall(function()
@@ -1369,7 +1417,7 @@ test("achat pour soi, objet à l'unité : prix max = max(prix fixé, moins cher)
     end)
     NegoceDB.ledger, NegoceDB.surveillance = journal, nil
     finir()
-    assertTrue(ok, tostring(err))
+    assertEquals("ok", ok and "ok" or tostring(err))
 end)
 
 test("achat pour soi, marchandise : seuil calculé, devis contrôlé contre q × prix max, Confirmer, au Journal pour soi (#84)", function()
