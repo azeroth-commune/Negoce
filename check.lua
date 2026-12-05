@@ -521,6 +521,17 @@ for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
 end
 print("Négoce : sacs par le socle, plus par la base OK")
 
+-- Les données relevées par les questions du socle seulement (ADR 0005, #98) : ni Lire, ni Souscrire, ni les anciens
+-- assistants, ni les SavedVariables du socle.
+for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
+  local src = source(f)
+  for _, nom in ipairs({ ":Lire(", ".Lire(", "Souscrire", "PrixMarchands", "QuandReleve", "RetenirObjet", "MaisonHV",
+    "AzerothCommuneDB", "AzerothCommuneItems", "AzerothCommuneMarket" }) do
+    assert(not src:find(nom, 1, true), f .. ".lua nomme encore " .. nom)
+  end
+end
+print("Négoce : données relevées par les questions du socle OK")
+
 -- /ac export journal : la commande du socle trouve les exports déclarés par le Négoce (LibCommune#21).
 local exporte = {}
 local exporter = lib.Exporter
