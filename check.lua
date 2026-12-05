@@ -177,6 +177,23 @@ do -- un lot soldé reste visible GARDE après la dernière opération, puis pas
   local lots, c = calcul(joindre(gagnant, { op("vente_hv", loin, X, 1, 10) }))
   assert(#lots == 0 and c.mise == 10225 and c.cote == 225 and #c.horsLot == 1 and c.horsLot[1].t == loin, "soldé il y a plus de 2 jours")
 end
+do -- repris par courrier (#103) : 4 objets d'un lot de 10 envoyés à Faelith, notés 120 l'unité
+  local function lettre(t, pour, objets, who) return { kind = "courrier_envoye", t = t, who = who or DUR, pour = pour, money = 0, objets = objets } end
+  local base = achat(100, A, 10, -500, 100)
+  local lots, c = calcul({ base, lettre(200, FAE, { { id = A, count = 4, valeur = 120 }, { id = X, count = 2 } }) })
+  assert(lots[1].reste == 6 and lots[1].ventes == 480 and lots[1].vendu == 4 and c.envoye == 480, "reste 6, les 4 à 120, payés sur l'envoyé")
+  -- à un perso qui n'est pas à moi, ou sans objet de lot, ou d'un autre perso : aucun lot touché
+  lots, c = calcul({ base, lettre(200, nil, { { id = A, count = 4, valeur = 120 } }), lettre(210, FAE, { { id = X, count = 3 } }),
+    lettre(220, DUR, { { id = A, count = 2, valeur = 1 } }, FAE) })
+  assert(lots[1].reste == 10 and lots[1].ventes == 0 and c.envoye == 0, "aucun lot touché")
+  -- sans valeur notée : au prix payé (50 l'unité), résultat nul sur ces unités
+  lots, c = calcul({ base, lettre(200, FAE, { { id = A, count = 10 } }) })
+  assert(lots[1].solde and lots[1].resultat == 0 and c.envoye == 500, "au prix payé : résultat nul")
+  -- les deux repris du 04/12, dans le premier arrêté : leurs lots se ferment aussi en jeu
+  lots = Lot.calculer(nil, { op("achat_hv", 1795807037, 279947, 3, -33297, { revente = 1, colle = 1 }),
+    op("achat_hv", 1795947809, 279952, 4, -46332, { revente = 1, colle = 2 }), op("vente_marchand", 1796419800, 1, 1, 1) })
+  assert(#lots == 2 and lots[1].solde and lots[2].solde and lots[1].ventes == 26482 and lots[2].ventes == 44832, "279947 et 279952 fermés")
+end
 print("Négoce : Lot.lua, lots et compte OK")
 
 -- L'arrêté (#101) : couper le Journal à n'importe quel endroit (l'arrêté des opérations d'avant, puis la suite) rend
@@ -532,6 +549,23 @@ assert(NegoceDB.ledger[#NegoceDB.ledger].kind == "courrier_envoye" and NegoceDB.
 local lignes, total = ns.ledgerSummary(nil)
 for _, l in ipairs(lignes) do assert(not tostring(l.key):find("^Courrier"), "pas de ligne d'objet pour le courrier") end
 print("Négoce : courrier envoyé et reçu entre mes persos OK")
+-- Repris (#103) : une lettre à un de mes persos avec des objets d'un lot ouvert note leur valeur à l'unité, le moins cher du
+-- scan net de la part de l'HV ; un objet hors lot, rien ; sans cours connu, rien (Lot.lua prendra le prix payé).
+do
+  NegoceDB.ledger = { { t = time(), who = MOI, kind = "achat_hv", id = 4304, qty = 10, money = -500, revente = 100, seance = 1 } }
+  AC.remplir{ objets = OBJETS, cours = { [4304] = { min = 200, qty = 50 } } }
+  local function envoyer(pour) for _, fn in ipairs(rappelsLettre) do fn(pour, "Faelith", { { id = 4304, count = 4 }, { id = 2589, count = 1 } }, { money = 0 }) end end
+  envoyer("Player-1-0000FAE1")
+  local e = NegoceDB.ledger[#NegoceDB.ledger]
+  assert(e.kind == "courrier_envoye" and e.objets[1].valeur == 190 and e.objets[1].count == 4 and e.objets[2].valeur == nil, "valeur à l'unité notée")
+  envoyer(nil)
+  assert(NegoceDB.ledger[#NegoceDB.ledger].objets[1].valeur == nil, "à un autre que les miens : pas de repris")
+  AC.remplir{ objets = OBJETS }
+  envoyer("Player-1-0000FAE1")
+  assert(NegoceDB.ledger[#NegoceDB.ledger].objets[1].valeur == nil, "sans cours : rien noté")
+  NegoceDB.ledger = {}
+end
+print("Négoce : repris par courrier, valeur notée OK")
 -- Achat HV d'un objet à l'unité : seul le courrier « Vente gagnée » le voit (0 or, l'objet joint, prix dans la facture).
 GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente gagnée : Arc court lourd", 0, 0, 29.5, 1 end
 GetInboxInvoiceInfo = function() return "buyer", "Arc court lourd", "Vendeur", 1500, 1500, 0, 0, nil, nil, nil, 1 end

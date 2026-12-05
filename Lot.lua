@@ -14,7 +14,9 @@
 --   un achat_hv qui porte une revente (et pas soi) fait partie du lot (objet, séance) ; avant la séance dans la ligne, le
 --   collage (colle) tient lieu de séance ;
 --   les ventes (HV, marchand) du perso qui a acheté le lot le consomment, le plus ancien d'abord, jusqu'à son reste ; un
---   repris aussi ; une vente HV qui ne va à aucun lot est hors lot ;
+--   repris aussi : les objets d'un lot ouvert de l'expéditeur, envoyés par courrier à un autre de mes persos, à la valeur à
+--   l'unité notée sur la lettre par le Journal (sans valeur : au prix payé, résultat nul) ; une vente HV qui ne va à aucun
+--   lot est hors lot ;
 --   une mise en vente charge son dépôt aux lots ouverts de l'objet (du même perso), le plus ancien d'abord, à l'unité, jusqu'à
 --   leur reste (le reste d'un stock hors lot posé avec n'y est pas compté) ; un retour (courrier lu) compte à ces lots ;
 --   résultat d'un lot soldé = ventes − achat − dépôts : un gain va pour moitié à la mise, pour moitié au mis de côté, une
@@ -32,8 +34,12 @@ Lot.GARDE = GARDE
 
 -- Le premier arrêté (Negoce#100) : 250 000 de départ ; le résultat figé des 26 lots d'avant Negoce#56 (achats sans revente,
 -- tous soldés), calculé une fois par l'ancien calcul des lots de negoce.py le 05/12 (+ 104 153,93 à la mise, 107 057,93 de côté) ;
--- l'envoi manuel de 10 po de mise.json (les deux autres étaient les paiements des repris, rejoués ci-dessous).
-Lot.PREMIER = { mise = 354154, cote = 107058, envoye = 100000 }
+-- l'envoi manuel de 10 po de mise.json (les deux autres étaient les paiements des repris, rejoués ici, #103) ; les deux repris
+-- de repris.jsonl du 04/12 (3 × 279947, 4 × 279952, au moins cher net de la part de l'HV), rejoués à leur place.
+Lot.PREMIER = { mise = 354154, cote = 107058, envoye = 100000, rejouer = {
+  { kind = "repris", t = 1796419701, id = 279947, qty = 3, money = 26482 },
+  { kind = "repris", t = 1796419702, id = 279952, qty = 4, money = 44832 },
+} }
 
 local function copie(t)
   if type(t) ~= "table" then return t end
@@ -99,8 +105,16 @@ local function appliquer(e, o)
     for _, p in ipairs((repartir(e, o.id, o.who, q))) do p[1].depots, p[1].misePrix = p[1].depots - argent * p[2] / q, o.unit end
   elseif k == "retour_hv" and o.id then
     for _, p in ipairs((repartir(e, o.id, o.who, q))) do p[1].retours = p[1].retours + 1 end
-  elseif k == "courrier_envoye" and o.pour and o.pour ~= o.who then -- pour : le GUID du destinataire s'il est à moi
+  elseif k == "courrier_envoye" and o.who and o.pour and o.pour ~= o.who then -- pour : le GUID du destinataire s'il est à moi
     if o.who == e.negoce and argent < 0 then e.envoye = e.envoye - argent end
+    for _, x in ipairs(o.objets or {}) do -- repris (Negoce#103)
+      if x.id and (x.count or 0) > 0 then
+        for _, p in ipairs((consommer(e, x.id, o.who, x.count, o.t))) do
+          local v = (x.valeur or p[1].cout / p[1].achete) * p[2]
+          p[1].ventes, e.envoye = p[1].ventes + v, e.envoye + v
+        end
+      end
+    end
   end
 end
 

@@ -172,3 +172,24 @@ test("Journal : la fenêtre s'ouvre avec des lignes de courrier", function()
     assertTrue(NegoceLedgerFrame:IsShown())
     NegoceLedgerFrame:Hide()
 end)
+
+-- Repris par courrier (Negoce#103) : une lettre confirmée par le jeu, à un de mes persos (relevé par le socle), avec un objet
+-- d'un lot ouvert de l'expéditeur, inscrit sa valeur à l'unité : le moins cher du scan (Cours), net de la part de l'HV.
+test("Journal : une lettre à un de mes persos avec un objet de lot inscrit sa valeur à l'unité (repris)", function()
+    local AC, moi, garde = AzerothCommuneTest, UnitGUID("player"), NegoceDB.ledger
+    local fae = "Player-" .. moi:match("^Player%-(%d+)%-") .. "-0000FAE1"
+    AC.remplir{ personnages = { [fae] = { nom = "Faelith Poudrelune" } }, cours = { [2589] = { min = 1000, qty = 40 } } }
+    NegoceDB.ledger = { { t = time() - 60, who = moi, kind = "achat_hv", id = 2589, qty = 10, money = -5000, revente = 900, seance = 1 } }
+    local item = GetSendMailItem
+    GetSendMailItem = function(i) if i == 1 then return "Étoffe de lin", 2589, 134, 4, 1 end end
+    local ok, err = pcall(SendMail, "Faelith Poudrelune", "pour toi", "")
+    GetSendMailItem = item
+    assert(ok, err)
+    FireEvent("MAIL_SEND_SUCCESS")
+    local e = NegoceDB.ledger[#NegoceDB.ledger]
+    NegoceDB.ledger = garde
+    assertEquals("courrier_envoye", e.kind)
+    assertEquals(fae, e.pour, "à un de mes persos")
+    assertEquals(4, e.objets[1].count)
+    assertEquals(950, e.objets[1].valeur, "1 000 − 5 %")
+end)

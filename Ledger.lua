@@ -24,7 +24,8 @@
 --                      Les lignes d'une fabrication s'annulent : le total du Journal reste l'argent de la bourse.
 --     courrier_envoye  lettre dont le jeu confirme l'envoi (rappel QuandLettreEnvoyee du socle), avec or ou objets (Negoce#94) :
 --                      money = −or envoyé ; pour = GUID du destinataire s'il est à moi (nil sinon), dest = nom saisi,
---                      objets = { { id, count }, … }, cod, sujet ; ni id ni qty (une lettre porte plusieurs objets)
+--                      objets = { { id, count, valeur }, … }, cod, sujet ; ni id ni qty (une lettre porte plusieurs objets) ;
+--                      valeur : à l'unité, pour un objet d'un lot envoyé à un autre de mes persos (repris, Negoce#103)
 --     courrier_recu    courrier d'un de mes persos (ni facture ni retour de l'HV), lu boîte ouverte : money = +or de la lettre,
 --                      de = l'expéditeur, objets ; compté dès qu'il est lu, même si l'or n'est pas encore retiré
 -- Les courriers ne sont lus que boîte aux lettres ouverte ; chaque courrier n'est compté qu'une fois.
@@ -32,6 +33,7 @@ local _, ns = ...
 local lib = AzerothCommune -- fenêtres, tableaux, montants, et les questions aux données relevées (ADR 0005)
 
 local MAX = 5000
+local CUT = 0.05 -- la part de l'HV sur une vente
 -- Les durées d'une annonce (1, 2, 3 pour l'HV de Forever) en heures, pour lib.Depot : 2 h, 8 h, 24 h, aux facteurs 0,5, 1 et 3
 -- du dépôt de 8 h (rapports mesurés au Journal, tenus par le socle).
 local HEURES = { 2, 8, 24 }
@@ -219,11 +221,21 @@ end
 local function estAMoi(sender) return lib.MonPersonnage(sender) ~= nil end
 
 -- Une lettre envoyée, confirmée par le jeu (rappel du socle, AzerothCommune#124) : inscrite si elle porte de l'or ou des objets.
+-- Repris (Negoce#103, glossaire) : à un autre de mes persos, les objets d'un lot ouvert de l'expéditeur portent leur valeur à
+-- l'unité, le moins cher du dernier scan (lib.Cours) net de la part de l'HV ; sans prix connu, rien (Lot.lua prend le prix payé).
 lib:QuandLettreEnvoyee(function(pour, nom, objets, lettre)
   lettre = lettre or {}
   if (lettre.money or 0) == 0 and #(objets or {}) == 0 then return end
+  local moi, enLot, notes = UnitGUID("player"), {}, {}
+  if pour and pour ~= moi then
+    for _, l in ipairs((ns.calculerLots())) do if l.reste > 0 and l.who == moi then enLot[l.id] = true end end
+  end
+  for i, o in ipairs(objets or {}) do
+    local c = enLot[o.id] and lib.Cours(o.id)
+    notes[i] = { id = o.id, count = o.count, valeur = c and c.min and math.floor(c.min * (1 - CUT)) or nil }
+  end
   log("courrier_envoye", nil, nil, -(lettre.money or 0), { name = "Courrier → " .. tostring(nom), pour = pour, dest = nom,
-    objets = objets, cod = lettre.cod, sujet = lettre.sujet })
+    objets = notes, cod = lettre.cod, sujet = lettre.sujet })
 end)
 
 local function scanMail()
