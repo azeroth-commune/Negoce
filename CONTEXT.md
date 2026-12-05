@@ -74,11 +74,15 @@ Le prix au-dessus duquel une mise en vente ne s'aligne plus sur le moins cher : 
 _Avoid_: prix max (c'est l'achat)
 
 **Prix max**:
-Le prix à l'unité au-dessus duquel un ordre d'achat n'achète pas, fixé par la séance avec la revente du lot à venir : à l'HV, chaque clic achète au moins cher en vente, jamais au-dessus. Un ordre d'achat vaut 12 h après son collage ; au-delà, ses achats ne feraient plus partie d'un lot.
+Le prix à l'unité au-dessus duquel un ordre d'achat n'achète pas, fixé par la séance avec la revente du lot à venir : à l'HV, chaque clic achète au moins cher en vente, jamais au-dessus. Un ordre d'achat vaut 12 h après sa séance (la recoller ne le rouvre pas) ; au-delà, ses achats ne feraient plus partie d'un lot.
 _Avoid_: prix limite, prix d'achat
 
 **Lot**:
-Les unités achetées à l'HV pour un ordre d'achat, chaque achat confirmé le faisant grossir, avec la revente que l'ordre a fixée : jamais vendues au-dessous. Les ventes de cet objet qui suivent le consomment (le plus ancien lot d'abord, jusqu'à sa quantité) ; tout vendu, il est fermé. Son résultat : ce que rapportent ces ventes, moins l'achat et les dépôts. Seul le résultat d'un lot fait bouger la mise.
+Les unités d'un objet achetées à l'HV pour l'ordre d'achat d'une séance : un objet et une séance font un lot, chaque achat confirmé en jeu le fait grossir, jusqu'à la quantité de l'ordre, et il garde la revente que l'ordre a fixée : jamais vendues au-dessous. Les données du jeu font foi : un clic dont l'achat ne passe pas n'en fait pas partie. Les ventes de cet objet qui suivent, à l'HV ou au marchand, le consomment (le plus ancien lot d'abord, jusqu'à sa quantité), comme ce qui en est repris ; tout parti, il est fermé. Son résultat : ce que rapportent ces ventes, moins l'achat et les dépôts. Seul le résultat d'un lot fait bouger la mise.
+
+**Repris**:
+Des unités d'un lot envoyées par courrier à un autre de mes persos (pour ses métiers) : elles sortent du lot comme vendues, au moins cher du moment net de la part de l'HV, payées sur le mis de côté. C'est l'envoi qui le dit, pas une décision à part.
+_Avoid_: gardé, autoconsommation
 
 **Lots en cours**:
 Ce que le mode marchand montre des lots pas encore tout vendus : pour chacun, ce qui reste à vendre et sa revente, et un bouton qui met en vente ce qui est dans les sacs, sans séance. Décider de vendre sous la revente (solder, remettre au niveau du jour) reste à la séance.
@@ -127,6 +131,10 @@ Vendre un lot au prix du moins cher sans attendre la revente : quand il est reve
 **Mise**:
 L'or que les ordres peuvent engager, ce que le joueur peut se permettre de perdre : grandit de la moitié de chaque gain réalisé, baisse de chaque perte, jamais regonflée par le mis de côté.
 _Avoid_: capital, fond de roulement
+
+**Arrêté**:
+L'état de la mise à un instant passé : mise, mis de côté, or déjà envoyé et lots encore ouverts. Le Journal ne gardant que ses dernières opérations, celles qu'il oublie y sont d'abord reportées ; la mise d'aujourd'hui, c'est l'arrêté plus les opérations qui suivent, en jeu comme hors du jeu.
+_Avoid_: snapshot, checkpoint
 
 **Mis de côté**:
 L'autre moitié de chaque gain réalisé, retirée du jeu pour de bon.
