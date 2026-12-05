@@ -1,5 +1,6 @@
 -- Négoce, journal de tes opérations : pour juger après coup ce qui a rapporté et ce qui n'a pas marché.
---   NegoceDB.ledger = { { t, who, kind, id, name, qty, money, … }, … }   (les 5 000 dernières)
+--   NegoceDB.ledger = { { t, who, kind, id, name, qty, money, … }, … }   (les 5 000 dernières ; les plus vieilles, oubliées,
+--   sont d'abord reportées dans NegoceDB.arrete : l'arrêté de Lot.lua, Negoce#101)
 --   who : le GUID du personnage (LibCommune#19) ; une opération d'avant garde son ancien texte « Prénom Nom-Royaume »,
 --         affiché tel quel (pas de migration : on ne sait pas retrouver le GUID d'un autre perso).
 --   money : ce qui entre (+) ou sort (−) de ta bourse, en cuivre. La somme par objet est donc le vrai bilan.
@@ -12,8 +13,8 @@
 --                      présents à la pose (nos annonces comprises) ; absents sans recherche lisible
 --     achat_hv         acheté à l'HV : inscrit au rappel d'achat confirmé du socle (lot ou objet à l'unité), puis marqué
 --                      par le courrier « Vente gagnée » (mail = true) ; ce courrier inscrit seul un achat que le socle n'a
---                      pas vu (enchère gagnée, socle absent) ; revente + colle : il fait un lot ; soi = true : achat pour
---                      soi (Surveillance), jamais de lot
+--                      pas vu (enchère gagnée, socle absent) ; revente + seance : il fait un lot (Lot.lua ; colle, le
+--                      collage, avant Negoce#102) ; soi = true : achat pour soi (Surveillance), jamais de lot
 --     vente_hv         vendu à l'HV : inscrit dès l'onglet « Ventes » de l'HV (src = "hv", montants estimés), puis
 --                      corrigé par la facture du courrier (mail = true) : money = prix − part de l'HV + dépôt rendu
 --     retour_hv        annonce expirée ou annulée, revenue par courrier (le dépôt est perdu : déjà compté à la mise)
@@ -23,7 +24,8 @@
 --                      Les lignes d'une fabrication s'annulent : le total du Journal reste l'argent de la bourse.
 --     courrier_envoye  lettre dont le jeu confirme l'envoi (rappel QuandLettreEnvoyee du socle), avec or ou objets (Negoce#94) :
 --                      money = −or envoyé ; pour = GUID du destinataire s'il est à moi (nil sinon), dest = nom saisi,
---                      objets = { { id, count }, … }, cod, sujet ; ni id ni qty (une lettre porte plusieurs objets)
+--                      objets = { { id, count, valeur }, … }, cod, sujet ; ni id ni qty (une lettre porte plusieurs objets) ;
+--                      valeur : à l'unité, pour un objet d'un lot envoyé à un autre de mes persos (repris, Negoce#103)
 --     courrier_recu    courrier d'un de mes persos (ni facture ni retour de l'HV), lu boîte ouverte : money = +or de la lettre,
 --                      de = l'expéditeur, objets ; compté dès qu'il est lu, même si l'or n'est pas encore retiré
 -- Les courriers ne sont lus que boîte aux lettres ouverte ; chaque courrier n'est compté qu'une fois.
@@ -31,6 +33,7 @@ local _, ns = ...
 local lib = AzerothCommune -- fenêtres, tableaux, montants, et les questions aux données relevées (ADR 0005)
 
 local MAX = 5000
+local CUT = 0.05 -- la part de l'HV sur une vente
 -- Les durées d'une annonce (1, 2, 3 pour l'HV de Forever) en heures, pour lib.Depot : 2 h, 8 h, 24 h, aux facteurs 0,5, 1 et 3
 -- du dépôt de 8 h (rapports mesurés au Journal, tenus par le socle).
 local HEURES = { 2, 8, 24 }
@@ -42,7 +45,17 @@ local function log(kind, id, qty, money, extra)
   for k, v in pairs(extra or {}) do e[k] = v end
   local l = NegoceDB.ledger
   l[#l + 1] = e
-  while #l > MAX do table.remove(l, 1) end
+  -- Le Journal oublie ses plus vieilles opérations, reportées d'abord dans l'arrêté (Lot.lua, Negoce#101) : la mise ne change
+  -- pas. NegoceDB.journalMax : une limite abaissée, pour les tests seulement.
+  -- ponytail: la facture d'une vente déjà passée dans l'arrêté (plus de 5 000 opérations avant le courrier) ne la retrouve plus
+  -- (matchSale) et l'inscrit une 2e fois ; corriger aussi l'arrêté si un courrier dort aussi longtemps.
+  local n = #l - (NegoceDB.journalMax or MAX)
+  if n > 0 then
+    local vieilles = {}
+    for i = 1, n do vieilles[i] = l[i] end
+    NegoceDB.arrete = select(3, ns.Lot.calculer(NegoceDB.arrete or ns.Lot.PREMIER, vieilles))
+    for _ = 1, n do table.remove(l, 1) end
+  end
 end
 ns.ledgerLog = log
 
@@ -129,11 +142,12 @@ end)
 if AzerothCommune.QuandAchatHV then
   AzerothCommune:QuandAchatHV(function(id, quantity, total, guid)
     if not total then return end -- devis manqué par le socle : la facture du courrier l'inscrira
-    -- Un achat pour un ordre collé encore valable porte sa revente et son collage : il fait naître ou grossir un lot.
-    -- Un achat lancé depuis la Surveillance est « pour soi » (soi = true) : jamais de revente, donc jamais de lot (Negoce#84).
-    local revente, colle, soi
-    if ns.ordreAchat then revente, colle, soi = ns.ordreAchat(id) end
-    log("achat_hv", id, quantity, -total, { unit = total / math.max(1, quantity), who = guid, revente = revente, colle = colle, soi = soi })
+    -- Un achat pour un ordre collé encore valable porte sa revente et sa séance : il fait naître ou grossir le lot (objet,
+    -- séance ; Negoce#102). Un achat lancé depuis la Surveillance est « pour soi » (soi = true) : jamais de revente, donc
+    -- jamais de lot (Negoce#84).
+    local revente, seance, soi
+    if ns.ordreAchat then revente, seance, soi = ns.ordreAchat(id) end
+    log("achat_hv", id, quantity, -total, { unit = total / math.max(1, quantity), who = guid, revente = revente, seance = seance, soi = soi })
   end)
 end
 
@@ -208,11 +222,21 @@ end
 local function estAMoi(sender) return lib.MonPersonnage(sender) ~= nil end
 
 -- Une lettre envoyée, confirmée par le jeu (rappel du socle, AzerothCommune#124) : inscrite si elle porte de l'or ou des objets.
+-- Repris (Negoce#103, glossaire) : à un autre de mes persos, les objets d'un lot ouvert de l'expéditeur portent leur valeur à
+-- l'unité, le moins cher du dernier scan (lib.Cours) net de la part de l'HV ; sans prix connu, rien (Lot.lua prend le prix payé).
 lib:QuandLettreEnvoyee(function(pour, nom, objets, lettre)
   lettre = lettre or {}
   if (lettre.money or 0) == 0 and #(objets or {}) == 0 then return end
+  local moi, enLot, notes = UnitGUID("player"), {}, {}
+  if pour and pour ~= moi then
+    for _, l in ipairs((ns.calculerLots())) do if l.reste > 0 and l.who == moi then enLot[l.id] = true end end
+  end
+  for i, o in ipairs(objets or {}) do
+    local c = enLot[o.id] and lib.Cours(o.id)
+    notes[i] = { id = o.id, count = o.count, valeur = c and c.min and math.floor(c.min * (1 - CUT)) or nil }
+  end
   log("courrier_envoye", nil, nil, -(lettre.money or 0), { name = "Courrier → " .. tostring(nom), pour = pour, dest = nom,
-    objets = objets, cod = lettre.cod, sujet = lettre.sujet })
+    objets = notes, cod = lettre.cod, sujet = lettre.sujet })
 end)
 
 local function scanMail()
@@ -325,43 +349,9 @@ local function knownStock()
   return st
 end
 
--- Lots en cours (CONTEXT.md : lot), recalculés en rejouant le Journal du perso (rien de sauvegardé) : les achats HV qui
--- portent une revente forment un lot par ordre (objet + collage) ; les ventes de l'objet qui suivent (HV, marchand) les
--- consomment, le plus ancien d'abord ; un lot tout vendu est fermé. Rend les lots ouverts, du plus ancien au plus récent :
--- { id, achete, reste, paye (à l'unité), revente, t0 (premier achat), colle (collage de l'ordre) }.
-function ns.lotsEnCours()
-  local moi, lots, par = UnitGUID("player"), {}, {}
-  for _, e in ipairs(NegoceDB.ledger or {}) do
-    if e.who == moi and e.id and e.qty then
-      if e.kind == "achat_hv" and e.revente then
-        local cle = e.id .. ":" .. (e.colle or 0)
-        local l = par[cle]
-        if not l then
-          l = { id = e.id, achete = 0, reste = 0, cout = 0, revente = e.revente, t0 = e.t, colle = e.colle or 0 }
-          par[cle], lots[#lots + 1] = l, l
-        end
-        l.achete, l.reste, l.cout = l.achete + e.qty, l.reste + e.qty, l.cout - (e.money or 0)
-      elseif e.kind == "vente_hv" or e.kind == "vente_marchand" then
-        local q = e.qty
-        for _, l in ipairs(lots) do
-          if q <= 0 then break end
-          if l.id == e.id and l.reste > 0 then
-            local pris = math.min(q, l.reste)
-            l.reste, q = l.reste - pris, q - pris
-          end
-        end
-      end
-    end
-  end
-  local ouverts = {}
-  for _, l in ipairs(lots) do
-    if l.reste > 0 then
-      ouverts[#ouverts + 1] = { id = l.id, achete = l.achete, reste = l.reste, paye = l.cout / l.achete, revente = l.revente, t0 = l.t0,
-        colle = l.colle }
-    end
-  end
-  return ouverts
-end
+-- Les lots et le compte (Lot.lua, ADR 0006 de l'atelier) : l'arrêté enregistré, sinon le premier, puis le Journal, rejoués
+-- à chaque appel (rien de calculé n'est gardé). Rend lots, compte (voir Lot.lua).
+function ns.calculerLots() return ns.Lot.calculer(NegoceDB.arrete or ns.Lot.PREMIER, NegoceDB.ledger or {}) end
 
 -- Une fabrication : qty × l'objet id, à partir des composants consommés { { id, qty }, … }. Chaque composant puise
 -- d'abord dans son stock à coût connu ; le reste est utilisé par nous, au prix d'achat de la lib à cet instant.

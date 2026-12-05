@@ -7,6 +7,7 @@
 ## OptionalDeps: Composants
 ## SavedVariables: NegoceDB
 Negoce.lua
+Lot.lua
 Ledger.lua
 BulkBuy.lua
 Donnees.lua
