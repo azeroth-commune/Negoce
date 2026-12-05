@@ -49,12 +49,13 @@ function ns.ordreAchat(id)
   if expire() then return nil end
   for _, o in ipairs(achats()) do if o.id == id then return o.revente, perso().achatsColles end end
 end
--- Les lots en cours (onglet Lots en cours, Negoce#57), relus du Journal à chaque rafraîchissement ; le même objet Lua d'une
+-- Les lots en cours (onglet Lots en cours, Negoce#57), calculés par Lot.lua à chaque rafraîchissement ; le même objet Lua d'une
 -- fois à l'autre pour un même lot (la pose en attente le reconnaît), avec ce qu'un ordre de vente porte : plancher = la
 -- revente, reste = ce qui reste du lot. ponytail: le Journal (5 000 opérations au plus) rejoué à chaque fois, sans cache.
 -- Un ordre de vente de la séance sur l'objet d'un lot remplace son plancher (Negoce#58, glossaire : plancher) tant que sa
 -- section V= reste collée : seance = son plancher, ordreV = l'ordre, dont la quantité à poser se partage entre les lots de
--- l'objet, le plus ancien d'abord (un lot qui n'a plus rien à poser pour la séance est « fait »).
+-- l'objet, le plus ancien d'abord (un lot qui n'a plus rien à poser pour la séance est « fait »). Où est le reste d'un lot
+-- (sacs, en vente, courrier) : l'état du jeu le dit, jamais le Journal (ADR 0006).
 -- Ce qui reste à poser d'un lot ôte nos annonces déjà en vente (sinon on se couperait soi-même : un patron posé, le second
 -- proposé en dessous) : celles de la dernière recherche de l'HV, sinon celles du dernier relevé de l'onglet Ventes ; elles
 -- se partagent entre les lots de l'objet, le plus ancien d'abord. ponytail: nos annonces d'un objet sont toutes prises pour
@@ -83,14 +84,20 @@ function ns.enVenteMax(id)
   local d = NegoceDonnees and NegoceDonnees.debit and NegoceDonnees.debit[id] or 0
   return math.max(1, math.floor(d))
 end
+-- Les lots ouverts de ce perso (Lot.lua, rejoué du Journal à chaque appel), du plus ancien au plus récent.
+local function lotsOuverts()
+  local moi, t = UnitGUID("player"), {}
+  for _, l in ipairs((ns.calculerLots())) do if l.reste > 0 and l.who == moi then t[#t + 1] = l end end
+  return t
+end
 local lotsVus = {}
 local function lots()
   local t, vus, parV, mis, aPoser = {}, {}, {}, {}, {}
   for _, o in ipairs(ordres()) do parV[o.id] = parV[o.id] or { o = o, reste = o.reste } end
-  for _, l in ipairs(ns.lotsEnCours and ns.lotsEnCours() or {}) do
-    local k = l.id .. ":" .. l.colle
+  for _, l in ipairs(lotsOuverts()) do
+    local k = l.cle
     local o = lotsVus[k] or {}
-    o.id, o.achete, o.paye, o.revente, o.t0 = l.id, l.achete, l.paye, l.revente, l.t0
+    o.id, o.achete, o.paye, o.revente, o.t0 = l.id, l.achete, l.cout / l.achete, l.revente, l.t0
     mis[l.id] = mis[l.id] or enVente(l.id)
     o.enVente = math.min(mis[l.id], l.reste)
     mis[l.id] = mis[l.id] - o.enVente
@@ -117,7 +124,7 @@ ns.lotsAVendre = lots
 -- plancher du lot, dans l'onglet Lots en cours).
 local function ordresSeance()
   local enLot, t = {}, {}
-  for _, l in ipairs(ns.lotsEnCours and ns.lotsEnCours() or {}) do enLot[l.id] = true end
+  for _, l in ipairs(lotsOuverts()) do enLot[l.id] = true end
   for _, o in ipairs(ordres()) do if not enLot[o.id] then t[#t + 1] = o end end
   return t
 end

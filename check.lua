@@ -49,6 +49,134 @@ ns.onLoaded()
 assert(NegoceDB.flip_reserve == nil and NegoceDB.ah_spot == nil and NegoceDB.alerts_off == nil and NegoceDB.sort.mecreant == nil, "purge")
 print("Négoce : données de Mécréant et des Alertes purgées OK")
 
+-- Lot.lua (Negoce#100, ADR 0006 de l'atelier) : une seule fonction, l'arrêté et le Journal en entrée, les lots et le compte
+-- en sortie ; on ne teste que ce qu'elle rend. Les cas de l'ancien calcul des lots de negoce.py, transposés.
+load("Lot")
+local Lot = ns.Lot
+local DUR, FAE = "Player-1-0000D06A", "Player-1-0000FAE1" -- Durgan (le perso de négoce), Faelith
+local A, B, X = 1, 2, 3
+local function op(kind, t, id, qty, money, extra)
+  local e = { kind = kind, t = t, id = id, qty = qty, money = money, who = DUR }
+  for k, v in pairs(extra or {}) do e[k] = v end
+  return e
+end
+local function achat(t, id, qty, money, seance, extra)
+  extra = extra or {}
+  extra.revente, extra.colle = extra.revente or 100, seance
+  return op("achat_hv", t, id, qty, money, extra)
+end
+local function joindre(...)
+  local r = {}
+  for _, t in ipairs({ ... }) do for _, e in ipairs(t) do r[#r + 1] = e end end
+  table.sort(r, function(a, b) return a.t < b.t end)
+  return r
+end
+local DEPART = { mise = 10000, cote = 0, envoye = 0 }
+local function calcul(journal, arrete) return Lot.calculer(arrete or DEPART, journal) end
+local function lotDe(lots, id, rang)
+  local n = 0
+  for _, l in ipairs(lots) do if l.id == id then n = n + 1; if n == (rang or 1) then return l end end end
+end
+local function proche(a, b) return math.abs(a - b) < 1e-6 end
+-- gagnant : 10 achetés 500, posés (dépôt 20), vendus 970 (10 × 100 − 5 % + dépôt rendu) : 970 − 500 − 20 = +450 ;
+-- perdant : 10 achetés 600, posés (20), vendus 400 : −220.
+local gagnant = { achat(1100, A, 10, -500, 1000), op("mise_hv", 2000, A, 10, -20, { unit = 100 }), op("vente_hv", 3000, A, 10, 970, { unit = 100 }) }
+local perdant = { achat(5100, B, 10, -600, 5000), op("mise_hv", 6000, B, 10, -20, { unit = 40 }), op("vente_hv", 7000, B, 10, 400, { unit = 40 }) }
+do
+  local lots, c = calcul(joindre(gagnant, perdant))
+  assert(#lots == 2 and lots[1].resultat == 450 and lots[2].resultat == -220 and lots[1].solde and lots[2].solde, "deux lots soldés")
+  assert(lots[1].achete == 10 and lots[1].cout == 500 and lots[1].depots == 20 and lots[1].vendu == 10 and lots[1].misePrix == 100, "achat, dépôt, vente")
+  -- gain partagé 225 / 225 ; la perte ne touche que la mise : 10 000 + 225 − 220, mis de côté 225
+  assert(c.mise == 10005 and c.cote == 225 and c.engage == 0 and c.disponible == 10005 and #c.horsLot == 0, "compte")
+  -- perdant d'abord, gagnant ensuite : le même compte (le mis de côté ne regonfle jamais la mise)
+  local inverse = {}
+  for _, e in ipairs(joindre(gagnant, perdant)) do
+    local x = {}
+    for k, v in pairs(e) do x[k] = v end
+    x.t = e.id == B and e.t - 4000 or e.t + 4000
+    inverse[#inverse + 1] = x
+  end
+  table.sort(inverse, function(a, b) return a.t < b.t end)
+  local _, c2 = calcul(inverse)
+  assert(c2.mise == 10005 and c2.cote == 225, "ordre de réalisation indifférent")
+  -- l'arrêté n'est pas touché
+  assert(DEPART.mise == 10000 and DEPART.lots == nil, "arrêté intact")
+end
+do -- achats qui ne font pas de lot : sans revente, pour soi
+  local lots = calcul({ op("achat_hv", 100, A, 5, -100), achat(110, A, 3, -60, 100, { soi = true }) })
+  assert(#lots == 0, "ni sans revente ni pour soi")
+end
+do -- vente partielle : 6 vendus sur 10, le lot reste ouvert, rien de réalisé ; engagé = l'or pas encore revenu
+  local lots, c = calcul({ gagnant[1], gagnant[2], op("vente_hv", 3000, A, 6, 582) })
+  assert(lots[1].reste == 4 and lots[1].vendu == 6 and not lots[1].solde, "ouvert")
+  assert(c.mise == 10000 and c.cote == 0 and c.engage == 0 and c.disponible == 10000, "582 rendus > 520 sortis : rien d'engagé")
+  local _, c2 = calcul({ gagnant[1], gagnant[2], op("vente_hv", 3000, A, 2, 194) })
+  assert(c2.engage == 326 and c2.disponible == 9674, "engagé 520 − 194")
+end
+do -- vente au marchand : consomme comme une vente HV, le plus ancien lot d'abord
+  local j = { achat(100, A, 5, -250, 100), achat(200, A, 5, -300, 200), op("vente_marchand", 300, A, 7, 70) }
+  local lots = calcul(j)
+  assert(lotDe(lots, A, 1).reste == 0 and lotDe(lots, A, 2).reste == 3 and proche(lotDe(lots, A, 1).ventes, 50), "le plus ancien d'abord, au marchand aussi")
+end
+do -- vente du même objet par un autre perso : ne consomme pas ; à l'HV, elle est hors lot
+  local lots, c = calcul({ achat(100, A, 5, -250, 100), op("vente_hv", 200, A, 3, 300, { who = FAE, gross = 316, name = "objet A" }),
+    op("vente_marchand", 210, A, 2, 20, { who = FAE }) })
+  assert(lots[1].reste == 5, "le lot de Durgan n'est pas consommé")
+  assert(#c.horsLot == 1 and c.horsLot[1].qty == 3 and c.horsLot[1].gross == 316 and c.horsLot[1].name == "objet A", "hors lot : la vente HV")
+end
+do -- hors lot : objet sans lot ; vente au-delà du lot (10 en lot, 12 vendus : 2 hors lot)
+  local hors = { op("vente_hv", 3600, X, 5, 580, { gross = 600 }), op("vente_hv", 3800, A, 3, 376, { unit = 130 }) }
+  local lots, c = calcul(joindre(gagnant, perdant, hors))
+  assert(lots[1].resultat == 450 and c.mise == 10005 and c.cote == 225, "le même compte que sans elles")
+  assert(#c.horsLot == 2 and c.horsLot[1].id == X and c.horsLot[1].gross == 600 and c.horsLot[2].id == A and c.horsLot[2].gross == 390, "hors lot")
+  local l8, c8 = calcul({ gagnant[1], gagnant[2], op("vente_hv", 3000, A, 12, 1164, { unit = 100 }) })
+  assert(l8[1].vendu == 10 and #c8.horsLot == 1 and c8.horsLot[1].qty == 2 and c8.horsLot[1].gross == 200, "2 hors lot")
+end
+do -- dépôts et retours : chacun au plus ancien lot ouvert de l'objet ; après un lot soldé, au suivant
+  local j = { achat(100, A, 5, -250, 100), achat(200, A, 5, -250, 200), op("mise_hv", 300, A, 5, -10), op("retour_hv", 400, A, 5, 0),
+    op("mise_hv", 500, A, 5, -10), op("retour_hv", 600, A, 5, 0), op("vente_hv", 700, A, 5, 500), op("mise_hv", 800, A, 5, -7),
+    op("retour_hv", 900, A, 5, 0), op("mise_hv", 950, A, 5, -3, { who = FAE }) }
+  local lots = calcul(j)
+  local l1, l2 = lotDe(lots, A, 1), lotDe(lots, A, 2)
+  assert(l1.depots == 20 and l1.retours == 2 and l1.solde and l1.resultat == 230, "lot 1 : 2 dépôts, 2 retours")
+  assert(l2.depots == 7 and l2.retours == 1, "lot 2 : la mise en vente d'après ; celle d'un autre perso, rien")
+  -- une pose de 12 sur deux lots de 5 : le dépôt à l'unité, 5 au premier, 5 au second, 2 hors lot non comptés ; le retour, aux deux
+  lots = calcul({ achat(100, A, 5, -250, 100), achat(200, A, 5, -250, 200), op("mise_hv", 300, A, 12, -24), op("retour_hv", 400, A, 12, 0) })
+  assert(lotDe(lots, A, 1).depots == 10 and lotDe(lots, A, 2).depots == 10 and lotDe(lots, A, 2).retours == 1, "dépôt à l'unité")
+end
+do -- repris : sort du lot comme vendu, payé sur le mis de côté (l'envoyé)
+  local lots, c = calcul({ achat(1100, A, 10, -500, 1000), { kind = "repris", t = 2000, id = A, qty = 10, money = 450 } })
+  assert(lots[1].solde and lots[1].resultat == -50 and lots[1].reste == 0, "repris : soldé, −50")
+  assert(c.envoye == 450 and c.mise == 10000 - 50, "payé sur le mis de côté")
+end
+do -- envoyé : l'or du perso de négoce vers un autre de mes persos ; ni vers un inconnu (pour = nil), ni d'un autre perso
+  local j = { achat(100, A, 1, -10, 100), { kind = "courrier_envoye", t = 200, who = DUR, pour = FAE, money = -100000 },
+    { kind = "courrier_envoye", t = 210, who = DUR, money = -500 }, { kind = "courrier_envoye", t = 220, who = FAE, pour = DUR, money = -700 } }
+  local _, c = calcul(j)
+  assert(c.envoye == 100000, "envoyé : " .. c.envoye)
+end
+do -- à envoyer : au-delà de 10 po de mis de côté non envoyé
+  local gros = { achat(1100, A, 10, -500, 1000), op("mise_hv", 2000, A, 10, 0), op("vente_hv", 3000, A, 10, 200500) } -- +200 000
+  assert(select(2, calcul(gros)).aEnvoyer == 100000, "100 000 à envoyer")
+  assert(select(2, calcul(gros, { mise = 10000, cote = 0, envoye = 1 })).aEnvoyer == 0, "99 999 : sous le seuil")
+end
+do -- mise à zéro : la perte avale la mise de départ
+  local _, c = calcul(perdant, { mise = 150, cote = 0, envoye = 0 })
+  assert(c.mise == -70 and c.disponible == 0, "mise à zéro")
+end
+do -- deux collages, deux lots ; le premier arrêté par défaut
+  local lots = calcul({ achat(100, A, 5, -250, 100), achat(150, A, 5, -260, 140, { revente = 150 }) })
+  assert(#lots == 2 and lots[1].revente == 100 and lots[2].revente == 150, "deux lots")
+  local _, c = Lot.calculer(nil, {})
+  assert(c.mise == Lot.PREMIER.mise and c.cote == Lot.PREMIER.cote and c.envoye == Lot.PREMIER.envoye, "le premier arrêté")
+end
+do -- un lot soldé reste visible GARDE après la dernière opération, puis passe dans la mise ; de même le hors lot
+  local loin = 3000 + Lot.GARDE + 1
+  local lots, c = calcul(joindre(gagnant, { op("vente_hv", loin, X, 1, 10) }))
+  assert(#lots == 0 and c.mise == 10225 and c.cote == 225 and #c.horsLot == 1 and c.horsLot[1].t == loin, "soldé il y a plus de 2 jours")
+end
+print("Négoce : Lot.lua, lots et compte OK")
+
 -- Journal : bilan par objet (achat chez le marchand, mise en vente, vente lue dans le courrier).
 C_Container, C_AuctionHouse = C_Container or {}, C_AuctionHouse or {}
 load("Ledger")
@@ -443,8 +571,8 @@ achatSocle(3001, 2, nil) -- devis manqué par le socle : rien ici, la facture l'
 assert(#achats(3001) == 0, "rappel sans prix : rien")
 print("Négoce : achats HV au rappel du socle OK")
 
--- Lots en cours (#56) : un achat confirmé pour un ordre collé encore valable porte sa revente ; les achats d'un même ordre
--- forment un lot ; les ventes de l'objet qui suivent le consomment, le plus ancien d'abord.
+-- Lots en cours (#56, calculés par Lot.lua depuis #100) : un achat confirmé pour un ordre collé encore valable porte sa
+-- revente ; les achats d'un même ordre forment un lot ; les ventes de l'objet qui suivent le consomment, le plus ancien d'abord.
 local LOT1, LOT2 = 7001, 7002
 local function collerAchats(ligne, depuis)
   NegoceDB.marchand = NegoceDB.marchand or {}
@@ -452,7 +580,9 @@ local function collerAchats(ligne, depuis)
 end
 local function lot(id)
   local r = {}
-  for _, l in ipairs(ns.lotsEnCours()) do if l.id == id then r[#r + 1] = l end end
+  for _, l in ipairs((ns.calculerLots())) do
+    if l.id == id and l.reste > 0 and l.who == MOI then l.paye = l.cout / l.achete; r[#r + 1] = l end
+  end
   return r
 end
 local function vente(kind, id, q) ns.ledgerLog(kind, id, q, 100 * q) end

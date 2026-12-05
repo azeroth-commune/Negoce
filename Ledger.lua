@@ -12,8 +12,8 @@
 --                      présents à la pose (nos annonces comprises) ; absents sans recherche lisible
 --     achat_hv         acheté à l'HV : inscrit au rappel d'achat confirmé du socle (lot ou objet à l'unité), puis marqué
 --                      par le courrier « Vente gagnée » (mail = true) ; ce courrier inscrit seul un achat que le socle n'a
---                      pas vu (enchère gagnée, socle absent) ; revente + colle : il fait un lot ; soi = true : achat pour
---                      soi (Surveillance), jamais de lot
+--                      pas vu (enchère gagnée, socle absent) ; revente + colle : il fait un lot (Lot.lua) ; soi = true :
+--                      achat pour soi (Surveillance), jamais de lot
 --     vente_hv         vendu à l'HV : inscrit dès l'onglet « Ventes » de l'HV (src = "hv", montants estimés), puis
 --                      corrigé par la facture du courrier (mail = true) : money = prix − part de l'HV + dépôt rendu
 --     retour_hv        annonce expirée ou annulée, revenue par courrier (le dépôt est perdu : déjà compté à la mise)
@@ -325,43 +325,9 @@ local function knownStock()
   return st
 end
 
--- Lots en cours (CONTEXT.md : lot), recalculés en rejouant le Journal du perso (rien de sauvegardé) : les achats HV qui
--- portent une revente forment un lot par ordre (objet + collage) ; les ventes de l'objet qui suivent (HV, marchand) les
--- consomment, le plus ancien d'abord ; un lot tout vendu est fermé. Rend les lots ouverts, du plus ancien au plus récent :
--- { id, achete, reste, paye (à l'unité), revente, t0 (premier achat), colle (collage de l'ordre) }.
-function ns.lotsEnCours()
-  local moi, lots, par = UnitGUID("player"), {}, {}
-  for _, e in ipairs(NegoceDB.ledger or {}) do
-    if e.who == moi and e.id and e.qty then
-      if e.kind == "achat_hv" and e.revente then
-        local cle = e.id .. ":" .. (e.colle or 0)
-        local l = par[cle]
-        if not l then
-          l = { id = e.id, achete = 0, reste = 0, cout = 0, revente = e.revente, t0 = e.t, colle = e.colle or 0 }
-          par[cle], lots[#lots + 1] = l, l
-        end
-        l.achete, l.reste, l.cout = l.achete + e.qty, l.reste + e.qty, l.cout - (e.money or 0)
-      elseif e.kind == "vente_hv" or e.kind == "vente_marchand" then
-        local q = e.qty
-        for _, l in ipairs(lots) do
-          if q <= 0 then break end
-          if l.id == e.id and l.reste > 0 then
-            local pris = math.min(q, l.reste)
-            l.reste, q = l.reste - pris, q - pris
-          end
-        end
-      end
-    end
-  end
-  local ouverts = {}
-  for _, l in ipairs(lots) do
-    if l.reste > 0 then
-      ouverts[#ouverts + 1] = { id = l.id, achete = l.achete, reste = l.reste, paye = l.cout / l.achete, revente = l.revente, t0 = l.t0,
-        colle = l.colle }
-    end
-  end
-  return ouverts
-end
+-- Les lots et le compte (Lot.lua, ADR 0006 de l'atelier) : l'arrêté enregistré, sinon le premier, puis le Journal, rejoués
+-- à chaque appel (rien de calculé n'est gardé). Rend lots, compte (voir Lot.lua).
+function ns.calculerLots() return ns.Lot.calculer(NegoceDB.arrete or ns.Lot.PREMIER, NegoceDB.ledger or {}) end
 
 -- Une fabrication : qty × l'objet id, à partir des composants consommés { { id, qty }, … }. Chaque composant puise
 -- d'abord dans son stock à coût connu ; le reste est utilisé par nous, au prix d'achat de la lib à cet instant.
