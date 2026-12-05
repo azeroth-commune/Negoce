@@ -1,26 +1,18 @@
 -- Négoce : exploration privée du négoce à l'hôtel des ventes, jamais publiée telle quelle. Consommateur des données
--- relevées comme n'importe quel add-on : lib:Lire du socle Azeroth Commune (dépôt de l'HV, objets, marchands, recettes
--- connues), jamais les tables du socle ni d'AuctionDB (Negoce#1). Ses outils et ses exports sont déclarés au socle (lib.Regrouper).
+-- relevées comme n'importe quel add-on : les questions du socle Azeroth Commune (ADR 0005 de l'atelier : Depot, Objet,
+-- PrixAchat, BaseDesRecettes, Inventaire, MonPersonnage…), jamais les tables du socle ni d'AuctionDB (Negoce#1, #98). Ses
+-- outils et ses exports sont déclarés au socle (lib.Regrouper).
 --   Journal (Ledger.lua)        tes achats, ventes, mises en vente et retours, avec le bilan par objet
 --   Achat en lot (BulkBuy.lua)  Alt + clic sur un article du marchand
 --   Mode marchand (Marchand.lua) sur le perso de négoce : les ordres de la séance (achats, ventes), dans une fenêtre à l'HV
 --   Surveillance (Surveillance.lua) Alt + clic sur un objet : les objets voulus pour soi, onglet à l'HV sur tous les persos
 -- Données propres (NegoceDB) : le journal, les tris des tableaux, le mode marchand de chaque perso.
 local _, ns = ...
--- Ce que le Négoce lit : le socle ne relève que les types auxquels un add-on a souscrit (GameData#4).
+-- Poser une question au socle y souscrit (ADR 0005) : plus de liste de types à déclarer ici.
 local lib = AzerothCommune
-for _, t in ipairs({ "cours de l'HV", "objets", "marchands", "recettes connues" }) do lib:Souscrire(t) end
 
--- Les données d'un type (lib:Lire), nil tant qu'il n'est pas relevé.
-function ns.lire(t) return (lib:Lire(t)) end
-
--- Revente au marchand : le catalogue des objets, sinon le jeu (s'il a l'objet en cache).
-local function infoObjet(id, champ, n)
-  local o = ns.lire("objets")
-  return o and o[id] and o[id][champ] or select(n, C_Item.GetItemInfo(id))
-end
-function ns.sellPrice(id) return infoObjet(id, "price", 11) or 0 end
-function ns.nomObjet(id) return lib.NomObjet(id, ns.lire("objets")) end
+-- Le lien d'un objet, à défaut son nom (lib.Objet), à défaut « objet <id> ».
+function ns.nomObjet(id) return lib.NomObjet(id) end
 
 ---------------------------------------------------------------------------------------------------
 function ns.onLoaded()

@@ -28,10 +28,12 @@
 --                      de = l'expéditeur, objets ; compté dès qu'il est lu, même si l'or n'est pas encore retiré
 -- Les courriers ne sont lus que boîte aux lettres ouverte ; chaque courrier n'est compté qu'une fois.
 local _, ns = ...
-local lib = AzerothCommune -- fenêtres, tableaux, montants, noms d'objets
+local lib = AzerothCommune -- fenêtres, tableaux, montants, et les questions aux données relevées (ADR 0005)
 
 local MAX = 5000
-local DURATION_FACTOR = { 0.5, 1, 3 } -- Forever : 2 h, 8 h, 24 h, par rapport au dépôt de 8 h (rapports mesurés au Journal)
+-- Les durées d'une annonce (1, 2, 3 pour l'HV de Forever) en heures, pour lib.Depot : 2 h, 8 h, 24 h, aux facteurs 0,5, 1 et 3
+-- du dépôt de 8 h (rapports mesurés au Journal, tenus par le socle).
+local HEURES = { 2, 8, 24 }
 
 local function log(kind, id, qty, money, extra)
   NegoceDB.ledger = NegoceDB.ledger or {}
@@ -53,16 +55,12 @@ function ns.nomDuPerso(who)
   return p and p.nom or "?"
 end
 
-local sellPrice = ns.sellPrice
+-- Revente au marchand (lib.Objet), 0 sans.
+local function sellPrice(id) local o = lib.Objet(id) return o and o.prixRevente or 0 end
 
--- Dépôt selon la règle mesurée : 20 % du prix de revente pour 8 h sur Forever, plus de minimum à 1 pa ;
--- taux et minimum relevés par le socle (depot des cours de l'HV).
-local function deposit(id, duration, qty)
-  local hv = ns.lire("cours de l'HV")
-  local d = hv and hv.depot or {}
-  local per = sellPrice(id) * (d.rate24 or 0.20) * (DURATION_FACTOR[duration] or 1)
-  return math.max(d.min or 1, math.floor(per * qty))
-end
+-- Dépôt selon la règle mesurée, tenue par le socle (lib.Depot : taux et minimum relevés à l'HV) ; une durée inconnue
+-- compte pour 8 h.
+local function deposit(id, duration, qty) return lib.Depot(id, qty, HEURES[duration] or 8) end
 
 ---------------------------------------------------------------------------------------------------
 -- Marchands
@@ -141,19 +139,13 @@ end
 
 ---------------------------------------------------------------------------------------------------
 -- Courriers : factures de l'HV (ventes), annonces revenues (expirées, annulées) et courrier entre mes persos.
-local nameIndex
 local function idByName(name)
   if not name then return nil end
   for i = #(NegoceDB.ledger or {}), 1, -1 do -- d'abord ce qu'on a mis en vente
     local e = NegoceDB.ledger[i]
     if e.name == name and e.id then return e.id end
   end
-  local objets = not nameIndex and ns.lire("objets")
-  if objets then
-    nameIndex = {}
-    for id, it in pairs(objets) do if it.name then nameIndex[it.name] = id end end
-  end
-  return nameIndex and nameIndex[name]
+  return lib.TrouverObjet(name) -- le nom exact d'un objet connu du socle
 end
 
 local function subjectPattern(fmt)
@@ -211,20 +203,9 @@ local function matchBuy(id, name, qty)
   end
 end
 
--- L'expéditeur d'un courrier est-il l'un de mes persos relevés par le socle ? Le jeu donne le nom complet (Forever),
--- le prénom ou « Prénom-Royaume » ; on compare au nom et au prénom des persos relevés. ponytail: deux persos de même prénom sur deux royaumes
--- se confondent (le courrier ne passe pas d'un royaume à l'autre : sans effet).
-local function estAMoi(sender)
-  if type(sender) ~= "string" or sender == "" then return false end
-  -- Forever : l'expéditeur porte le nom complet (« Durgan Bourselourde », vu en jeu le 05/12) ; ailleurs le prénom seul
-  local qui = (sender:match("^[^%-]+") or ""):lower()
-  if qui == "" then return false end
-  for _, c in pairs(AzerothCommuneDB and AzerothCommuneDB.chars or {}) do
-    local nom = type(c.nom) == "string" and c.nom or (c.character and c.character.name)
-    if type(nom) == "string" and (nom:lower() == qui or (nom:match("^%S+") or ""):lower() == qui) then return true end
-  end
-  return false
-end
+-- L'expéditeur d'un courrier est-il l'un de mes persos relevés par le socle ? Le jeu donne le nom complet (Forever :
+-- « Durgan Bourselourde », vu en jeu le 05/12), le prénom ou « Prénom-Royaume » : lib.MonPersonnage les reconnaît tous.
+local function estAMoi(sender) return lib.MonPersonnage(sender) ~= nil end
 
 -- Une lettre envoyée, confirmée par le jeu (rappel du socle, AzerothCommune#124) : inscrite si elle porte de l'or ou des objets.
 lib:QuandLettreEnvoyee(function(pour, nom, objets, lettre)
@@ -385,14 +366,14 @@ end
 -- Une fabrication : qty × l'objet id, à partir des composants consommés { { id, qty }, … }. Chaque composant puise
 -- d'abord dans son stock à coût connu ; le reste est utilisé par nous, au prix d'achat de la lib à cet instant.
 function ns.ledgerCraft(id, qty, reagents)
-  local st, total, marchands = knownStock(), 0, lib:PrixMarchands()
+  local st, total = knownStock(), 0
   for _, r in ipairs(reagents) do
     local s = st[r.id] or { qty = 0, cost = 0 }
     local take = math.min(r.qty, s.qty)
     local value = take > 0 and math.floor(s.cost * take / s.qty + 0.5) or 0
     local own, extra = r.qty - take, { craft = id }
     if own > 0 then
-      local p = lib:PrixAchat(r.id, own, nil, marchands)
+      local p = lib.PrixAchat(r.id, own)
       extra.own, extra.ownValue, extra.noPrice = own, math.floor((p or 0) + 0.5), p == nil or nil
       value = value + extra.ownValue
     end
@@ -403,8 +384,9 @@ function ns.ledgerCraft(id, qty, reagents)
 end
 
 -- En jeu : le sort de la recette réussi (UNIT_SPELLCAST_SUCCEEDED), puis la quantité réellement faite
--- (TRADE_SKILL_ITEM_CRAFTED_RESULT, qui peut arriver juste avant) ; composants : la recette relevée par la lib, une fois
--- par fabrication. Même schéma que Mastercraft (écrit pour Forever). Rien d'autre ici : tout est dans ledgerCraft.
+-- (TRADE_SKILL_ITEM_CRAFTED_RESULT, qui peut arriver juste avant) ; composants : la recette de la base des recettes du
+-- socle (clé : le sort), une fois par fabrication. Même schéma que Mastercraft (écrit pour Forever). Rien d'autre ici :
+-- tout est dans ledgerCraft.
 local pending, early
 local function finish()
   local p = pending
@@ -423,8 +405,10 @@ craftFrame:SetScript("OnEvent", function(_, event, a1, _, spellID)
   local ok, err = pcall(function()
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
       if a1 ~= "player" or type(spellID) ~= "number" then return end
-      local d = ns.lire("recettes connues")
-      local r = d and d.recettes and d.recettes[spellID]
+      -- ponytail: le socle refait sa base des recettes à chaque appel (~2 000 lignes, ~0,1 ms sous luajit), à chaque sort
+      -- du perso ; une question par clé (la recette d'un sort) l'éviterait, si ça se voit en combat.
+      local base = lib.BaseDesRecettes()
+      local r = base and base[spellID] -- lecture seule (ADR 0005)
       if not (r and r.output and r.reagents and #r.reagents > 0) then return end
       finish()
       local p = { recipe = r }
