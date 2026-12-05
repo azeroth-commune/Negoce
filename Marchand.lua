@@ -33,6 +33,8 @@ local function ordres() local p = perso() return p and p.ordres or {} end
 -- Journal (un recollage ne rouvre rien, un /reload ne perd rien, un clic dont l'achat ne passe pas ne compte pas) ; ceux que
 -- le jeu a confirmés pendant la session et que le Journal n'a pas inscrits (socle passé à côté : HV fermée, devis manqué)
 -- comptent aussi, au plus grand des deux. o.reste : recalculé à chaque appel, jamais lu ailleurs comme une vérité.
+-- ponytail: un achat confirmé que le socle n'a pas inscrit est oublié au /reload : ses unités redeviennent à acheter (au
+-- plus la quantité de l'ordre) ; une trace en SavedVariables si ça arrive en jeu.
 local comptes = {} -- "séance:id" → quantité confirmée par le jeu depuis le chargement
 local function achats()
   local p = perso()

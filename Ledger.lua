@@ -47,7 +47,8 @@ local function log(kind, id, qty, money, extra)
   l[#l + 1] = e
   -- Le Journal oublie ses plus vieilles opérations, reportées d'abord dans l'arrêté (Lot.lua, Negoce#101) : la mise ne change
   -- pas. NegoceDB.journalMax : une limite abaissée, pour les tests seulement.
-  -- ponytail: une vente oubliée avant que sa facture n'arrive (plus de 5 000 opérations plus tard) serait inscrite une 2e fois
+  -- ponytail: la facture d'une vente déjà passée dans l'arrêté (plus de 5 000 opérations avant le courrier) ne la retrouve plus
+  -- (matchSale) et l'inscrit une 2e fois ; corriger aussi l'arrêté si un courrier dort aussi longtemps.
   local n = #l - (NegoceDB.journalMax or MAX)
   if n > 0 then
     local vieilles = {}

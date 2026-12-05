@@ -2,12 +2,13 @@
 -- en Lua pur, sans aucune API du jeu. L'add-on le lit en jeu (fichier du TOC, avant le Journal) ; tools/negoce.py exécute
 -- ce même fichier avec lua5.4 (dofile). Valide sous Lua 5.1 (le jeu, luajit) et 5.4 : ni //, ni goto, ni opérateurs binaires.
 --
---   lots, compte, arrete = Lot.calculer(arrete, journal)
+--   lots, compte, arrete = Lot.calculer(arrete, journal, options)
 -- arrete : l'état de la mise à un instant passé (NegoceDB.arrete, sinon Lot.PREMIER) ; journal : les opérations qui suivent,
--- dans l'ordre (NegoceDB.ledger, Ledger.lua). Rend :
+-- dans l'ordre (NegoceDB.ledger, Ledger.lua) ; options = { tout = true } : l'historique (tous les lots de l'appel). Rend :
 --   lots    { { cle, id, seance, who, achete, reste, cout, depots, ventes, vendu, retours, revente, t0, fin, misePrix,
 --             solde, resultat }, … }, du plus ancien au plus récent : les ouverts, et les soldés depuis moins de GARDE
---             (au-delà, leur résultat est déjà dans la mise) ; reste = ni vendu ni repris (où il est : l'état du jeu le dit)
+--             (au-delà, leur résultat est déjà dans la mise), ou avec tout, aussi tous les soldés pendant l'appel ;
+--             reste = ni vendu ni repris (où il est : l'état du jeu le dit)
 --   compte  { mise, cote (mis de côté), envoye, engage, disponible, aEnvoyer, horsLot = { ventes HV hors lot de moins de GARDE } }
 --   arrete  l'arrêté après ces opérations : Ledger.lua le passe sur les opérations qu'il va oublier et l'enregistre.
 -- Règles (glossaire : Lot) :
@@ -15,8 +16,9 @@
 --   collage (colle) tient lieu de séance ;
 --   les ventes (HV, marchand) du perso qui a acheté le lot le consomment, le plus ancien d'abord, jusqu'à son reste ; un
 --   repris aussi : les objets d'un lot ouvert de l'expéditeur, envoyés par courrier à un autre de mes persos, à la valeur à
---   l'unité notée sur la lettre par le Journal (sans valeur : au prix payé, résultat nul) ; une vente HV qui ne va à aucun
---   lot est hors lot ;
+--   l'unité notée sur la lettre par le Journal (sans valeur : au prix payé, résultat nul), pas contre remboursement ; un
+--   courrier reçu de mes persos par l'acheteur, avec des objets repris, annule ces repris (le plus récent d'abord : un
+--   aller-retour) ; une vente HV qui ne va à aucun lot est hors lot ;
 --   une mise en vente charge son dépôt aux lots ouverts de l'objet (du même perso), le plus ancien d'abord, à l'unité, jusqu'à
 --   leur reste (le reste d'un stock hors lot posé avec n'y est pas compté) ; un retour (courrier lu) compte à ces lots ;
 --   résultat d'un lot soldé = ventes − achat − dépôts : un gain va pour moitié à la mise, pour moitié au mis de côté, une
@@ -85,6 +87,7 @@ local function appliquer(e, o)
       l = { cle = cle, id = o.id, seance = seance, who = o.who, achete = 0, reste = 0, cout = 0, depots = 0, ventes = 0, vendu = 0,
         retours = 0, revente = o.revente, t0 = o.t }
       e.lots[#e.lots + 1] = l
+      if e.tous then e.tous[#e.tous + 1] = l end
       e.negoce = e.negoce or o.who -- le perso de négoce : celui qui achète les lots
     end
     l.achete, l.reste, l.cout = l.achete + q, l.reste + q, l.cout - argent
@@ -104,34 +107,59 @@ local function appliquer(e, o)
     -- ponytail: un lot prend du dépôt jusqu'à tout son reste, même la part déjà en vente (le Journal ne sait pas où elle est)
     for _, p in ipairs((repartir(e, o.id, o.who, q))) do p[1].depots, p[1].misePrix = p[1].depots - argent * p[2] / q, o.unit end
   elseif k == "retour_hv" and o.id then
+    -- ponytail: le retour va aux plus anciens lots ouverts de l'objet, pas forcément à celui dont l'annonce revient
     for _, p in ipairs((repartir(e, o.id, o.who, q))) do p[1].retours = p[1].retours + 1 end
   elseif k == "courrier_envoye" and o.who and o.pour and o.pour ~= o.who then -- pour : le GUID du destinataire s'il est à moi
     if o.who == e.negoce and argent < 0 then e.envoye = e.envoye - argent end
-    for _, x in ipairs(o.objets or {}) do -- repris (Negoce#103)
+    for _, x in ipairs((o.cod or 0) > 0 and {} or o.objets or {}) do -- repris (Negoce#103), pas contre remboursement
       if x.id and (x.count or 0) > 0 then
         for _, p in ipairs((consommer(e, x.id, o.who, x.count, o.t))) do
-          local v = (x.valeur or p[1].cout / p[1].achete) * p[2]
-          p[1].ventes, e.envoye = p[1].ventes + v, e.envoye + v
+          local u = x.valeur or p[1].cout / p[1].achete
+          p[1].ventes, e.envoye = p[1].ventes + u * p[2], e.envoye + u * p[2]
+          e.repris[#e.repris + 1] = { cle = p[1].cle, id = x.id, who = o.who, n = p[2], u = u, t = o.t }
+        end
+      end
+    end
+  elseif k == "courrier_recu" and o.who then -- de mes persos seulement (Ledger.lua) : le retour d'un repris l'annule
+    for _, x in ipairs(o.objets or {}) do
+      local q = x.count or 0
+      for i = #e.repris, 1, -1 do
+        local r = e.repris[i]
+        if q <= 0 then break end
+        if r.id == x.id and r.who == o.who and r.n > 0 then
+          for _, l in ipairs(e.lots) do
+            if l.cle == r.cle then
+              local n = math.min(q, r.n)
+              l.reste, l.vendu, l.ventes, e.envoye = l.reste + n, l.vendu - n, l.ventes - r.u * n, e.envoye - r.u * n
+              r.n, q = r.n - n, q - n
+            end
+          end
         end
       end
     end
   end
 end
 
--- Les lots soldés depuis plus de GARDE passent dans la mise ; les ventes hors lot plus vieilles sont oubliées.
+-- Les lots soldés depuis plus de GARDE passent dans la mise ; les ventes hors lot et les repris plus vieux sont oubliés (un
+-- repris plus récent que son lot est toujours là : le lot ne passe dans la mise qu'après).
 local function ranger(e)
-  local limite, gardes, hors = e.dernier - GARDE, {}, {}
+  local limite, gardes, hors, repris = e.dernier - GARDE, {}, {}, {}
   for _, l in ipairs(e.lots) do
     if l.reste <= 0 and (l.fin or 0) < limite then realiser(e, l.ventes - l.cout - l.depots) else gardes[#gardes + 1] = l end
   end
   for _, h in ipairs(e.horsLot) do if (h.t or 0) >= limite then hors[#hors + 1] = h end end
-  e.lots, e.horsLot = gardes, hors
+  for _, r in ipairs(e.repris) do if r.n > 0 and r.t >= limite then repris[#repris + 1] = r end end
+  e.lots, e.horsLot, e.repris = gardes, hors, repris
 end
 
-function Lot.calculer(arrete, journal)
+function Lot.calculer(arrete, journal, options)
   local e = copie(arrete or Lot.PREMIER)
   e.mise, e.cote, e.envoye, e.dernier = e.mise or 0, e.cote or 0, e.envoye or 0, e.dernier or 0
-  e.lots, e.horsLot, e.rejouer = e.lots or {}, e.horsLot or {}, e.rejouer or {}
+  e.lots, e.horsLot, e.rejouer, e.repris = e.lots or {}, e.horsLot or {}, e.rejouer or {}, e.repris or {}
+  if options and options.tout then
+    e.tous = {}
+    for i, l in ipairs(e.lots) do e.tous[i] = l end
+  end
   -- Les opérations à rejouer de l'arrêté (hors du Journal), chacune à sa place dans le temps.
   local r = 1
   for _, o in ipairs(journal or {}) do
@@ -142,22 +170,26 @@ function Lot.calculer(arrete, journal)
   for i = r, #e.rejouer do suite[#suite + 1] = e.rejouer[i] end
   e.rejouer = suite
   -- L'arrêté s'arrête à la dernière opération du Journal ; ce qui reste à rejouer compte quand même dans les lots rendus.
-  local etat = e
+  local etat, tous = e, e.tous
+  e.tous = nil -- ni dans l'arrêté, ni copié
   if #suite > 0 then
     etat = copie(e)
+    e.tous = tous
     for _, o in ipairs(suite) do appliquer(e, o) end
     e.rejouer = {}
     ranger(etat)
   end
   ranger(e)
+  e.tous = nil
   local c = { mise = e.mise, cote = e.cote, envoye = e.envoye, engage = 0, horsLot = e.horsLot }
   for _, l in ipairs(e.lots) do
     l.solde, l.resultat = l.reste <= 0, l.ventes - l.cout - l.depots
     if l.solde then realiser(c, l.resultat) else c.engage = c.engage + math.max(0, -l.resultat) end
   end
+  for _, l in ipairs(tous or {}) do l.solde, l.resultat = l.reste <= 0, l.ventes - l.cout - l.depots end
   c.disponible = math.max(0, c.mise - c.engage)
   c.aEnvoyer = c.cote - c.envoye >= ENVOI and c.cote - c.envoye or 0
-  return e.lots, c, etat
+  return tous or e.lots, c, etat
 end
 
 if ns then ns.Lot = Lot end

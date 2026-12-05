@@ -189,6 +189,25 @@ do -- repris par courrier (#103) : 4 objets d'un lot de 10 envoyés à Faelith, 
   -- sans valeur notée : au prix payé (50 l'unité), résultat nul sur ces unités
   lots, c = calcul({ base, lettre(200, FAE, { { id = A, count = 10 } }) })
   assert(lots[1].solde and lots[1].resultat == 0 and c.envoye == 500, "au prix payé : résultat nul")
+  -- contre remboursement : pas un repris
+  lots, c = calcul({ base, { kind = "courrier_envoye", t = 200, who = DUR, pour = FAE, money = 0, cod = 5000, objets = { { id = A, count = 4, valeur = 120 } } } })
+  assert(lots[1].reste == 10 and c.envoye == 0, "contre remboursement : pas un repris")
+  -- l'aller-retour : 6 envoyés à Faelith (repris), elle en renvoie 5 à Durgan : ils reviennent au lot, l'envoyé baisse d'autant,
+  -- le plus récent repris d'abord ; un courrier reçu d'objets jamais repris ne touche à rien
+  local recu = function(t, objets) return { kind = "courrier_recu", t = t, who = DUR, de = "Faelith Poudrelune", money = 0, objets = objets } end
+  lots, c = calcul({ base, lettre(200, FAE, { { id = A, count = 2, valeur = 100 } }), lettre(210, FAE, { { id = A, count = 4, valeur = 120 } }),
+    recu(300, { { id = A, count = 5 }, { id = X, count = 3 } }) })
+  assert(lots[1].reste == 9 and lots[1].vendu == 1 and lots[1].ventes == 100 and c.envoye == 100, "4 à 120 puis 1 à 100 annulés")
+  local _, _, arr = calcul({ base, lettre(200, FAE, { { id = A, count = 4, valeur = 120 } }) })
+  lots, c = Lot.calculer(arr, { recu(300, { { id = A, count = 4 } }) })
+  assert(lots[1].reste == 10 and c.envoye == 0, "l'aller-retour à cheval sur un arrêté")
+  -- l'historique (tout = true) : aussi les lots soldés depuis plus de GARDE ; le compte, le même
+  local loin = { op("vente_hv", 3000 + Lot.GARDE + 1, X, 1, 10) }
+  local l1, c1 = calcul(joindre(gagnant, loin))
+  local l2, c2 = Lot.calculer(DEPART, joindre(gagnant, loin), { tout = true })
+  assert(#l1 == 0 and #l2 == 1 and l2[1].solde and l2[1].resultat == 450 and c2.mise == c1.mise, "l'historique garde le lot soldé")
+  local _, _, a2 = Lot.calculer(DEPART, joindre(gagnant, loin), { tout = true })
+  assert(#a2.lots == 0 and a2.tous == nil, "l'arrêté reste borné")
   -- les deux repris du 04/12, dans le premier arrêté : leurs lots se ferment aussi en jeu
   lots = Lot.calculer(nil, { op("achat_hv", 1795807037, 279947, 3, -33297, { revente = 1, colle = 1 }),
     op("achat_hv", 1795947809, 279952, 4, -46332, { revente = 1, colle = 2 }), op("vente_marchand", 1796419800, 1, 1, 1) })
@@ -204,7 +223,9 @@ do
     op("vente_hv", 400, A, 6, 520, { unit = 90 }), op("retour_hv", 500, A, 6, 0), op("vente_hv", 550, X, 2, 50, { gross = 52 }),
     op("mise_hv", 600, A, 9, -18, { unit = 85 }), { kind = "courrier_envoye", t = 650, who = DUR, pour = FAE, money = -3000 },
     op("vente_marchand", 700, B, 4, 40), op("vente_hv", 800, A, 4, 330, { who = FAE }), achat(900, A, 3, -150, 900),
-    op("vente_hv", 1000, A, 7, 600), op("vente_hv", 1000 + Lot.GARDE + 50, A, 2, 190), op("vente_hv", 1100 + Lot.GARDE, X, 1, 20),
+    { kind = "courrier_envoye", t = 950, who = DUR, pour = FAE, money = 0, objets = { { id = A, count = 2, valeur = 80 } } },
+    { kind = "courrier_recu", t = 960, who = DUR, de = "Faelith", money = 0, objets = { { id = A, count = 1 } } },
+    op("vente_hv", 1000, A, 6, 520), op("vente_hv", 1000 + Lot.GARDE + 50, A, 3, 285), op("vente_hv", 1100 + Lot.GARDE, X, 1, 20),
   }
   local depart = { mise = 10000, cote = 500, envoye = 0, rejouer = { { kind = "repris", t = 850, id = A, qty = 1, money = 45 } } }
   local function pareil(a, b, ou)
@@ -215,7 +236,7 @@ do
     for k in pairs(b) do assert(a[k] ~= nil, ou .. "." .. tostring(k) .. " en trop") end
   end
   local lots, c = Lot.calculer(depart, J)
-  assert(#lots == 2 and c.envoye == 3045 and #c.horsLot == 1, "le cas couvre un lot soldé hors de GARDE, le repris, l'envoi, le hors lot")
+  assert(#lots == 2 and c.envoye == 3125 and #c.horsLot == 1, "le cas couvre un lot soldé hors de GARDE, le repris, l'aller-retour, l'envoi, le hors lot")
   for k = 0, #J do
     local avant, apres = {}, {}
     for i, e in ipairs(J) do if i <= k then avant[#avant + 1] = e else apres[#apres + 1] = e end end
