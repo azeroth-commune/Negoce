@@ -356,6 +356,11 @@ assert(#NegoceDB.ledger == n1 + 1, "or pris avant les objets : pas de deuxième 
 GetInboxHeaderInfo = function() return nil, nil, "Durgan", "revenue", 300, 0, 27.5, 0, nil, true end
 lf.fn(lf, "MAIL_INBOX_UPDATE")
 assert(#NegoceDB.ledger == n1 + 1, "lettre retournée : rien")
+-- Forever : l'expéditeur au nom complet (vu en jeu le 05/12, scénario lot-05-12-courrier)
+GetInboxHeaderInfo = function() return nil, nil, "Durgan Bourselourde", "Résidu lumineux (20)", 100, 0, 29.9, 1 end
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+assert(#NegoceDB.ledger == n1 + 2 and NegoceDB.ledger[#NegoceDB.ledger].de == "Durgan Bourselourde", "expéditeur au nom complet : reconnu")
+n1 = n1 + 1
 GetInboxHeaderInfo = function() return nil, nil, "Inconnu", "salut", 100, 0, 28.5, 0 end
 lf.fn(lf, "MAIL_INBOX_UPDATE")
 assert(#NegoceDB.ledger == n1 + 1, "courrier d'un joueur qui n'est pas à moi : rien")

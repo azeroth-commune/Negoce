@@ -211,15 +211,17 @@ local function matchBuy(id, name, qty)
   end
 end
 
--- L'expéditeur d'un courrier est-il l'un de mes persos relevés par le socle ? Le jeu donne le prénom (même royaume) ou
--- « Prénom-Royaume » ; on compare au prénom des persos relevés. ponytail: deux persos de même prénom sur deux royaumes
+-- L'expéditeur d'un courrier est-il l'un de mes persos relevés par le socle ? Le jeu donne le nom complet (Forever),
+-- le prénom ou « Prénom-Royaume » ; on compare au nom et au prénom des persos relevés. ponytail: deux persos de même prénom sur deux royaumes
 -- se confondent (le courrier ne passe pas d'un royaume à l'autre : sans effet).
 local function estAMoi(sender)
   if type(sender) ~= "string" or sender == "" then return false end
-  local prenom = (sender:match("^[^%-]+") or ""):lower()
+  -- Forever : l'expéditeur porte le nom complet (« Durgan Bourselourde », vu en jeu le 05/12) ; ailleurs le prénom seul
+  local qui = (sender:match("^[^%-]+") or ""):lower()
+  if qui == "" then return false end
   for _, c in pairs(AzerothCommuneDB and AzerothCommuneDB.chars or {}) do
     local nom = type(c.nom) == "string" and c.nom or (c.character and c.character.name)
-    if type(nom) == "string" and (nom:match("^%S+") or ""):lower() == prenom and prenom ~= "" then return true end
+    if type(nom) == "string" and (nom:lower() == qui or (nom:match("^%S+") or ""):lower() == qui) then return true end
   end
   return false
 end
