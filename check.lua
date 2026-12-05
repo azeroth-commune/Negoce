@@ -1,13 +1,10 @@
 -- Vérification hors jeu (non chargée par le TOC) : luajit Negoce/check.lua, depuis le dossier qui contient les add-ons.
--- Simule juste ce qu'il faut de l'API WoW ; le socle Azeroth Commune (dépôt voisin) est chargé avant, comme dans le jeu.
--- Les données relevées viennent d'un faux lib:Lire (fake[type] = { données, lot }) : le Négoce n'en lit pas d'autres.
+-- Simule juste ce qu'il faut de l'API WoW ; le socle Azeroth Commune (dépôt voisin) est chargé avant, comme dans le jeu, par
+-- son adapter de test (AzerothCommune#128), qui pose les autres bouchons. Les données relevées : AC.remplir{ … }, en forme des
+-- réponses des questions du socle (ADR 0005 de l'atelier) ; rien n'est écrit dans ses SavedVariables.
 local noop = function() end
-CreateFrame = function() return { RegisterEvent = noop, SetScript = noop } end
-SlashCmdList, StaticPopupDialogs, UISpecialFrames = {}, {}, {}
 C_Timer = { After = noop, NewTicker = noop }
-InCombatLockdown = function() return false end
 GetTime = function() return 100 end
-date, time = os.date, os.time
 hooksecurefunc = function(t, name, fn)
   if type(t) == "string" then return end -- crochets sur les fonctions globales du jeu : pas simulés
   local orig = t[name]
@@ -15,37 +12,28 @@ hooksecurefunc = function(t, name, fn)
 end
 Enum = { BagIndex = {} }
 C_Container, C_AuctionHouse, C_Item, C_Map = {}, {}, {}, {}
-C_Item.GetItemInfo = noop -- pas en cache : le catalogue des objets (faux lib:Lire) répond
+C_Item.GetItemInfo = noop -- pas en cache : le socle rempli par l'adapter répond
 GetRealmName, UnitFactionGroup = function() return "Belegard" end, function() return "Alliance" end
 GetNormalizedRealmName = function() return "Belegard" end
-GetBuildInfo = function() return "1.16.1", "64000", "Nov 1 2026", 11601 end
 local MOI = "Player-1-0000BE1E"
 UnitGUID = function(u) if u == "player" then return MOI end end
 UnitName = function() return "Belegard", "Marteaudefer" end
 
--- Le socle (dépôt voisin, chargé avant comme dans le jeu), fichiers dans l'ordre de sa TOC avec son espace de noms privé
--- (acns) : fenêtres, tableaux, montants, noms d'objets, /ac.
--- ponytail: VendorData.lua (généré) est sauté : les marchands viennent du faux lib:Lire.
-local acns = {}
-for f in io.open("AzerothCommune/AzerothCommune.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
-  if f ~= "VendorData" then assert(loadfile("AzerothCommune/" .. f .. ".lua"))("AzerothCommune", acns) end
-end
-local fake = {}
-AzerothCommune.Lire = function(_, t)
-  if fake[t] then return fake[t][1], fake[t][2] end
-  return nil, "pas encore relevé"
-end
--- La base du socle est chargée avant le Négoce, comme dans le jeu (ADDON_LOADED du socle, même forme vide).
-AzerothCommuneDB = { chars = {}, recipes = {}, trainers = {}, vendors = {}, errors = {}, lots = {} }
+-- Le socle, vide, chargé comme dans le jeu (sans ses gros fichiers générés) : fenêtres, tableaux, montants, questions, /ac.
+local AC = dofile("AzerothCommune/tests/adaptateur/socle.lua")
+local lib = AzerothCommune
+-- Les rappels que le Négoce pose au socle (lettre envoyée, achat confirmé à l'HV), appelés ici à la place du jeu.
+local rappelsLettre, rappelsAchat = {}, {}
+lib.QuandLettreEnvoyee = function(_, fn) rappelsLettre[#rappelsLettre + 1] = fn end
+lib.QuandAchatHV = function(_, fn) rappelsAchat[#rappelsAchat + 1] = fn end
 local ns = {}
 local function load(file) assert(loadfile("Negoce/" .. file .. ".lua"))("Negoce", ns) end
 load("Negoce")
 NegoceDB = nil
 ns.onLoaded()
 
--- Points d'entrée : /negoce, ses outils et ses exports déclarés au socle (LibCommune#21), sans rien écrire dans sa base.
+-- Points d'entrée : /negoce, ses outils et ses exports déclarés au socle (LibCommune#21).
 assert(SLASH_NEGOCE1 == "/negoce" and type(SlashCmdList.NEGOCE) == "function", "/negoce")
-local lib = AzerothCommune
 local moi
 for _, r in ipairs(lib.regroupes) do if r.nom == "Négoce" then moi = r end end
 local tools = {}
@@ -54,7 +42,6 @@ assert(table.concat(tools, ",") == "Journal:NegoceLedgerFrame", table.concat(too
 local cles = {}
 for _, e in ipairs(lib.Exports()) do if e.addon == "Négoce" then cles[#cles + 1] = e.cle end end
 assert(table.concat(cles, ",") == "journal", "exports du Négoce dans la lib : " .. table.concat(cles, ","))
-assert(acns.hubTools == nil and acns.exports == nil and acns.exportList == nil, "plus rien du Négoce dans la base du socle")
 print("Négoce : points d'entrée OK")
 -- Mécréant et les Alertes HV retirés (#31) : leurs données sauvegardées sont purgées au chargement.
 NegoceDB.flip_reserve, NegoceDB.ah_spot, NegoceDB.alerts_off, NegoceDB.sort.mecreant = 50000, { 1, 0.5, 0.5 }, true, { key = "profit" }
@@ -96,14 +83,10 @@ assert(#ns.ledgerTrace(12345) == 0 and select(2, ns.ledgerTrace(12345)) == nil, 
 print("Négoce : tracé OK")
 
 -- Fabrications (#16) : coût de revient. Minerai miné → barres ; 2 barres achetées en complément ; armure forgée, remise en
--- vente une fois, vendue. Prix d'achat de la lib bouchonné : minerai 10 pc, barre 40 pc, rien pour l'objet 5.
+-- vente une fois, vendue. Prix d'achat du socle (marchands remplis par l'adapter) : minerai 10 pc, barre 40 pc, rien pour l'objet 5.
 C_Item = C_Item or {}
 C_Item.GetItemNameByID = C_Item.GetItemNameByID or function() end
-local libC = AzerothCommune
-local vraiPrix, vraisMarchands = libC.PrixAchat, libC.PrixMarchands
-local PA = { [2770] = 10, [3577] = 40 }
-libC.PrixAchat = function(_, id, q) return PA[id] and PA[id] * q end
-libC.PrixMarchands = function() return {} end
+AC.remplir{ marchands = { [2770] = 10, [3577] = 40 } }
 local MIN, BAR, ARM = 2770, 3577, 2852
 local function bilan(id) for _, s in ipairs((ns.ledgerSummary())) do if s.key == id then return s end end end
 NegoceDB.ledger = {}
@@ -142,7 +125,6 @@ assert(fab.kind == "fabrication" and fab.qty == 3 and fab.money == -240, "3 exem
 local somme = 0
 for i = 3, 5 do somme = somme + NegoceDB.ledger[i].money end
 assert(somme == 0, "une fabrication ne touche pas la bourse")
-libC.PrixAchat, libC.PrixMarchands = vraiPrix, vraisMarchands
 print("Négoce : fabrications au coût de revient OK")
 
 -- Achat en gros : épices par lots de 5, 20 par appel, 3 cases libres ; on en veut 100 -> 3 piles puis « sacs pleins ».
@@ -235,11 +217,11 @@ do
   assert(manque == 1, "l'étoffe de laine pas dans les sacs : " .. manque)
   assert(ns.texteAEnvoyer():find("À envoyer à", 1, true), "texte de l'onglet")
   -- la lettre confirmée, par le rappel du socle (fn(GUID, nom saisi, objets)) : 4 étoffes de lin parties chez Bélégar
-  acns.rappelsLettre[#acns.rappelsLettre](BEL, "Bel Dupont", { { id = 2589, count = 4 } })
+  rappelsLettre[#rappelsLettre](BEL, "Bel Dupont", { { id = 2589, count = 4 } })
   assert(#t == 3 and t[1].qte == 1, "décompté")
-  acns.rappelsLettre[#acns.rappelsLettre](BEL, "Bel Dupont", { { id = 2589, count = 1 }, { id = 2592, count = 1 } })
+  rappelsLettre[#rappelsLettre](BEL, "Bel Dupont", { { id = 2589, count = 1 }, { id = 2592, count = 1 } })
   assert(#t == 1 and t[1].pour == LYR, "à 0, la ligne part ; celles de Lyra restent")
-  acns.rappelsLettre[#acns.rappelsLettre](nil, "Inconnu", { { id = 2589, count = 1 } })
+  rappelsLettre[#rappelsLettre](nil, "Inconnu", { { id = 2589, count = 1 } })
   assert(#t == 1, "une lettre à un autre que les miens : rien")
   NegoceDB.aEnvoyer = nil
 end
@@ -297,9 +279,9 @@ assert(ns.nomDuPerso(MOI) == "Belegard Marteaudefer", "affiché par son nom (lib
 assert(ns.nomDuPerso("Belegard Marteaudefer-Kerys") == "Belegard Marteaudefer", "ancien texte : avant le royaume")
 assert(ns.nomDuPerso("Player-1-0000DEAD") == "?" and ns.nomDuPerso(nil) == "", "GUID inconnu, rien")
 print("Négoce : perso du journal par GUID OK")
--- Dépôt d'une mise en vente que le jeu ne chiffre pas : taux du dépôt relevé (cours de l'HV) × revente (objets).
-fake.objets = { { [3857] = { name = "Charbon", price = 125, stack = 10 }, [2678] = { name = "Epices douces", price = 1, stack = 20 } }, {} }
-fake["cours de l'HV"] = { { objet = function() end, depot = { rate24 = 0.2, checked = "x" }, hv = {} }, {} }
+-- Dépôt d'une mise en vente que le jeu ne chiffre pas : lib.Depot, taux du dépôt (20 % pour 8 h, pas mesuré) × revente (Objet).
+local OBJETS = { [3857] = { nom = "Charbon", prixRevente = 125 }, [2678] = { nom = "Epices douces", prixRevente = 1 } }
+AC.remplir{ objets = OBJETS }
 local n0 = #NegoceDB.ledger
 C_AuctionHouse.PostCommodity(3857, 2, 10, 500)
 assert(#NegoceDB.ledger == n0, "pas inscrite avant que le jeu ne la crée")
@@ -307,6 +289,14 @@ lf.fn(lf, "AUCTION_HOUSE_AUCTION_CREATED", 4242)
 local posted = NegoceDB.ledger[#NegoceDB.ledger]
 assert(posted.kind == "mise_hv" and posted.deposit == 250, "dépôt : 20 % de 125 × 10 (" .. tostring(posted.deposit) .. ")")
 assert(posted.annonce == 4242, "la mise en vente porte l'identifiant de l'annonce créée (#65)")
+-- Les trois durées de Forever (1 : 2 h, 2 : 8 h, 3 : 24 h), aux facteurs 0,5, 1 et 3 du dépôt de 8 h, comme l'ancien
+-- DURATION_FACTOR ; une durée inconnue compte pour 8 h.
+for _, cas in ipairs({ { 1, 125 }, { 3, 750 }, { 9, 250 } }) do
+  C_AuctionHouse.PostCommodity(3857, cas[1], 10, 500)
+  lf.fn(lf, "AUCTION_HOUSE_AUCTION_CREATED", 4300 + cas[1])
+  local e = NegoceDB.ledger[#NegoceDB.ledger]
+  assert(e.kind == "mise_hv" and e.deposit == cas[2], ("durée %d : dépôt %s"):format(cas[1], tostring(e.deposit)))
+end
 print("Négoce : dépôt du journal par la lib OK")
 -- Mise en vente inscrite à sa création (#44) : refusée, abandonnée à la confirmation ou HV fermée, rien au Journal.
 n0 = #NegoceDB.ledger
@@ -339,7 +329,7 @@ assert(#sales == 1 and sales[1].money == 11986, "doublon à 0 purgé")
 print("Négoce : facture relue après prise de l'or OK")
 -- Courrier entre mes persos (Negoce#94). Reçu : un courrier de Durgan (relevé par le socle) avec or et objets, inscrit une
 -- fois même relu ; une lettre d'un inconnu, rien. Envoyé : le rappel du socle (4e argument : la lettre) inscrit l'or sortant.
-AzerothCommuneDB.chars["Player-1-0000D06A"] = { nom = "Durgan Bourselourde" }
+AC.remplir{ objets = OBJETS, personnages = { ["Player-1-0000D06A"] = { nom = "Durgan Bourselourde" } } }
 GetInboxHeaderInfo = function() return nil, nil, "Durgan", "pour toi", 5000, 0, 29.5, 1 end
 GetInboxInvoiceInfo = function() return nil end
 GetInboxItem = function(_, a) if a == 1 then return "Cuir épais", 4304, 134, 20 end end
@@ -364,13 +354,13 @@ n1 = n1 + 1
 GetInboxHeaderInfo = function() return nil, nil, "Inconnu", "salut", 100, 0, 28.5, 0 end
 lf.fn(lf, "MAIL_INBOX_UPDATE")
 assert(#NegoceDB.ledger == n1 + 1, "courrier d'un joueur qui n'est pas à moi : rien")
-for _, fn in ipairs(acns.rappelsLettre) do fn("Player-1-0000FAE1", "Faelith", {}, { money = 100000, cod = 0, sujet = "or" }) end
+for _, fn in ipairs(rappelsLettre) do fn("Player-1-0000FAE1", "Faelith", {}, { money = 100000, cod = 0, sujet = "or" }) end
 local env = NegoceDB.ledger[#NegoceDB.ledger]
 assert(env.kind == "courrier_envoye" and env.money == -100000 and env.dest == "Faelith" and env.pour == "Player-1-0000FAE1", "10 po envoyés")
 local n2 = #NegoceDB.ledger
-for _, fn in ipairs(acns.rappelsLettre) do fn(nil, "Quelquun", {}, { money = 0, cod = 0, sujet = "texte" }) end
+for _, fn in ipairs(rappelsLettre) do fn(nil, "Quelquun", {}, { money = 0, cod = 0, sujet = "texte" }) end
 assert(#NegoceDB.ledger == n2, "lettre sans or ni objet : rien")
-for _, fn in ipairs(acns.rappelsLettre) do fn(nil, "Quelquun", { { id = 4304, count = 3 } }, { money = 0, cod = 0, sujet = "" }) end
+for _, fn in ipairs(rappelsLettre) do fn(nil, "Quelquun", { { id = 4304, count = 3 } }, { money = 0, cod = 0, sujet = "" }) end
 assert(NegoceDB.ledger[#NegoceDB.ledger].kind == "courrier_envoye" and NegoceDB.ledger[#NegoceDB.ledger].money == 0, "objets seuls : inscrite")
 local lignes, total = ns.ledgerSummary(nil)
 for _, l in ipairs(lignes) do assert(not tostring(l.key):find("^Courrier"), "pas de ligne d'objet pour le courrier") end
@@ -422,7 +412,7 @@ print("Négoce : achats HV par le courrier OK")
 
 -- Achat HV au rappel du socle (#52) : marchandise puis objet à l'unité, inscrits à la confirmation, au prix du rappel.
 -- (le Journal est chargé deux fois par ce fichier : seul le dernier rappel est le vivant)
-local function achatSocle(id, qte, prix) acns.rappelsAchat[#acns.rappelsAchat](id, qte, prix, MOI) end
+local function achatSocle(id, qte, prix) rappelsAchat[#rappelsAchat](id, qte, prix, MOI) end
 local function achats(id)
   local r = {}
   for _, e in ipairs(NegoceDB.ledger) do if e.kind == "achat_hv" and e.id == id then r[#r + 1] = e end end
@@ -530,8 +520,7 @@ end
 assert(not io.open("Negoce/Negoce.lua"):read("*a"):find("GetRealmName", 1, true), "Negoce.lua : appel direct au royaume")
 print("Négoce : faction lue par le socle seulement OK")
 
--- Sacs et date : plus pris dans la base (LibCommune#20) ; les sacs passent par lib.Conteneurs / lib.EstSac.
-assert(acns.containers == nil and acns.isBag == nil and acns.isBank == nil, "la base n'expose plus sa lecture des sacs")
+-- Sacs et date : plus pris dans la base (LibCommune#20).
 for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
   local src = source(f)
   for _, nom in ipairs({ "containers", "isBag", "isBank", "now" }) do
@@ -539,6 +528,17 @@ for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
   end
 end
 print("Négoce : sacs par le socle, plus par la base OK")
+
+-- Les données relevées par les questions du socle seulement (ADR 0005, #98) : ni Lire, ni Souscrire, ni les anciens
+-- assistants, ni les SavedVariables du socle.
+for f in io.open("Negoce/Negoce.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
+  local src = source(f)
+  for _, nom in ipairs({ ":Lire(", ".Lire(", "Souscrire", "PrixMarchands", "QuandReleve", "RetenirObjet", "MaisonHV",
+    "AzerothCommuneDB", "AzerothCommuneItems", "AzerothCommuneMarket" }) do
+    assert(not src:find(nom, 1, true), f .. ".lua nomme encore " .. nom)
+  end
+end
+print("Négoce : données relevées par les questions du socle OK")
 
 -- /ac export journal : la commande du socle trouve les exports déclarés par le Négoce (LibCommune#21).
 local exporte = {}
@@ -551,15 +551,14 @@ assert(exporte[1] and exporte[1][2] == "ac-journal" and exporte[1][1].operations
 print("Négoce : exports par /ac export OK")
 
 -- Détection d'une fabrication (#16) : sort de la recette réussi, puis quantité faite → ledgerCraft avec les composants
--- de la recette relevée par la lib. (L'événement réel se vérifie en jeu.)
+-- de la recette de la base des recettes du socle (clé : le sort). (L'événement réel se vérifie en jeu.)
 do
   local cf
   for _, fr in ipairs(frames2) do if fr.UNIT_SPELLCAST_SUCCEEDED then cf = fr end end
   local later
-  local vraiAfter, vraiLire, vraiCraft = C_Timer.After, ns.lire, ns.ledgerCraft
+  local vraiAfter, vraiCraft = C_Timer.After, ns.ledgerCraft
   C_Timer.After = function(_, fn) later = fn end
-  ns.lire = function(t) if t == "recettes connues" then
-    return { recettes = { [3307] = { output = 3575, reagents = { { id = 2772, qty = 2 }, { currency = 1, qty = 3 } } } } } end end
+  AC.remplir{ recettes = { [3307] = { output = 3575, reagents = { { id = 2772, qty = 2 }, { currency = 1, qty = 3 } } } } }
   local appel
   ns.ledgerCraft = function(id, qty, rg) appel = { id = id, qty = qty, rg = rg } end
   cf.fn(cf, "UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 3307)
@@ -571,6 +570,7 @@ do
   cf.fn(cf, "UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 9999) -- pas une recette : rien
   cf.fn(cf, "UNIT_SPELLCAST_SUCCEEDED", "target", "cast", 3307) -- pas moi : rien
   assert(appel == nil, "ni sort inconnu ni autre unité")
-  C_Timer.After, ns.lire, ns.ledgerCraft = vraiAfter, vraiLire, vraiCraft
+  C_Timer.After, ns.ledgerCraft = vraiAfter, vraiCraft
+  AC.verifier() -- la base des recettes, en lecture seule, n'a pas bougé
   print("Négoce : détection d'une fabrication OK")
 end

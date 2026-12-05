@@ -407,15 +407,8 @@ end
 -- Combien d'exemplaires dans la boîte aux lettres de ce perso, au dernier relevé du socle (à la boîte ouverte, et l'achat
 -- HV confirmé ajouté par le socle : PRD Composants#43).
 local function auCourrier(id)
-  local d = lib:Lire("inventaires", UnitGUID("player"))
-  local fiche = d and d.persos and d.persos[UnitGUID("player")]
-  local n = 0
-  for _, m in ipairs(fiche and fiche.mail or {}) do
-    for _, it in ipairs(m.items or {}) do
-      if (it.id or (it.link and tonumber(it.link:match("item:(%d+)")))) == id then n = n + (it.count or 1) end
-    end
-  end
-  return n
+  local o = lib.Inventaire()[id]
+  return o and o.courrier or 0
 end
 local function etatLot(o)
   local texte, d = etat(o)
@@ -851,13 +844,6 @@ end
 -- Le bouton d'état fait l'achat pour soi (Negoce#84) ; Retirer : son bouton ; quantité, perso, prix fixé : clic droit.
 -- Les lignes de projet (Negoce#87, Surveillance.lua) : ni Retirer ni clic droit, Composants les tient.
 local function nomPerso(guid) local p = lib.Personnage(guid) return p and p.nom or "?" end
--- Les persos du compte relevés par le socle (inventaires), le connecté toujours compris.
-local function persos()
-  local d, t, vus = lib:Lire("inventaires", "tous"), {}, {}
-  for _, g in ipairs({ UnitGUID("player") }) do vus[g] = true; t[#t + 1] = g end
-  for g in pairs(d and d.persos or {}) do if not vus[g] then vus[g] = true; t[#t + 1] = g end end
-  return t
-end
 -- L'achat pour soi passe par le mécanisme des ordres d'achat, sous un « ordre » propre à la ligne (le même objet Lua d'une
 -- fois à l'autre : l'achat en attente le reconnaît), soi = true : pas d'expiration, rien au lot. Prix max d'un clic =
 -- max(seuil effectif, moins cher du moment hors les miens), figé à la dernière réponse de l'HV (le devis est contrôlé
@@ -925,8 +911,9 @@ local function menuSurveillance(l)
       StaticPopup_Show("NEGOCE_SURVEILLANCE", "Combien en veux-tu ?", nil, { l = l, champ = "qte" })
     end)
     local pour = root:CreateButton("Pour")
-    for _, g in ipairs(persos()) do
-      pour:CreateRadio(nomPerso(g), function() return l.pour == g end, function() l.pour = g; rafraichir() end)
+    for _, p in ipairs(lib.Personnages()) do -- les persos du compte relevés par le socle, le connecté d'abord
+      local g = p.guid
+      pour:CreateRadio(p.nom or "?", function() return l.pour == g end, function() l.pour = g; rafraichir() end)
     end
     root:CreateButton(l.prix and ("Prix fixé (%s)..."):format(lib.ArgentCourt(l.prix)) or "Fixer un prix...", function()
       StaticPopup_Show("NEGOCE_SURVEILLANCE", "Prix fixé, en pièces d'or (vide : aucun) :", nil, { l = l, champ = "prix" })

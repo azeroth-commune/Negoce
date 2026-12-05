@@ -1,5 +1,7 @@
 -- Mode marchand dans wow-ui-sim (tools/sim.sh test Negoce), par la fenêtre seulement (Negoce#41, #42) : le simulateur
--- ouvre l'HV du jeu sur AUCTION_HOUSE_SHOW et la ferme sur AUCTION_HOUSE_CLOSED.
+-- ouvre l'HV du jeu sur AUCTION_HOUSE_SHOW et la ferme sur AUCTION_HOUSE_CLOSED. Les données du socle : AC.remplir{ … }
+-- (l'adapter de test du socle, AzerothCommune#128), remis en état avant chaque test.
+local AC = AzerothCommuneTest
 local function ecouler(s) pcall(A_Admin.SetManualClock, GetTime()); A_Admin.AdvanceTime(s) end
 -- Ouverte par hv(true), l'HV a oublié les réponses gardées d'avant (plus de 10 min) : chaque test part de zéro.
 local function hv(ouverte)
@@ -1119,13 +1121,8 @@ test("lots : au courrier sur le bouton ; ⟳ relève le moins cher de chaque lot
             { t = time() - 3600, who = moi, kind = "achat_hv", id = A, qty = 25, money = -2500, revente = 150, colle = 1 },
             { t = time() - 900, who = moi, kind = "achat_hv", id = C, qty = 3, money = -900, revente = 500, colle = 3 },
         }
-        local lire = AzerothCommune.Lire
-        bouchon(AzerothCommune, "Lire", function(self, quoi, g, ...)
-            if quoi == "inventaires" then
-                return { persos = { [moi] = { mail = { { subject = "Achat immédiat", items = { { id = C, count = 3 } } } } } } }
-            end
-            return lire(self, quoi, g, ...)
-        end)
+        -- 3 au courrier (l'achat immédiat ajouté par le socle) ; avant monde(), qui pose les sacs du test par-dessus.
+        AC.remplir{ inventaires = { [moi] = { [C] = { courrier = 3 } } } }
         mode(true)
         monde({ { A, 30 } }, { [A] = true })
         hv(true)
@@ -1486,7 +1483,7 @@ test("achat pour un autre perso : à envoyer, lettre préparée d'un clic, envoi
         for n, fn in pairs(faux) do G[n], _G[n] = _G[n], fn end
         NegoceDonnees = nil
         NegoceDB.ledger, NegoceDB.aEnvoyer = {}, nil
-        AzerothCommuneDB.chars[BEL] = { nom = "Bélégar Dupont", errors = {}, lots = {} }
+        AC.remplir{ personnages = { [BEL] = { nom = "Bélégar Dupont" } } }
         NegoceDB.surveillance = { { id = C, qte = 3, pour = BEL, ajout = time() } }
         mode(false)
         monde({}, {})
@@ -1552,7 +1549,7 @@ test("achat pour un autre perso : à envoyer, lettre préparée d'un clic, envoi
     end)
     MailFrame:Hide(); FireEvent("MAIL_CLOSED")
     for n in pairs(faux) do _G[n] = G[n] end
-    NegoceDB.ledger, NegoceDB.surveillance, NegoceDB.aEnvoyer, AzerothCommuneDB.chars[BEL] = journal, nil, nil, nil
+    NegoceDB.ledger, NegoceDB.surveillance, NegoceDB.aEnvoyer = journal, nil, nil
     finir()
     assertEquals("ok", ok and "ok" or tostring(err))
 end)
