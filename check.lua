@@ -177,6 +177,42 @@ do -- un lot soldé reste visible GARDE après la dernière opération, puis pas
 end
 print("Négoce : Lot.lua, lots et compte OK")
 
+-- L'arrêté (#101) : couper le Journal à n'importe quel endroit (l'arrêté des opérations d'avant, puis la suite) rend
+-- exactement les mêmes lots et le même compte que le Journal entier ; un repris à rejouer de l'arrêté y garde sa place.
+do
+  local J = {
+    achat(100, A, 10, -500, 100), achat(150, A, 5, -300, 100), achat(200, B, 4, -400, 200), op("mise_hv", 300, A, 12, -24, { unit = 90 }),
+    op("vente_hv", 400, A, 6, 520, { unit = 90 }), op("retour_hv", 500, A, 6, 0), op("vente_hv", 550, X, 2, 50, { gross = 52 }),
+    op("mise_hv", 600, A, 9, -18, { unit = 85 }), { kind = "courrier_envoye", t = 650, who = DUR, pour = FAE, money = -3000 },
+    op("vente_marchand", 700, B, 4, 40), op("vente_hv", 800, A, 4, 330, { who = FAE }), achat(900, A, 3, -150, 900),
+    op("vente_hv", 1000, A, 7, 600), op("vente_hv", 1000 + Lot.GARDE + 50, A, 2, 190), op("vente_hv", 1100 + Lot.GARDE, X, 1, 20),
+  }
+  local depart = { mise = 10000, cote = 500, envoye = 0, rejouer = { { kind = "repris", t = 850, id = A, qty = 1, money = 45 } } }
+  local function pareil(a, b, ou)
+    if type(a) == "number" and type(b) == "number" then assert(proche(a, b), ou .. " : " .. a .. " ≠ " .. b) return end
+    assert(type(a) == type(b), ou .. " : " .. tostring(a) .. " ≠ " .. tostring(b))
+    if type(a) ~= "table" then assert(a == b, ou .. " : " .. tostring(a) .. " ≠ " .. tostring(b)) return end
+    for k, v in pairs(a) do pareil(v, b[k], ou .. "." .. tostring(k)) end
+    for k in pairs(b) do assert(a[k] ~= nil, ou .. "." .. tostring(k) .. " en trop") end
+  end
+  local lots, c = Lot.calculer(depart, J)
+  assert(#lots == 2 and c.envoye == 3045 and #c.horsLot == 1, "le cas couvre un lot soldé hors de GARDE, le repris, l'envoi, le hors lot")
+  for k = 0, #J do
+    local avant, apres = {}, {}
+    for i, e in ipairs(J) do if i <= k then avant[#avant + 1] = e else apres[#apres + 1] = e end end
+    local _, _, arrete = Lot.calculer(depart, avant)
+    local l2, c2 = Lot.calculer(arrete, apres)
+    pareil(l2, lots, "coupe " .. k .. " : lots")
+    pareil(c2, c, "coupe " .. k .. " : compte")
+  end
+  -- Un lot ouvert à l'arrêté continue d'être consommé par les ventes d'après, puis se solde.
+  local _, _, arrete = Lot.calculer(DEPART, { achat(100, A, 10, -500, 100), op("vente_hv", 200, A, 4, 400) })
+  assert(#arrete.lots == 1 and arrete.lots[1].reste == 6, "l'arrêté porte le lot ouvert")
+  local l3, c3 = Lot.calculer(arrete, { op("vente_hv", 300, A, 6, 600) })
+  assert(#l3 == 1 and l3[1].solde and l3[1].resultat == 500 and c3.mise == 10250 and c3.cote == 250, "soldé après l'arrêté")
+end
+print("Négoce : arrêté, toute coupe = le Journal entier OK")
+
 -- Journal : bilan par objet (achat chez le marchand, mise en vente, vente lue dans le courrier).
 C_Container, C_AuctionHouse = C_Container or {}, C_AuctionHouse or {}
 load("Ledger")
@@ -640,6 +676,24 @@ assert(l[1].reste == 0 and l[1].enVente == 20 and l[2].reste == 15 and l[2].enVe
 NegoceDB.owned = nil
 NegoceDB.marchand[MOI] = nil
 print("Négoce : lots en cours OK")
+
+-- Le Journal oublie ses plus vieilles opérations en les reportant d'abord dans l'arrêté (#101) : mêmes lots, même compte.
+do
+  NegoceDB.ledger, NegoceDB.arrete = {
+    { t = 100, who = MOI, kind = "achat_hv", id = LOT1, qty = 10, money = -500, revente = 100, colle = 1 },
+    { t = 200, who = MOI, kind = "mise_hv", id = LOT1, qty = 10, money = -20 },
+    { t = 300, who = MOI, kind = "vente_hv", id = LOT1, qty = 4, money = 400 },
+  }, nil
+  local l1, c1 = ns.calculerLots()
+  NegoceDB.journalMax = 2
+  ns.ledgerLog("vente_marchand", 9999, 1, 5)
+  assert(#NegoceDB.ledger == 2 and NegoceDB.ledger[1].t == 300 and NegoceDB.arrete, "deux oubliées, reportées dans l'arrêté")
+  local l2, c2 = ns.calculerLots()
+  assert(#l2 == 1 and l2[1].reste == l1[1].reste and l2[1].resultat == l1[1].resultat and c2.mise == c1.mise and c2.engage == c1.engage,
+    "le même lot, la même mise")
+  NegoceDB.ledger, NegoceDB.arrete, NegoceDB.journalMax = {}, nil, nil
+end
+print("Négoce : le Journal reporte dans l'arrêté ce qu'il oublie OK")
 
 -- Tout relevé passe par le socle : plus de UnitFactionGroup dans le code chargé (#27).
 -- Le source d'un fichier de la TOC ; Donnees.lua (généré hors du jeu, #74) peut manquer : vide.

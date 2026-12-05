@@ -1,5 +1,6 @@
 -- Négoce, journal de tes opérations : pour juger après coup ce qui a rapporté et ce qui n'a pas marché.
---   NegoceDB.ledger = { { t, who, kind, id, name, qty, money, … }, … }   (les 5 000 dernières)
+--   NegoceDB.ledger = { { t, who, kind, id, name, qty, money, … }, … }   (les 5 000 dernières ; les plus vieilles, oubliées,
+--   sont d'abord reportées dans NegoceDB.arrete : l'arrêté de Lot.lua, Negoce#101)
 --   who : le GUID du personnage (LibCommune#19) ; une opération d'avant garde son ancien texte « Prénom Nom-Royaume »,
 --         affiché tel quel (pas de migration : on ne sait pas retrouver le GUID d'un autre perso).
 --   money : ce qui entre (+) ou sort (−) de ta bourse, en cuivre. La somme par objet est donc le vrai bilan.
@@ -42,7 +43,16 @@ local function log(kind, id, qty, money, extra)
   for k, v in pairs(extra or {}) do e[k] = v end
   local l = NegoceDB.ledger
   l[#l + 1] = e
-  while #l > MAX do table.remove(l, 1) end
+  -- Le Journal oublie ses plus vieilles opérations, reportées d'abord dans l'arrêté (Lot.lua, Negoce#101) : la mise ne change
+  -- pas. NegoceDB.journalMax : une limite abaissée, pour les tests seulement.
+  -- ponytail: une vente oubliée avant que sa facture n'arrive (plus de 5 000 opérations plus tard) serait inscrite une 2e fois
+  local n = #l - (NegoceDB.journalMax or MAX)
+  if n > 0 then
+    local vieilles = {}
+    for i = 1, n do vieilles[i] = l[i] end
+    NegoceDB.arrete = select(3, ns.Lot.calculer(NegoceDB.arrete or ns.Lot.PREMIER, vieilles))
+    for _ = 1, n do table.remove(l, 1) end
+  end
 end
 ns.ledgerLog = log
 

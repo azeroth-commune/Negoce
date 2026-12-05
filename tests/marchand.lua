@@ -1048,6 +1048,44 @@ test("lots en cours : moins cher hors marché, écart en gris, pose au plafond (
     assertTrue(ok, tostring(err))
 end)
 
+-- L'arrêté (#101) : le Journal (limite abaissée à 2) oublie l'achat du lot en le reportant dans l'arrêté ; l'onglet montre
+-- toujours le lot, avec le même reste.
+test("lots en cours : le Journal oublie l'achat, le lot reste (arrêté)", function()
+    local moi, journal = UnitGUID("player"), NegoceDB.ledger
+    local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
+        NegoceDB.arrete = nil
+        NegoceDB.ledger = {
+            { t = time() - 3600, who = moi, kind = "achat_hv", id = A, qty = 25, money = -2500, revente = 150, colle = 1 },
+            { t = time() - 1800, who = moi, kind = "vente_hv", id = A, qty = 5, money = 700 },
+        }
+        mode(true)
+        monde({ { A, 20 } }, { [A] = true })
+        hv(true)
+        coller("NEGOCE2 V= A=")
+        FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        reponseMarchandise(A, { { 180, 20 } })
+        assertEquals("20/25", lotsAffiches()[1].cells[2]:GetText(), "avant : 20 sur 25")
+        NegoceDB.journalMax = 2
+        local argent = GetSendMailMoney
+        GetSendMailMoney = function() return 100 end
+        pcall(SendMail, "Faelith", "or", "")
+        GetSendMailMoney = argent
+        FireEvent("MAIL_SEND_SUCCESS")
+        assertEquals(2, #NegoceDB.ledger, "le Journal à sa limite")
+        assertEquals("vente_hv", NegoceDB.ledger[1].kind, "l'achat oublié")
+        assertNotNil(NegoceDB.arrete, "reporté dans l'arrêté")
+        FireEvent("BAG_UPDATE_DELAYED")
+        local r = lotsAffiches()
+        assertEquals(1, #r)
+        assertEquals("20/25", r[1].cells[2]:GetText(), "après : le même lot, le même reste")
+        coller("NEGOCE2 V= A=")
+    end)
+    NegoceDB.ledger, NegoceDB.owned, NegoceDB.arrete, NegoceDB.journalMax = journal, nil, nil, nil
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
 -- Objet à l'unité (un patron) : pas plus en vente à la fois que le débit par jour (annonces de 24 h) (au moins un), nos annonces
 -- déjà en vente ôtées de ce qui reste à poser.
 test("lots en cours : patron, en vente à la fois selon le débit", function()
