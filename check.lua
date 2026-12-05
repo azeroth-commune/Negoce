@@ -289,6 +289,14 @@ lf.fn(lf, "AUCTION_HOUSE_AUCTION_CREATED", 4242)
 local posted = NegoceDB.ledger[#NegoceDB.ledger]
 assert(posted.kind == "mise_hv" and posted.deposit == 250, "dépôt : 20 % de 125 × 10 (" .. tostring(posted.deposit) .. ")")
 assert(posted.annonce == 4242, "la mise en vente porte l'identifiant de l'annonce créée (#65)")
+-- Les trois durées de Forever (1 : 2 h, 2 : 8 h, 3 : 24 h), aux facteurs 0,5, 1 et 3 du dépôt de 8 h, comme l'ancien
+-- DURATION_FACTOR ; une durée inconnue compte pour 8 h.
+for _, cas in ipairs({ { 1, 125 }, { 3, 750 }, { 9, 250 } }) do
+  C_AuctionHouse.PostCommodity(3857, cas[1], 10, 500)
+  lf.fn(lf, "AUCTION_HOUSE_AUCTION_CREATED", 4300 + cas[1])
+  local e = NegoceDB.ledger[#NegoceDB.ledger]
+  assert(e.kind == "mise_hv" and e.deposit == cas[2], ("durée %d : dépôt %s"):format(cas[1], tostring(e.deposit)))
+end
 print("Négoce : dépôt du journal par la lib OK")
 -- Mise en vente inscrite à sa création (#44) : refusée, abandonnée à la confirmation ou HV fermée, rien au Journal.
 n0 = #NegoceDB.ledger

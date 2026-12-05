@@ -145,7 +145,7 @@ local function idByName(name)
     local e = NegoceDB.ledger[i]
     if e.name == name and e.id then return e.id end
   end
-  return lib.TrouverObjet(name) -- le nom exact d'un objet connu du socle
+  return lib.TrouverObjet(name) -- le nom d'un objet connu du socle (sans casse), à défaut celui d'une recette (son produit)
 end
 
 local function subjectPattern(fmt)
@@ -405,8 +405,8 @@ craftFrame:SetScript("OnEvent", function(_, event, a1, _, spellID)
   local ok, err = pcall(function()
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
       if a1 ~= "player" or type(spellID) ~= "number" then return end
-      -- ponytail: le socle refait sa base des recettes à chaque appel (~2 000 lignes, ~0,1 ms sous luajit), à chaque sort
-      -- du perso ; une question par clé (la recette d'un sort) l'éviterait, si ça se voit en combat.
+      -- ponytail: le socle garde sa base des recettes (AzerothCommune#129) : une lecture de table à chaque sort ; seul le premier
+      -- sort après un relevé qui la change (fenêtre de métier, maître) la refait. Une question par clé, si ça se voit en combat.
       local base = lib.BaseDesRecettes()
       local r = base and base[spellID] -- lecture seule (ADR 0005)
       if not (r and r.output and r.reagents and #r.reagents > 0) then return end
