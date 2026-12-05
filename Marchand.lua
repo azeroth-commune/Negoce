@@ -599,7 +599,13 @@ local function acheter(o)
   else
     envoyes[d.a.auctionID] = { o = o, q = d.q, t = GetTime(), cle = cleAchat(o) }
     C_AuctionHouse.PlaceBid(d.a.auctionID, d.total)
-    attente = { o = o, q = d.q, achat = true, auctionID = d.a.auctionID }
+    local a = { o = o, q = d.q, achat = true, auctionID = d.a.auctionID }
+    attente = a
+    -- Annonce partie entre la recherche et le clic : le jeu ne répond rien, le bouton restait sur « Achat... ».
+    -- Sans réponse en 5 s, il revient (une confirmation en retard est comptée quand même : envoyes).
+    C_Timer.After(5, function()
+      if attente == a then abandonner("Pas de réponse du jeu : l'annonce est sans doute partie.") end
+    end)
   end
   marche[o.id] = nil
   rafraichir()
