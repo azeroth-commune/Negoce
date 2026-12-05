@@ -368,6 +368,8 @@ local s = ns.lireLigneMarchand(" NEGOCE2 V=2589:20:150,2592:5:30000 ")
 local o = s.V
 assert(s.A == nil, "pas de section A= : les achats ne sont pas touchés")
 assert(#o == 2 and o[1].id == 2589 and o[1].qte == 20 and o[1].plancher == 150 and o[1].reste == 20 and o[2].plancher == 30000)
+s = ns.lireLigneMarchand("NEGOCE2 V=10413:1:689:62853,2589:2:150")
+assert(s.V[1].plafond == 62853 and s.V[2].plafond == nil and s.V[2].plancher == 150, "V= : plafond facultatif")
 assert(#ns.lireLigneMarchand("NEGOCE2 V=").V == 0, "liste vide : la séance n'a rien à vendre")
 s = ns.lireLigneMarchand("NEGOCE2 S=1796500000 A=2771:7:90:130")
 assert(s.V == nil and #s.A == 1 and s.A[1].id == 2771 and s.A[1].qte == 7 and s.A[1].prixMax == 90 and s.A[1].revente == 130
@@ -451,6 +453,10 @@ assert(p == 928 and hors, "plafond sous le plancher : le plancher")
 p, hors = ns.prixPose(10321, 1422, 29999, 9560)
 assert(p == 28680 and hors, "solde : plafond de secours sur la revente, pas sur le plancher abaissé")
 assert(select(1, ns.prixPose(1, 928, 300)) == 928, "marché sous le plancher : au plancher (au-dessus)")
+-- Vente hors lot (Gants du Croc, 05/12) : plancher au marchand 689, moins cher 18997 ; le plafond de la séance (3 × l'habituel)
+-- remplace 3 × plancher (2067, la pose tombait à 20 pa).
+p, hors = ns.prixPose(10413, 689, 18997, nil, 62853)
+assert(p == 18997 and not hors, "hors lot : plafond de la séance, pas 3 × plancher")
 NegoceDonnees = nil
 print("Négoce : prix posé (plafond) OK")
 

@@ -161,7 +161,8 @@ end
 
 -- La ligne de la séance → ses sections, seulement celles qu'elle porte ({ V = ventes, A = achats, S = séance }), ou nil et
 -- la raison. Des ordres d'achat sans S= : refusés (bêta, un seul format).
--- Champs après id et quantité : V = plancher ; A = prix max, revente.
+-- Champs après id et quantité : V = plancher[, plafond] ; A = prix max, revente. Le plafond d'une vente hors lot vient de la
+-- séance (3 × son cours habituel) : sans lui ni Donnees.lua, 3 × un plancher au prix marchand bridait l'équipement (Gants du Croc à 20 pa).
 function ns.lireLigneMarchand(texte)
   texte = strtrim(texte or "")
   local v = texte:match("^NEGOCE(%d+) ")
@@ -176,12 +177,12 @@ function ns.lireLigneMarchand(texte)
     if s == "S" then liste = "" end
     local t = {}
     for ordre in liste:gmatch("[^,]+") do
-      local id, q, p, r
-      if s == "V" then id, q, p = ordre:match("^(%d+):(%d+):(%d+)$"); r = "1"
+      local id, q, p, r, pl
+      if s == "V" then id, q, p, pl = ordre:match("^(%d+):(%d+):(%d+):?(%d*)$"); r = "1"; pl = pl and tonumber(pl)
       else id, q, p, r = ordre:match("^(%d+):(%d+):(%d+):(%d+)$") end
       id, q, p, r = tonumber(id), tonumber(q), tonumber(p), tonumber(r)
       if not (id and q and p and r and id > 0 and q > 0 and p > 0 and r > 0) then return nil, "ordre illisible : " .. ordre end
-      t[#t + 1] = s == "V" and { id = id, qte = q, plancher = p, reste = q } or { id = id, qte = q, prixMax = p, revente = r }
+      t[#t + 1] = s == "V" and { id = id, qte = q, plancher = p, reste = q, plafond = pl } or { id = id, qte = q, prixMax = p, revente = r }
     end
     if s ~= "S" then sections[s] = t end
   end
@@ -388,11 +389,11 @@ end
 
 -- Le prix posé (glossaire : plancher, plafond) : aligné sur le moins cher, jamais au-dessus du plafond ni sous le plancher.
 -- Plafond : celui de Donnees.lua (NegoceDonnees.plafond[id], en cuivre, écrit hors du jeu par Bourselourde), sinon
--- 3 × la revente du lot (revente : facultative, sinon le plancher ; un solde abaisse le plancher au marchand, pas le
--- plafond). horsMarche : le moins cher dépasse le plafond, l'annonce est posée en dessous de lui.
-function ns.prixPose(id, plancher, aligne, revente)
+-- celui de la séance (V=…:plafond), sinon 3 × la revente du lot (revente : facultative, sinon le plancher ; un solde
+-- abaisse le plancher au marchand, pas le plafond). horsMarche : le moins cher dépasse le plafond, l'annonce est posée en dessous de lui.
+function ns.prixPose(id, plancher, aligne, revente, plafondSeance)
   if not aligne then return plancher, false end
-  local defaut = 3 * math.max(plancher, revente or 0)
+  local defaut = plafondSeance or 3 * math.max(plancher, revente or 0)
   local plafond = math.max(plancher, NegoceDonnees and NegoceDonnees.plafond and NegoceDonnees.plafond[id] or defaut)
   return math.max(plancher, math.min(aligne, plafond)), aligne > plafond
 end
@@ -418,7 +419,7 @@ local function etat(o)
   -- Échelonner : une annonce de la découpe à la fois ; la suivante quand la nôtre est partie (en tout ou en partie).
   local libre = dec and dec.q - enVente(o.id)
   if libre and libre <= 0 then return GRIS:format(("attend : %d en vente"):format(enVente(o.id))) end
-  local prix, horsMarche = ns.prixPose(o.id, o.plancher, aligne, o.revente)
+  local prix, horsMarche = ns.prixPose(o.id, o.plancher, aligne, o.revente, o.plafond)
   local d = { n = n, loc = loc, m = m, marchandise = marchandise, prix = prix, horsMarche = horsMarche, decoupe = dec,
     q = marchandise and math.min(o.reste, n, libre or math.huge) or 1, auDessus = m.bas ~= nil and m.bas < o.plancher }
   local notes = {}
@@ -847,7 +848,7 @@ local COLS_LOTS = {
     get = function(o) local b = bas(o) return b and (b / o.revente - 1) end,
     fmt = function(v, o)
       if v == nil then return "–" end
-      local c = select(2, ns.prixPose(o.id, o.plancher, bas(o), o.revente)) and "9d9d9d" or v >= 0 and "40ff40"
+      local c = select(2, ns.prixPose(o.id, o.plancher, bas(o), o.revente, o.plafond)) and "9d9d9d" or v >= 0 and "40ff40"
         or bas(o) >= o.paye and "ffd100" or "ff6060"
       return ("|cff%s%s%d %%|r"):format(c, v >= 0 and "+" or "", math.floor(v * 100 + 0.5))
     end,
