@@ -734,6 +734,7 @@ function rafraichir()
   f.surv:SetData(surv)
   f.survVide:SetShown(#surv == 0)
   f.survEnvoi:SetText(ns.texteAEnvoyer() or "")
+  f.compte:SetText(ns.texteCompte(select(2, ns.calculerLots())))
   local y, i = 0, 0
   for _, s in ipairs({ { f.titreV, ordresSeance() }, { f.titreA, achats() } }) do
     local titre, liste = s[1], s[2]
@@ -769,6 +770,13 @@ function rafraichir()
   f.vide:SetShown(i == 0)
 end
 ns.rafraichirMarchand = rafraichir
+-- Le compte de la mise (Lot.lua), en bas des onglets Lots en cours et Séance : le même que l'en-tête de `negoce.py lots`.
+function ns.texteCompte(c)
+  local a = lib.ArgentCourt
+  if c.mise <= 0 then return "|cffff4040Mise à zéro|r · de côté " .. a(c.cote) end
+  return ("Dispo %s%s|r · engagé %s · mise %s · de côté %s"):format(c.disponible <= 0 and "|cffff4040" or "|cffffffff",
+    a(c.disponible), a(c.engage), a(c.mise), a(c.cote))
+end
 
 -- Les onglets (Negoce#57, #83) : 1 = Lots en cours, 2 = Séance, 3 = Surveillance (le seul hors perso de négoce).
 -- « Coller la séance » et ⚙ sont ceux de la séance : pas sur la Surveillance.
@@ -781,6 +789,7 @@ local function onglet(i)
   f.vueSurv:SetShown(i == SURV)
   f.coller:SetShown(i ~= SURV)
   f.reglage:SetShown(i ~= SURV)
+  f.compte:SetShown(i ~= SURV)
 end
 -- À l'ouverture : la Séance s'il y reste quelque chose à jouer (un achat valable, une vente pas encore posée), sinon les lots.
 local function ongletUtile()
@@ -1079,6 +1088,11 @@ local function construire()
   f.reglage:SetupMenu(function(_, root)
     root:CreateButton("Vider la liste", function() remplacer({ V = {}, A = {} }) end)
   end)
+  f.compte = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  f.compte:SetPoint("LEFT", f.reglage, "RIGHT", 8, 0)
+  f.compte:SetPoint("RIGHT", -50, 0)
+  f.compte:SetJustifyH("LEFT")
+  f.compte:SetWordWrap(false)
   onglet(LOTS)
   f:SetScript("OnShow", rafraichir)
 end

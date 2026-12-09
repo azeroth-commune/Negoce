@@ -764,6 +764,9 @@ do
   local l2, c2 = ns.calculerLots()
   assert(#l2 == 1 and l2[1].reste == l1[1].reste and l2[1].resultat == l1[1].resultat and c2.mise == c1.mise and c2.engage == c1.engage,
     "le même lot, la même mise")
+  local txt = ns.texteCompte(c2)
+  assert(txt:find("Dispo", 1, true) and txt:find("engagé", 1, true) and txt:find("de côté", 1, true), "le compte du mode marchand")
+  assert(ns.texteCompte({ mise = -70, cote = 5, engage = 0, disponible = 0 }):find("Mise à zéro", 1, true), "mise à zéro")
   NegoceDB.ledger, NegoceDB.arrete, NegoceDB.journalMax = {}, nil, nil
 end
 print("Négoce : le Journal reporte dans l'arrêté ce qu'il oublie OK")

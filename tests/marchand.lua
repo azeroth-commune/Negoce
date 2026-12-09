@@ -75,6 +75,7 @@ test("/negoce marchand : la fenêtre s'ouvre avec l'HV, à sa droite ; retapée,
     hv(true)
     assertTrue(visible(), "ouverte avec l'HV")
     assertEquals(math.floor(AuctionHouseFrame:GetRight() + 0.5), math.floor(NegoceMarchandFrame:GetLeft() + 0.5) - 4)
+    assertTrue(NegoceMarchandFrame.compte:IsShown() and NegoceMarchandFrame.compte:GetText():find("Dispo", 1, true) ~= nil, "le compte de la mise")
     hv(false)
     assertTrue(not visible(), "fermée avec l'HV")
     d = mode(false)
