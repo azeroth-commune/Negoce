@@ -90,6 +90,16 @@ Ce que le mode marchand montre des lots pas encore tout vendus : pour chacun, ce
 **Annonce**:
 Une mise en vente à l'HV : une quantité d'un objet, à un prix, posée à un instant ; elle a sa propre place dans la file, donc sa propre attente. Ce qu'on a d'un objet, c'est ses annonces en cours plus ce qui reste dans les sacs, quelle qu'en soit l'origine (lot, fabrication, récolte).
 
+**Place**:
+Les cases de sac du perso de négoce où poser du stock : c'est elle qui borne une séance, puisque tout achat et toute mise en vente passent par les sacs. La banque n'en fait pas partie : un tampon pour ce qui est déjà acheté et attend son heure, jamais une raison d'acheter.
+_Avoid_: stockage, inventaire
+
+**Encombrement**:
+Les cases de sac qu'occupe ce qui reste d'un lot hors annonces : une par pile, une par unité pour ce qui ne s'empile pas. Ce qui est en vente à l'HV n'encombre pas.
+
+**Rendement de la place**:
+Ce qu'un ordre d'achat devrait rapporter par case et par jour : son gain attendu, divisé par son encombrement et par le temps qu'il met à s'écouler. Quand la place manque, c'est lui qui classe les candidats : la séance guide vers ce qui encombre peu ou rend vite sa place, plutôt que d'acheter moins.
+
 **Échelonner**:
 Découper ce qu'on a d'un objet en plusieurs annonces posées à des instants différents (25 maintenant, 25 dans 2 h) plutôt que tout d'un coup, pour que chacune arrive en tête de file quand elle peut partir.
 _Avoid_: tranche (la montée de Maîtrise), sous-lot
@@ -126,7 +136,7 @@ Un moment à venir où un objet devrait être bon à acheter ou à vendre, annon
 Les objets dont les prix bougent ensemble : même classe, même sous-classe, même tranche de 10 niveaux. Une famille n'engage jamais plus de 40 % de la mise, lots en cours compris.
 
 **Solder**:
-Vendre un lot au prix du moins cher sans attendre la revente : quand il est revenu 3 fois (1 fois pour ce qui se vend à l'unité), ou quand, passé 72 h, son stock dépasse une journée de ventes à notre part de la tête de file. Jamais au creux avant 72 h.
+Vendre un lot au prix du moins cher sans attendre la revente : quand il est revenu 3 fois (1 fois pour ce qui se vend à l'unité), ou quand, passé 72 h, son stock dépasse une journée de ventes à notre part de la tête de file. Jamais au creux avant 72 h. Sauf pour la place : quand la séance n'a plus de cases où acheter, elle propose de solder les lots au plus mauvais rendement de la place, même avant 72 h, jusqu'à retrouver de quoi acheter ; garder n'est gratuit que tant que les sacs ne sont pas pleins.
 
 **Mise**:
 L'or que les ordres peuvent engager, ce que le joueur peut se permettre de perdre : grandit de la moitié de chaque gain réalisé, baisse de chaque perte, jamais regonflée par le mis de côté.
