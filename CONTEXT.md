@@ -132,6 +132,13 @@ _Avoid_: backtest
 **Rendez-vous**:
 Un moment à venir où un objet devrait être bon à acheter ou à vendre, annoncé en fin de séance quand il s'écarte d'au moins 10 % de son niveau ; indicatif, rien n'est programmé, et le gain réel est plutôt la moitié de l'écart annoncé.
 
+**Correctif**:
+Un changement du jeu annoncé par Blizzard (hotfix, ajustement) qui déplace le niveau de certains objets : recette, butin, caisse, quête, durée d'un consommable. Il a une heure, celle du post de Blizzard, et un sens par objet, à la baisse ou à la hausse. Ce n'est pas un creux : rien ne ramène l'objet à son niveau d'avant.
+_Avoid_: patch (un patch du client change le jeu, pas forcément les prix), nerf
+
+**Coupure**:
+L'heure du dernier correctif qui a touché un objet : son historique d'avant est ignoré (cours habituel, niveau, candidats), et un lot touché se juge au nouveau niveau, sans attendre les 72 h.
+
 **Famille**:
 Les objets dont les prix bougent ensemble : même classe, même sous-classe, même tranche de 10 niveaux. Une famille n'engage jamais plus de 40 % de la mise, lots en cours compris.
 
