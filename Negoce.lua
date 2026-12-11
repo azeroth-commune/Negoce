@@ -57,7 +57,14 @@ SlashCmdList.NEGOCE = function(msg)
   if cmd == "journal" then return ns.toggleLedgerWindow() end
   if cmd == "stop" then return ns.stopBulkBuy() end
   if cmd == "marchand" then return ns.basculerMarchand() end
-  print("Négoce : /negoce journal | stop (achat en lot) | marchand (ce perso fait le négoce : ses achats et ventes à l'HV)")
+  if cmd == "apport" then -- du mis de côté à la mise (négatif : l'inverse), compté au Journal et rejoué par Lot.lua
+    local po = tonumber(((msg:match("^%s*%S+%s+(%S+)") or ""):gsub(",", ".")))
+    if not po or po == 0 then return print("Négoce : /negoce apport 50 (po du mis de côté à la mise ; -10 : l'inverse)") end
+    ns.ledgerLog("apport", nil, nil, math.floor(po * 10000 + 0.5), { name = "Apport à la mise" })
+    local _, c = ns.calculerLots()
+    return print(("Négoce : apport de %s po noté ; mise %s, disponible %s."):format(po, GetMoneyString(c.mise), GetMoneyString(c.disponible)))
+  end
+  print("Négoce : /negoce journal | stop (achat en lot) | marchand (ce perso fait le négoce : ses achats et ventes à l'HV) | apport 50")
   print("  Alt + clic sur un article du marchand : achat en lot ; ailleurs, sur un objet : Surveillance. Export : /ac export journal")
   for name, err in pairs(NegoceDB.errors) do print("  erreur", name, err) end
 end

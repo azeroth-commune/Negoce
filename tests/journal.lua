@@ -193,3 +193,16 @@ test("Journal : une lettre à un de mes persos avec un objet de lot inscrit sa v
     assertEquals(4, e.objets[1].count)
     assertEquals(950, e.objets[1].valeur, "1 000 − 5 %")
 end)
+
+-- La mise qui en découle est vérifiée par check.lua (Lot.lua) ; ici, la commande et ce qu'elle écrit.
+test("/negoce apport 50 : noté au Journal (50 po du mis de côté à la mise)", function()
+    local garde = NegoceDB.ledger
+    NegoceDB.ledger = {}
+    SlashCmdList.NEGOCE("apport 50")
+    local e = NegoceDB.ledger[#NegoceDB.ledger]
+    assertEquals("apport", e.kind)
+    assertEquals(500000, e.money)
+    SlashCmdList.NEGOCE("apport -2,5")
+    assertEquals(-25000, NegoceDB.ledger[#NegoceDB.ledger].money)
+    NegoceDB.ledger = garde
+end)

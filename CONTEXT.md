@@ -139,8 +139,11 @@ Les objets dont les prix bougent ensemble : même classe, même sous-classe, mê
 Vendre un lot au prix du moins cher sans attendre la revente : quand il est revenu 3 fois (1 fois pour ce qui se vend à l'unité), ou quand, passé 72 h, son stock dépasse une journée de ventes à notre part de la tête de file. Jamais au creux avant 72 h. Sauf pour la place : quand la séance n'a plus de cases où acheter, elle propose de solder les lots au plus mauvais rendement de la place, même avant 72 h, jusqu'à retrouver de quoi acheter ; garder n'est gratuit que tant que les sacs ne sont pas pleins.
 
 **Mise**:
-L'or que les ordres peuvent engager, ce que le joueur peut se permettre de perdre : grandit de la moitié de chaque gain réalisé, baisse de chaque perte, jamais regonflée par le mis de côté.
+L'or que les ordres peuvent engager, ce que le joueur peut se permettre de perdre : grandit de la moitié de chaque gain réalisé, baisse de chaque perte ; regonflée par le mis de côté seulement par un apport.
 _Avoid_: capital, fond de roulement
+
+**Apport**:
+De l'or que le joueur fait passer du mis de côté (encore sur le perso de négoce) à la mise, pour acheter plus de lots : sa décision, par `/negoce apport N` (négatif : l'inverse), noté au Journal et rejoué comme les autres opérations. Pas un gain : la mise de départ plus les apports, c'est ce que la mise doit au joueur.
 
 **Arrêté**:
 L'état de la mise à un instant passé : mise, mis de côté, or déjà envoyé et lots encore ouverts. Le Journal ne gardant que ses dernières opérations, celles qu'il oublie y sont d'abord reportées ; la mise d'aujourd'hui, c'est l'arrêté plus les opérations qui suivent, en jeu comme hors du jeu.

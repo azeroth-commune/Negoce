@@ -9,7 +9,7 @@
 --             solde, resultat }, … }, du plus ancien au plus récent : les ouverts, et les soldés depuis moins de GARDE
 --             (au-delà, leur résultat est déjà dans la mise), ou avec tout, aussi tous les soldés pendant l'appel ;
 --             reste = ni vendu ni repris (où il est : l'état du jeu le dit)
---   compte  { mise, cote (mis de côté), envoye, engage, disponible, aEnvoyer, horsLot = { ventes HV hors lot de moins de GARDE } }
+--   compte  { mise, cote (mis de côté), envoye, engage, disponible, aEnvoyer, apport, horsLot = { ventes HV hors lot de moins de GARDE } }
 --   arrete  l'arrêté après ces opérations : Ledger.lua le passe sur les opérations qu'il va oublier et l'enregistre.
 -- Règles (glossaire : Lot) :
 --   un achat_hv qui porte une revente (et pas soi) fait partie du lot (objet, séance) ; avant la séance dans la ligne, le
@@ -23,7 +23,9 @@
 --   leur reste (le reste d'un stock hors lot posé avec n'y est pas compté) ; un retour (courrier lu) compte à ces lots ;
 --   résultat d'un lot soldé = ventes − achat − dépôts : un gain va pour moitié à la mise, pour moitié au mis de côté, une
 --   perte à la mise seule ; engagé = ce que les lots ouverts n'ont pas encore rendu ; envoyé = l'or que le perso de négoce
---   envoie par courrier à un autre de mes persos, plus les repris.
+--   envoie par courrier à un autre de mes persos, plus les repris ;
+--   un apport (/negoce apport) passe de l'or du mis de côté à la mise (money < 0 : de la mise au mis de côté) ; apport = leur
+--   somme, ce que la mise doit au joueur et pas aux gains.
 local _, ns = ...
 local Lot = {}
 
@@ -103,6 +105,8 @@ local function appliquer(e, o)
       local v = argent * p[2] / q
       p[1].ventes, e.envoye = p[1].ventes + v, e.envoye + v
     end
+  elseif k == "apport" then
+    e.mise, e.cote, e.apport = e.mise + argent, e.cote - argent, e.apport + argent
   elseif k == "mise_hv" and o.id and q > 0 then
     -- ponytail: un lot prend du dépôt jusqu'à tout son reste, même la part déjà en vente (le Journal ne sait pas où elle est)
     for _, p in ipairs((repartir(e, o.id, o.who, q))) do p[1].depots, p[1].misePrix = p[1].depots - argent * p[2] / q, o.unit end
@@ -154,7 +158,7 @@ end
 
 function Lot.calculer(arrete, journal, options)
   local e = copie(arrete or Lot.PREMIER)
-  e.mise, e.cote, e.envoye, e.dernier = e.mise or 0, e.cote or 0, e.envoye or 0, e.dernier or 0
+  e.mise, e.cote, e.envoye, e.dernier, e.apport = e.mise or 0, e.cote or 0, e.envoye or 0, e.dernier or 0, e.apport or 0
   e.lots, e.horsLot, e.rejouer, e.repris = e.lots or {}, e.horsLot or {}, e.rejouer or {}, e.repris or {}
   if options and options.tout then
     e.tous = {}
@@ -181,7 +185,7 @@ function Lot.calculer(arrete, journal, options)
   end
   ranger(e)
   e.tous = nil
-  local c = { mise = e.mise, cote = e.cote, envoye = e.envoye, engage = 0, horsLot = e.horsLot }
+  local c = { mise = e.mise, cote = e.cote, envoye = e.envoye, apport = e.apport, engage = 0, horsLot = e.horsLot }
   for _, l in ipairs(e.lots) do
     l.solde, l.resultat = l.reste <= 0, l.ventes - l.cout - l.depots
     if l.solde then realiser(c, l.resultat) else c.engage = c.engage + math.max(0, -l.resultat) end

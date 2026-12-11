@@ -466,7 +466,8 @@ local frame, byItem, ops
 local PERIODS = { { 1, "24 h" }, { 7, "7 jours" }, { 30, "30 jours" }, { nil, "tout" } }
 local KIND = { achat_marchand = "Achat marchand", vente_marchand = "Vente marchand", mise_hv = "Mise en vente",
   achat_hv = "Achat HV", vente_hv = "Vente HV", retour_hv = "Retour HV", fabrication = "Fabrication", consommation = "Consommation",
-  courrier_envoye = "Courrier envoyé", courrier_recu = "Courrier reçu" }
+  courrier_envoye = "Courrier envoyé", courrier_recu = "Courrier reçu",
+  apport = "Apport à la mise" }
 local function date(t) return t and t > 0 and _G.date("%d/%m %H:%M", t) or "–" end
 local function itemName(e) return e.id and (C_Item.GetItemNameByID(e.id) or e.name) or e.name or "" end
 local function itemText(_, e) return e.id and ns.nomObjet(e.id) or (e.name or "?") end

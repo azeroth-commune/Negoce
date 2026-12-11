@@ -172,6 +172,13 @@ do -- deux collages d'avant #102, deux lots ; deux achats d'une même séance, s
   local _, c = Lot.calculer(nil, {})
   assert(c.mise == Lot.PREMIER.mise and c.cote == Lot.PREMIER.cote and c.envoye == Lot.PREMIER.envoye, "le premier arrêté")
 end
+do -- apport : du mis de côté à la mise, gardé dans l'arrêté ; négatif, l'inverse
+  local ap = { kind = "apport", t = 500, money = 500000 }
+  local _, c, arr = Lot.calculer(nil, { ap })
+  assert(c.mise == Lot.PREMIER.mise + 500000 and c.cote == Lot.PREMIER.cote - 500000 and c.apport == 500000, "apport de 50 po")
+  local _, c2 = Lot.calculer(arr, { { kind = "apport", t = 600, money = -100000 } })
+  assert(c2.mise == Lot.PREMIER.mise + 400000 and c2.apport == 400000 and c2.cote == Lot.PREMIER.cote - 400000, "retour de 10 po")
+end
 do -- un lot soldé reste visible GARDE après la dernière opération, puis passe dans la mise ; de même le hors lot
   local loin = 3000 + Lot.GARDE + 1
   local lots, c = calcul(joindre(gagnant, { op("vente_hv", loin, X, 1, 10) }))
