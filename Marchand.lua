@@ -314,9 +314,12 @@ local function rechercher(id, devant)
   if not id then
     rechercher(LISTE)
     for _, o in ipairs(aVendre()) do if o.reste > 0 then rechercher(o.id) end end
-    for _, o in ipairs(achats()) do if aAcheter(o.id) then rechercher(o.id) end end
     for _, l in ipairs(ns.surveillance()) do rechercher(l.id) end
     for _, l in ipairs(ns.lignesProjets()) do rechercher(l.id) end
+    -- Les achats en tête de file (vu le 11/12 : 3 achats derrière 40 recherches de Surveillance et de projets, « Recherche... »
+    -- pendant que les annonces bon marché partent), dans leur ordre.
+    local a = achats()
+    for i = #a, 1, -1 do if aAcheter(a[i].id) then rechercher(a[i].id, true) end end
     return
   end
   if id == enCours then return end
