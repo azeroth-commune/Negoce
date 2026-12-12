@@ -171,6 +171,12 @@ De l'or que le joueur fait passer du mis de côté (encore sur le perso de négo
 L'état de la mise à un instant passé : mise, mis de côté, or déjà envoyé et lots encore ouverts. Le Journal ne gardant que ses dernières opérations, celles qu'il oublie y sont d'abord reportées ; la mise d'aujourd'hui, c'est l'arrêté plus les opérations qui suivent, en jeu comme hors du jeu.
 _Avoid_: snapshot, checkpoint
 
+**Écart**:
+Un objet dont les lots disent qu'il en reste plus ou moins que ce que le perso de négoce a vraiment (sacs, banque, courrier, annonces en cours) : le signe que le Journal a raté ou mal noté quelque chose.
+
+**Resynchroniser**:
+Prendre un arrêté neuf, décidé par le joueur dans les options du Négoce (où s'affichent les écarts) : les lots sont fermés, la mise est relevée (l'or, plus ce qu'on a au moins cher du moment) et ce qu'on a passe hors lot. On ne corrige jamais un lot à la main.
+
 **Mis de côté**:
 L'autre moitié de chaque gain réalisé, retirée du jeu pour de bon.
 _Avoid_: réserve (le fond de roulement de Mécréant)
