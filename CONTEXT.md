@@ -73,7 +73,7 @@ _Avoid_: move, conseil
 Le perso, choisi par le joueur, qui tient la mise et les lots et fait toutes les ventes à l'HV (aujourd'hui Durgan) ; le Journal tourne sur tous les persos, le mode marchand seulement sur lui.
 
 **Mode marchand**:
-Ce que le Négoce montre seulement sur le perso de négoce : à l'HV, les lots en cours et les ordres de la séance, un bouton par ligne qui la joue en un clic. Appelé à remplacer la séance.
+Ce que le Négoce montre seulement sur le perso de négoce : à l'HV, l'onglet Vendre (les lots en cours, puis ce qu'on a hors lot, mêmes colonnes) et l'onglet Acheter (les ordres d'achat du barème), un bouton par ligne qui la joue en un clic.
 _Avoid_: mode trader, mode acheteur
 
 **Plancher**:

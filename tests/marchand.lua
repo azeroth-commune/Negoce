@@ -70,10 +70,10 @@ local function ligne(id)
     for _, l in ipairs(lignes()) do if l.id == id then return l end end
 end
 
--- Onglet Lots en cours (#57) : les lots relus du Journal, un tableau trié, un bouton par lot.
+-- Onglet Vendre (#57, #129) : les lots relus du Journal et le hors lot, un tableau trié, un bouton par ligne.
 local function lotsAffiches()
     local t = {}
-    for _, r in ipairs(NegoceMarchandFrame.lots.rows) do if r:IsShown() then t[#t + 1] = r end end
+    for _, r in ipairs(NegoceMarchandFrame.vendre.rows) do if r:IsShown() then t[#t + 1] = r end end
     table.sort(t, function(a, b) return a:GetTop() > b:GetTop() end)
     return t
 end
@@ -103,9 +103,9 @@ test("sans mode marchand, l'HV ouvre la fenêtre sur la Surveillance seule (#83)
     assertTrue(AuctionHouseFrame:IsShown(), "l'HV du jeu est ouverte")
     assertTrue(visible(), "la fenêtre, pour la Surveillance")
     local f = NegoceMarchandFrame
-    assertTrue(not f.Tabs[1]:IsShown() and not f.Tabs[2]:IsShown(), "ni Lots en cours ni Séance")
+    assertTrue(not f.Tabs[1]:IsShown() and not f.Tabs[2]:IsShown(), "ni Vendre ni Acheter")
     assertTrue(f.Tabs[3]:IsShown(), "l'onglet Surveillance")
-    assertTrue(f.vueSurv:IsShown() and not f.vueLots:IsShown() and not f.vueSeance:IsShown())
+    assertTrue(f.vueSurv:IsShown() and not f.vueVendre:IsShown() and not f.vueAcheter:IsShown())
     assertTrue(not f.compte:IsShown(), "pas le compte de la séance")
     hv(false)
     assertTrue(not visible(), "fermée avec l'HV")
@@ -167,8 +167,6 @@ test("Resynchroniser (#115) : les écarts sur le bouton des options ; un clic, l
     mode(false)
 end)
 
-local function ids() local t = {}; for _, l in ipairs(lignes()) do t[#t + 1] = l.id end; return table.concat(t, ",") end
-
 test("achat : l'objet se comporte comme un objet du jeu, le bouton est grisé", function()
     mode(true)
     hv(true)
@@ -188,15 +186,15 @@ test("achat : l'objet se comporte comme un objet du jeu, le bouton est grisé", 
     lever()
 end)
 
-test("l'âge du barème sur l'onglet Séance, rouge au-delà de 2 h (#113)", function()
+test("l'âge du barème sur l'onglet Acheter, rouge au-delà de 2 h (#113)", function()
     mode(true)
     hv(true)
     achats("2771:7:90:1800")
     local onglet = NegoceMarchandFrame.Tabs[2]
-    assertEquals("Séance 0 min", onglet:GetText())
+    assertEquals("Acheter 0 min", onglet:GetText())
     NegoceDonnees.bareme.t = time() - 3 * 3600
     FireEvent("BAG_UPDATE_DELAYED")
-    assertEquals("Séance |cffff4040" .. "3 h|r", onglet:GetText(), "plus de 2 h : rouge")
+    assertEquals("Acheter |cffff4040" .. "3 h|r", onglet:GetText(), "plus de 2 h : rouge")
     NegoceDonnees.bareme = nil
     FireEvent("BAG_UPDATE_DELAYED")
     assertEquals(0, #lignes(), "sans barème : pas d'ordre d'achat")
@@ -946,7 +944,7 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         monde({ { A, 30 } }, { [A] = true })
         hv(true)
         local f = NegoceMarchandFrame
-        assertTrue(f.vueLots:IsShown() and not f.vueSeance:IsShown(), "rien à jouer à la séance : ouverte sur les lots")
+        assertTrue(f.vueVendre:IsShown() and not f.vueAcheter:IsShown(), "ouverte sur Vendre")
         FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
         assertEquals(A, requetes[1], "le moins cher de l'objet du lot est cherché")
         reponseMarchandise(A, { { 180, 20 } })
@@ -966,7 +964,7 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         -- offre : 20 en vente (aucune à nous), notée à la réponse ; un relevé d'il y a 1 h à 40 : elle fond de moitié
         assertEquals("20", r[1].cells[8]:GetText(), "offre sans relevé plus ancien")
         table.insert(NegoceDB.offre[A], 1, { t = time() - 3600, q = 40 })
-        f.lots:Refresh()
+        f.vendre:Refresh()
         assertEquals("20 |cff40ff40-50 %|r", lotsAffiches()[1].cells[8]:GetText(), "l'offre fond")
         -- jauge (#108) : étiage 10, crue 50 ; maintenant 20 (barre 4, blanche), il y a 1 h 40 (barre 10, gris clair)
         local F = { "2f6b2f", "2f6b2f", "2f6b2f", "2f6b2f", "6b6b2f", "6b6b2f", "6b6b2f", "6b6b2f", "6b2f2f", "6b2f2f", "6b2f2f", "6b2f2f" }
@@ -981,15 +979,15 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
             return table.concat(x)
         end
         NegoceDonnees = { etiage = { [A] = { e = 10, c = 50, h = 9 } } }
-        f.lots:Refresh()
+        f.vendre:Refresh()
         assertEquals(jauge(" ", { [4] = "ffffff", [10] = "b0b0b0" }, " "), lotsAffiches()[1].cells[8]:GetText(), "jauge")
         -- dont 10 à nous : hors les nôtres, 10 = l'étiage (barre 1) ; barres 2 et 3 en gris
         NegoceDB.offre[A][#NegoceDB.offre[A]].m = 10
-        f.lots:Refresh()
+        f.vendre:Refresh()
         assertEquals(jauge(" ", { [2] = "808080", [3] = "808080", [4] = "ffffff", [10] = "b0b0b0" }, " "), lotsAffiches()[1].cells[8]:GetText(), "notre part")
         -- sous l'étiage : la pointe verte, la barre du moment collée au bord
         NegoceDonnees.etiage[A] = { e = 30, c = 90, h = 9 }
-        f.lots:Refresh()
+        f.vendre:Refresh()
         assertEquals(jauge("|cff40ff40<|r", { [1] = "ffffff", [3] = "b0b0b0" }, " "), lotsAffiches()[1].cells[8]:GetText(), "sous l'étiage")
         -- la courbe des 24 h dans la bulle (#111)
         NegoceDonnees.courbe = { [A] = { t = time(), q = { 90, 60, 30 } } }
@@ -1016,7 +1014,7 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         assertEquals(25, poses[1][4])
         assertEquals(180, poses[1][5])
         -- tri par la colonne Revente (4e en-tête), décroissant
-        select(4, f.lots.header:GetChildren()):Click()
+        select(4, f.vendre.header:GetChildren()):Click()
         r = lotsAffiches()
         assertEquals("500,200,150", table.concat({ r[1].item.revente, r[2].item.revente, r[3].item.revente }, ","))
         assertEquals("revente", NegoceDB.sort.marchand_lots.key, "tri gardé")
@@ -1024,11 +1022,11 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time(), who = moi, kind = "vente_hv", id = A, qty = 25, money = 4000 }
         FireEvent("BAG_UPDATE_DELAYED")
         assertEquals(2, #lotsAffiches(), "tout vendu : le lot quitte l'onglet")
-        -- des ordres d'achat : l'HV s'ouvre sur l'onglet Séance
+        -- des ordres d'achat : l'HV s'ouvre quand même sur Vendre ; ils sont à l'onglet Acheter
         achats(("%d:2:900:1800"):format(C))
-        assertTrue(f.vueSeance:IsShown() and not f.vueLots:IsShown(), "ordres d'achat : onglet Séance")
-        f.Tabs[1]:Click()
-        assertTrue(f.vueLots:IsShown(), "l'onglet Lots en cours")
+        assertTrue(f.vueVendre:IsShown() and not f.vueAcheter:IsShown(), "à l'ouverture : l'onglet Vendre")
+        f.Tabs[2]:Click()
+        assertTrue(f.vueAcheter:IsShown() and not f.vueVendre:IsShown(), "l'onglet Acheter")
     end)
     NegoceDB.ledger, NegoceDB.owned = journal, nil
     if NegoceDB.sort then NegoceDB.sort.marchand_lots = nil end
@@ -1187,23 +1185,18 @@ test("conseils : lot vieux soldé, lot gardé, hors lot vendu ou au marchand, un
             if id == C then reponseObjet(C, { { 200, 1 } }) else reponseMarchandise(id, { { prix[id], 20 } }) end
             pret()
         end
-        local f = NegoceMarchandFrame
-        -- la Séance : ce qu'on a hors lot
-        f.Tabs[2]:Click()
-        assertEquals(("%d,%d"):format(E, G), ids(), "hors lot : les objets du barème dans les sacs")
-        assertEquals("|cff9d9d9dau marchand|r", bouton(G):GetText(), "au marchand : l'état sur le bouton " .. table.concat(requetes, ","))
-        assertTrue(not bouton(G):IsEnabled(), "au marchand : pas de clic")
-        assertTrue(bouton(E):GetText():find("Poser 10", 1, true) ~= nil, bouton(E):GetText())
-        bouton(E):Click()
+        -- l'onglet Vendre : les deux lots et ce qu'on a hors lot (les objets du barème dans les sacs)
+        assertEquals(4, #lotsAffiches(), "deux lots, deux hors lot")
+        assertEquals(gris("au marchand"), texte(G), "au marchand : l'état sur le bouton " .. table.concat(requetes, ","))
+        clic(G)
+        assertEquals(0, #poses, "au marchand : le clic ne fait rien")
+        assertEquals("Poser 10", texte(E))
+        clic(E)
         assertEquals(1, #poses)
         assertEquals(10, poses[1][4])
         assertEquals(130, poses[1][5], "hors lot : aligné sur le moins cher")
         FireEvent("AUCTION_HOUSE_AUCTION_CREATED", 1)
-        -- les lots en cours
-        f.Tabs[1]:Click()
-        local r = lotsAffiches()
-        local la = r[1].item.id == A and r[1] or r[2]
-        local lc = r[1].item.id == C and r[1] or r[2]
+        local la, lc = rangee(A), rangee(C)
         assertEquals("Solder 25", texteBouton(la), "lot de 5 jours : solder")
         assertEquals("|cff9d9d9dgarder|r", texteBouton(lc), "sous le prix d'achat, acheté il y a 1 h : garder")
         assertTrue(la.item.conseil.texte:find("lot de 5 jours", 1, true) ~= nil, la.item.conseil.texte)
@@ -1216,7 +1209,7 @@ test("conseils : lot vieux soldé, lot gardé, hors lot vendu ou au marchand, un
         -- sacs pleins (aucune case libre) : le lot gardé, le plus encombrant, se solde pour la place
         C_Container.GetContainerNumSlots = cases
         FireEvent("BAG_UPDATE_DELAYED")
-        lc = lotsAffiches()[1].item.id == C and lotsAffiches()[1] or lotsAffiches()[2]
+        lc = rangee(C)
         assertEquals("Solder 1 / 1", texteBouton(lc), "pour la place")
         assertTrue(lc.item.conseil.texte:find("pour la place", 1, true) ~= nil, lc.item.conseil.texte)
     end)
@@ -1225,8 +1218,9 @@ test("conseils : lot vieux soldé, lot gardé, hors lot vendu ou au marchand, un
     assertEquals("ok", ok and "ok" or tostring(err))
 end)
 
--- La Séance : les ventes hors lot (conseils, #114) en haut, les achats du barème (#113) en bas, une seule liste.
-test("une seule liste, ventes hors lot en haut, achats du barème en bas (#113, #114)", function()
+-- Vendre et Acheter (#129) : une ligne hors lot a les colonnes, la jauge et le bouton d'un lot (payé, marge, âge vides) ;
+-- l'onglet Acheter, les ordres du barème seulement.
+test("Vendre : une ligne hors lot a la jauge et le bouton comme un lot ; Acheter : les ordres du barème (#129)", function()
     local ok, err = pcall(function()
         mode(true)
         monde({ { E, 10 } }, { [E] = true })
@@ -1234,33 +1228,39 @@ test("une seule liste, ventes hors lot en haut, achats du barème en bas (#113, 
         achats("2771:7:90:1800,2592:3:30000:60000")
         NegoceDonnees.bareme[E] = { sell = 10, d = 100 } -- hors lot : un objet du barème dans les sacs
         reponseMarchandise(E, { { 130, 20 } })
-        local f, l = NegoceMarchandFrame, lignes()
-        assertEquals(3, #l)
-        assertEquals(E, l[1].id, "ventes puis achats")
-        assertTrue(f.titreV:GetTop() > l[1]:GetTop() - 1 and l[1]:GetTop() > f.titreA:GetTop() and f.titreA:GetTop() > l[2]:GetTop() - 1,
-            "titre Ventes, la vente, titre Achats, les achats")
-        assertEquals("10", ligne(E).qte:GetText())
-        assertEquals(AzerothCommune.ArgentCourt(15), ligne(E).prix:GetText(), "le plancher du conseil : 1,15 × le marchand après part et dépôt")
-        assertTrue(bulle(ligne(E).bouton):find("Dépôt (24 h) : " .. P(120), 1, true) ~= nil, "le dépôt dans la bulle du bouton")
-        assertEquals("7", ligne(2771).qte:GetText())
-        assertEquals(AzerothCommune.ArgentCourt(90), ligne(2771).prix:GetText(), "le prix max")
-        assertEquals("Prix max", f.titreA.prix:GetText())
-        assertEquals("Plancher", f.titreV.prix:GetText())
-        -- l'offre des ventes (#109) : la jauge (repli texte sans étiage) ; rien pour un achat
-        assertEquals("Offre", f.titreV.offre:GetText())
+        local f, r = NegoceMarchandFrame, rangee(E)
+        assertTrue(f.vueVendre:IsShown(), "l'HV s'ouvre sur Vendre")
+        assertNotNil(r, "la ligne hors lot dans le tableau des lots")
+        assertEquals("10", r.cells[2]:GetText(), "reste : ce qu'on tient")
+        assertEquals("", r.cells[3]:GetText(), "payé : vide")
+        assertEquals(AzerothCommune.ArgentCourt(15), r.cells[4]:GetText(), "revente : le plancher du conseil, 1,15 × le marchand après part et dépôt")
+        assertEquals(AzerothCommune.ArgentCourt(130), r.cells[5]:GetText(), "le moins cher")
+        assertTrue(r.cells[6]:GetText():find("|cff40ff40+", 1, true) ~= nil, r.cells[6]:GetText())
+        assertEquals("", r.cells[7]:GetText(), "marge : vide")
+        assertEquals("", r.cells[9]:GetText(), "âge : vide")
+        assertEquals("Poser 10", texte(E), "le bouton du conseil, comme un lot")
+        assertTrue(vente(E):find("Poser 10 à " .. P(130), 1, true) ~= nil, vente(E))
+        local b = bulleLot(E)
+        assertTrue(b:find("Hors lot : 10 dans tes sacs", 1, true) ~= nil, b)
+        assertTrue(b:find("mettre en vente 10", 1, true) ~= nil, "la phrase du conseil : " .. b)
+        -- la jauge de l'offre : l'évolution sans étiage, les blocs avec
         bouchon(NegoceDB, "offre", { [E] = { { t = time() - 3600, q = 40 }, { t = time(), q = 20 } } })
         FireEvent("BAG_UPDATE_DELAYED")
-        assertEquals("20 |cff40ff40-50 %|r", ligne(E).offre:GetText(), "vente : l'offre")
-        assertEquals("", ligne(2771).offre:GetText(), "achat : pas de jauge")
-        achats("")
-        NegoceDonnees.bareme[E] = { sell = 10, d = 100 }
+        assertEquals("20 |cff40ff40-50 %|r", rangee(E).cells[8]:GetText(), "l'offre")
+        NegoceDonnees.etiage = { [E] = { e = 10, c = 50, h = 9 } }
         FireEvent("BAG_UPDATE_DELAYED")
-        assertEquals(tostring(E), ids(), "plus d'achat, la vente gardée")
-        assertTrue(not f.titreA:IsShown(), "section Achats vide : cachée")
-        NegoceDonnees.bareme[E] = nil
+        assertTrue(rangee(E).cells[8]:GetText():find("WHITE8x8", 1, true) ~= nil, "la jauge entre étiage et crue")
+        -- Acheter : les deux ordres, pas la vente
+        f.Tabs[2]:Click()
+        assertTrue(f.vueAcheter:IsShown() and not f.vueVendre:IsShown())
+        assertEquals(2, #lignes())
+        assertNil(ligne(E), "pas de vente à l'onglet Acheter")
+        assertEquals("7", ligne(2771).qte:GetText())
+        assertEquals(AzerothCommune.ArgentCourt(90), ligne(2771).prix:GetText(), "le prix max")
+        achats("")
         FireEvent("BAG_UPDATE_DELAYED")
         assertEquals(0, #lignes())
-        assertTrue(f.vide:IsShown() and not f.titreV:IsShown() and not f.titreA:IsShown(), "tout vide : le texte seul")
+        assertTrue(f.vide:IsShown(), "sans ordre : le texte seul")
     end)
     finir()
     assertEquals("ok", ok and "ok" or tostring(err))
@@ -1391,7 +1391,7 @@ test("Surveillance : sur le perso de négoce, un onglet à part, sans le compte 
     local f = NegoceMarchandFrame
     assertTrue(f.Tabs[1]:IsShown() and f.Tabs[2]:IsShown() and f.Tabs[3]:IsShown())
     f.Tabs[3]:Click()
-    assertTrue(f.vueSurv:IsShown() and not f.vueLots:IsShown() and not f.vueSeance:IsShown())
+    assertTrue(f.vueSurv:IsShown() and not f.vueVendre:IsShown() and not f.vueAcheter:IsShown())
     assertTrue(not f.compte:IsShown())
     f.Tabs[2]:Click()
     assertTrue(f.compte:IsShown() and not f.vueSurv:IsShown())
