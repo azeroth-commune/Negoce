@@ -999,6 +999,12 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         assertEquals(AzerothCommune.ArgentSigne(25 * (171 - 100)), r[1].cells[7]:GetText(), "marge du reste, lot 1")
         assertEquals(AzerothCommune.ArgentSigne(10 * (171 - 120)), r[2].cells[7]:GetText(), "marge du reste, lot 2")
         assertEquals("–", r[3].cells[7]:GetText(), "sans moins cher relevé : pas de marge")
+        -- offre : 20 en vente (aucune à nous), notée à la réponse ; un relevé d'il y a 1 h à 40 : elle fond de moitié
+        assertEquals("20", r[1].cells[8]:GetText(), "offre sans relevé plus ancien")
+        table.insert(NegoceDB.offre[A], 1, { t = time() - 3600, q = 40 })
+        f.lots:Refresh()
+        assertEquals("20 |cff40ff40-50 %|r", lotsAffiches()[1].cells[8]:GetText(), "l'offre fond")
+        NegoceDB.offre = nil
         assertEquals("Poser 25", texteBouton(r[1]))
         assertEquals(200, r[2].item.revente)
         assertEquals("Poser 10", texteBouton(r[2]))

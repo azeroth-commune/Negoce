@@ -330,8 +330,34 @@ local function rechercher(id, devant)
 end
 ns.rechercher = rechercher
 
+-- L'offre d'un objet (CONTEXT : afflux d'offre) : la quantité en vente hors les nôtres, notée à chaque réponse de l'HV
+-- (NegoceDB.offre[id] = { { t, q }, ... }, 12 h gardées ; deux réponses à moins de 5 min : la dernière remplace l'autre).
+-- ponytail: une marchandise n'est lue que sur les résultats chargés (GetNumCommoditySearchResults) : sur les très gros
+-- marchés le haut de la liste peut manquer ; l'évolution reste lisible, la quantité est une borne basse.
+local OFFRE_GARDE, OFFRE_PAS, OFFRE_RECUL = 12 * 3600, 300, 1200
+local function noterOffre(id, m)
+  local q = 0
+  for _, a in ipairs(m.annonces) do q = q + a.q - (a.miens or (a.aMoi and a.q) or 0) end
+  NegoceDB.offre = NegoceDB.offre or {}
+  local h, now = NegoceDB.offre[id] or {}, time()
+  while h[1] and now - h[1].t > OFFRE_GARDE do table.remove(h, 1) end
+  if h[#h] and now - h[#h].t < OFFRE_PAS then h[#h] = nil end
+  h[#h + 1] = { t = now, q = q }
+  NegoceDB.offre[id] = h
+end
+-- L'offre du moment et son évolution : le dernier relevé et le plus récent d'au moins 20 min avant lui.
+function ns.offre(id)
+  local h = NegoceDB.offre and NegoceDB.offre[id]
+  local der = h and h[#h]
+  if not der then return end
+  for i = #h - 1, 1, -1 do
+    if der.t - h[i].t >= OFFRE_RECUL then return der.q, h[i] end
+  end
+  return der.q
+end
 local function surReponse(id, m)
   m.t = GetTime()
+  noterOffre(id, m)
   for _, o in ipairs(aVendre()) do if o.id == id then marche[id] = m end end
   for _, o in ipairs(achats()) do if o.id == id then marche[id] = m end end
   if ns.voulu(id) then marche[id] = m end
@@ -862,7 +888,7 @@ local function totalLot(o)
   return b and o.bilan + o.lotReste * math.floor(b * 0.95)
 end
 local COLS_LOTS = {
-  { key = "objet", title = "Objet", w = 170, extensible = true, asc = true, get = function(o) return ns.nomObjet(o.id) end,
+  { key = "objet", title = "Objet", w = 114, extensible = true, asc = true, get = function(o) return ns.nomObjet(o.id) end,
     icon = function(o) return C_Item.GetItemIconByID(o.id) or 134400 end },
   { key = "reste", title = "Reste", w = 50, align = "RIGHT", get = function(o) return o.lotReste end,
     fmt = function(v, o) return v == o.achete and tostring(v) or ("%d/%d"):format(v, o.achete) end,
@@ -885,9 +911,20 @@ local COLS_LOTS = {
     tip = "Le moins cher par rapport à la revente (prix payé + marge). Vert : au-dessus, vendre. Jaune : entre le prix payé et la revente, la marge n'y est pas : attendre. Rouge : sous le prix payé, une perte. Gris : au-dessus du plafond (hors marché), pose au plafond." },
   { key = "marge", title = "Marge", w = 54, align = "RIGHT", get = marge, fmt = function(v) return lib.ArgentSigne(v) end,
     tip = "Ce que gagne ou perd le reste du lot s'il part au moins cher du moment : prix moins la part de l'HV (5 %), moins le prix payé. Vert : gain ; rouge : perte. Le lot entier, ventes faites et dépôts compris : dans la bulle." },
-  { key = "age", title = "Âge", w = 42, align = "RIGHT", get = function(o) return time() - o.t0 end,
+  { key = "offre", title = "Offre", w = 62, align = "RIGHT",
+    get = function(o) local q, ref = ns.offre(o.id) return q and (ref and ref.q > 0 and q / ref.q - 1 or 0) end,
+    fmt = function(_, o)
+      local q, ref = ns.offre(o.id)
+      if not q then return "–" end
+      if not ref or ref.q == 0 then return tostring(q) end
+      local v = math.floor((q / ref.q - 1) * 100 + 0.5)
+      if v == 0 then return ("%d ="):format(q) end
+      return ("%d |cff%s%+d %%|r"):format(q, v < 0 and "40ff40" or "ff6060", v)
+    end,
+    tip = "Quantité en vente hors les nôtres, et son évolution depuis le relevé d'au moins 20 min avant (heure dans la bulle). Vert (−) : l'offre fond, les acheteurs l'absorbent, le prix peut monter : pas pressé, poser à la revente. Rouge (+) : l'offre se reconstitue, des vendeurs arrivent : poser maintenant, avant d'être passé derrière. ⟳ fait un relevé." },
+  { key = "age", title = "Âge", w = 36, align = "RIGHT", get = function(o) return time() - o.t0 end,
     fmt = function(_, o) return age(o.t0) end, tip = "Depuis le premier achat (pas de coupe au creux avant 72 h)." },
-  { key = "bouton", title = "", w = 110, button = function(o) return (etatLot(o)) end,
+  { key = "bouton", title = "", w = 104, button = function(o) return (etatLot(o)) end,
     click = function(o) if select(2, etatLot(o)) then poser(o) end end },
 }
 local function bulleLot(o, tip)
@@ -900,6 +937,11 @@ local function bulleLot(o, tip)
     tip:AddLine(("Clic : pose %d à %s (24 h)%s."):format(d.q, lib.Argent(d.prix),
       d.auDessus and ", au plancher, au-dessus du moins cher" or ""), 1, 1, 1, true)
     if d.horsMarche then tip:AddLine("Moins cher hors marché : posé à " .. lib.Argent(d.prix), 1, 0.82, 0, true) end
+  end
+  local q, ref = ns.offre(o.id)
+  if q then
+    tip:AddLine(ref and ("Offre : %d en vente hors les nôtres, %d à %s."):format(q, ref.q, date("%Hh%M", ref.t))
+      or ("Offre : %d en vente hors les nôtres (pas de relevé d'au moins 20 min avant)."):format(q), 1, 1, 1, true)
   end
   local m, tot = marge(o), totalLot(o)
   if m then
