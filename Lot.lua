@@ -208,24 +208,27 @@ end
 
 -- Resynchroniser (glossaire) : l'arrêté neuf à l'instant t ; la mise relevée : l'or du perso (argent), plus ce qu'il a
 -- (possede) au prix de valeur(id) (le moins cher du moment net de la part de l'HV, nil : 0), moins le mis de côté pas encore
--- envoyé (il est dans l'or), au cuivre inférieur ; mis de côté, envoyé et apports repris du compte. Ce qu'il a devient des
--- lots de reprise (un par objet qui a une valeur, du perso who, séance t) : coût = quantité × valeur, revente = revente(id)
--- (celle du barème) sinon la valeur ; engagés comme tout lot, l'or seul reste disponible (vu en jeu le 12/12).
-function Lot.resynchroniser(compte, t, argent, possede, valeur, who, revente)
+-- envoyé (il est dans l'or), au cuivre inférieur ; mis de côté, envoyé et apports repris du compte. Ce qu'il a d'un objet qui
+-- a un lot ouvert de who dans lots devient un lot de reprise (un par objet qui a une valeur, séance t) : coût = quantité ×
+-- valeur, revente = revente(id) (celle du barème) sinon la valeur ; engagés comme tout lot, l'or seul reste disponible (vu en
+-- jeu le 12/12). Le reste (jamais acheté pour le négoce : un plan gardé, la nourriture…) reste hors lot et hors mise (12/12).
+function Lot.resynchroniser(lots, compte, t, argent, possede, valeur, who, revente)
+  local ouverts = {}
+  for _, l in ipairs(lots) do if l.reste > 0 and l.who == who then ouverts[l.id] = true end end
   -- Le mis de côté pas encore envoyé est effacé (décidé le 12/12 : on repart de zéro, l'or présent est la mise libre).
-  local mise, lots = argent, {}
+  local mise, reprise = argent, {}
   for id, n in pairs(possede) do
-    local v = valeur(id)
+    local v = ouverts[id] and valeur(id)
     if v and v > 0 and n > 0 then
       local cout = math.floor(n * v)
       mise = mise + cout
-      lots[#lots + 1] = { cle = id .. ":" .. t, id = id, seance = t, who = who, achete = n, reste = n, cout = cout, depots = 0,
+      reprise[#reprise + 1] = { cle = id .. ":" .. t, id = id, seance = t, who = who, achete = n, reste = n, cout = cout, depots = 0,
         ventes = 0, vendu = 0, retours = 0, revente = revente and revente(id) or v, t0 = t }
     end
   end
-  table.sort(lots, function(a, b) return a.id < b.id end)
+  table.sort(reprise, function(a, b) return a.id < b.id end)
   return { mise = math.floor(mise), cote = compte.envoye, envoye = compte.envoye, apport = compte.apport, dernier = t, apres = t,
-    lots = lots, negoce = who }
+    lots = reprise, negoce = who }
 end
 
 if ns then ns.Lot = Lot end

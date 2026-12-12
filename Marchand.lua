@@ -1386,10 +1386,10 @@ end
 -- Les écarts du perso connecté (Lot.ecarts, Negoce#115).
 function ns.ecarts() return ns.Lot.ecarts((ns.calculerLots()), possede(), UnitGUID("player")) end
 -- Resynchroniser (Negoce#115, glossaire) : l'arrêté neuf, sur le perso de négoce ; ce qu'il a compté au moins cher du dernier
--- scan net de la part de l'HV, comme un repris ; il devient des lots de reprise, revente celle du barème.
+-- scan net de la part de l'HV, comme un repris ; ce qui a un lot ouvert devient des lots de reprise, revente celle du barème.
 function ns.resynchroniser()
-  local _, c = ns.calculerLots()
-  NegoceDB.arrete = ns.Lot.resynchroniser(c, time(), GetMoney(), possede(), function(id)
+  local lots, c = ns.calculerLots()
+  NegoceDB.arrete = ns.Lot.resynchroniser(lots, c, time(), GetMoney(), possede(), function(id)
     local x = lib.Cours(id)
     return x and x.min and math.floor(x.min * 0.95)
   end, UnitGUID("player"), function(id) local l = (bareme())[id] return l and l.rv end)
