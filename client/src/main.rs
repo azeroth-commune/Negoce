@@ -2,13 +2,21 @@
 //! lu par le Négoce au /reload. N'envoie rien d'autre que la clé de lecture, lue à chaque passage dans les SavedVariables
 //! du Négoce (champ « Clé du barème » de ses options, Negoce#122).
 //!
-//!     negoce-donnees              demande le dossier du jeu s'il n'en trouve pas un seul ; puis un passage toutes les 15 min
-//!     negoce-donnees --une-fois   un seul passage (timer systemd, planificateur de tâches)
-//!     negoce-donnees --url <url>  une autre adresse de l'API (gardée dans la config)
+//!     negoce-donnees                  premier lancement : s'installe, s'inscrit au démarrage de la session et se lance en
+//!                                     fond ; installé : un passage toutes les 15 min, mise à jour seule une fois par jour
+//!     negoce-donnees --une-fois       un seul passage, sur le terminal (atelier, timer systemd)
+//!     negoce-donnees --desinstaller   retire l'entrée de démarrage et l'exécutable installé
+//!     negoce-donnees --url <url>      une autre adresse de l'API (gardée dans la config)
+//!     negoce-donnees --dossier <d>    le dossier du jeu, s'il n'est pas trouvé seul (gardé dans la config)
+//!
+//! Journal : journal.txt dans le dossier de config (%APPDATA%, ~/Library/Application Support, ~/.config /negoce-donnees).
+#![cfg_attr(not(test), windows_subsystem = "windows")]
+mod fond;
+
 use serde_json::{Map, Value};
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{env, fs, io, process, thread};
 
 /// L'adresse de l'API (Worker de Bourselourde) ; une autre : --url ou la config.
@@ -231,69 +239,80 @@ fn passage(c: &Config, cle: &str) -> Result<String, Panne> {
     Ok(format!("barème écrit : {n} objets{age} → {} (/reload en jeu pour le lire)", d.display()))
 }
 
-// ---------------------------------------------------------------------------------------------------------- premier lancement
+// ---------------------------------------------------------------------------------------------------------- un tour
 
-fn demander(q: &str) -> String {
-    print!("{q}");
-    io::stdout().flush().ok();
-    let mut l = String::new();
-    if io::stdin().lock().read_line(&mut l).unwrap_or(0) == 0 {
-        eprintln!("\nPas de réponse (lancé sans terminal ?) : lance negoce-donnees une fois à la main pour le dossier du jeu.");
-        process::exit(2);
-    }
-    l.trim().to_string()
+/// Plusieurs installations du jeu : la plus récemment jouée (WTF/Config.wtf, écrit à chaque sortie du jeu ; sinon AddOns).
+fn plus_recent(v: Vec<PathBuf>) -> Option<PathBuf> {
+    let date = |a: &PathBuf| a.parent().and_then(Path::parent).and_then(|f| fs::metadata(f.join("WTF/Config.wtf")).ok())
+        .or_else(|| fs::metadata(a).ok()).and_then(|m| m.modified().ok());
+    v.into_iter().max_by_key(date)
 }
 
-/// Une seule installation trouvée : prise sans question ; aucune ou plusieurs : demandée.
-fn choisir_dossier() -> String {
-    let c = candidats();
-    if c.len() == 1 { return c[0].to_string_lossy().into_owned(); }
-    for (i, d) in c.iter().enumerate() { println!("  {} : {}", i + 1, d.display()); }
+/// Un passage complet : le dossier du jeu (config, sinon trouvé), la clé en jeu, le barème. Err : (code de sortie, message).
+fn tour(c: &Config) -> Result<String, (i32, String)> {
+    let jeu = addons(Path::new(&c.dossier)).filter(|_| !c.dossier.is_empty()).or_else(|| plus_recent(candidats()))
+        .ok_or((6, "Pas de dossier du jeu trouvé : negoce-donnees --dossier <dossier du jeu>.".to_string()))?;
+    let cle = cle_en_jeu(&jeu).ok_or((5, "Pas de clé en jeu : colle ta clé dans les options du Négoce, puis /reload.".to_string()))?;
+    passage(&Config { dossier: jeu.to_string_lossy().into(), url: c.url.clone() }, &cle).map_err(|p| match p {
+        Panne::Cle => (3, "Clé refusée par le serveur (le champ des options du Négoce l'affiche après /reload) : colle la bonne, puis /reload.".into()),
+        Panne::Client(e) => (4, format!("Le serveur refuse ce programme (403 : {e}) ; ce n'est pas la clé. Préviens Virgile (version {AGENT}).")),
+        Panne::Passagere(e) => (1, format!("Barème pas téléchargé ({e}) : l'ancien fichier reste en place.")),
+    })
+}
+
+/// L'exécutable installé, lancé à l'ouverture de session : une seule instance, un tour toutes les 15 min, une
+/// vérification de mise à jour par jour (jusqu'à une version posée, prise au prochain démarrage).
+fn en_fond(l: &fond::Lieux) {
+    let _ = fs::remove_file(l.exe.with_extension("old"));
+    let Some(_verrou) = fond::verrou(&dossier_config().join("verrou")) else { return }; // déjà en marche
+    fond::noter(&format!("démarré (version {}, {})", fond::VERSION, l.exe.display()));
+    let mut maj: Option<Instant> = None;
     loop {
-        let q = if c.is_empty() { "Dossier du jeu (World of Warcraft, _forever_ ou son Interface/AddOns) : ".to_string() }
-            else { "Le dossier AddOns du jeu : un numéro (Entrée = 1) ou un chemin : ".to_string() };
-        let r = demander(&q);
-        let choix = if r.is_empty() && !c.is_empty() { Some(c[0].clone()) }
-            else if let Some(d) = r.parse::<usize>().ok().and_then(|i| c.get(i.wrapping_sub(1))) { Some(d.clone()) }
-            else { addons(Path::new(&r)) };
-        match choix {
-            Some(d) => return d.to_string_lossy().into_owned(),
-            None => println!("Pas de dossier Interface/AddOns de WoW Forever là : {r}"),
+        fond::noter(&tour(&Config::lire()).unwrap_or_else(|e| e.1));
+        if maj.is_none_or(|t| t.elapsed() >= Duration::from_secs(24 * 3600)) {
+            maj = Some(Instant::now());
+            match fond::mettre_a_jour(fond::RELEASES, &l.exe) {
+                Ok((posee, m)) => { fond::noter(&format!("mise à jour : {m}")); if posee { maj = Some(Instant::now() + Duration::from_secs(1 << 40)); } }
+                Err(e) => fond::noter(&format!("mise à jour ratée, version {} gardée : {e}", fond::VERSION)),
+            }
         }
+        thread::sleep(PERIODE);
     }
+}
+
+/// Lancé sans fenêtre (sous-système « windows ») : la console du terminal qui l'a lancé, s'il y en a un, pour --une-fois.
+#[cfg(windows)]
+fn console() {
+    extern "system" { fn AttachConsole(pid: u32) -> i32; }
+    unsafe { AttachConsole(u32::MAX); } // ATTACH_PARENT_PROCESS
 }
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
-    let une_fois = args.iter().any(|a| a == "--une-fois");
+    let a = |n: &str| args.iter().any(|x| x == n);
+    let valeur = |n: &str| args.iter().position(|x| x == n).and_then(|i| args.get(i + 1)).cloned();
+    #[cfg(windows)]
+    if !args.is_empty() { console(); }
+    if a("--version") { return println!("{}", fond::VERSION); }
+    let l = fond::Lieux::du_systeme();
+    if a("--desinstaller") { return println!("{}", fond::desinstaller(&l)); }
     let mut c = Config::lire();
-    if let Some(u) = args.iter().position(|a| a == "--url").and_then(|i| args.get(i + 1)) { c.url = u.clone(); }
-    if c.dossier.is_empty() || addons(Path::new(&c.dossier)).is_none() { c.dossier = choisir_dossier(); }
+    if let Some(u) = valeur("--url") { c.url = u; }
+    if let Some(d) = valeur("--dossier") {
+        match addons(Path::new(&d)) { Some(x) => c.dossier = x.to_string_lossy().into(), None => { eprintln!("Pas de dossier Interface/AddOns de WoW Forever là : {d}"); process::exit(2); } }
+    }
     if let Err(e) = c.garder() { eprintln!("Config non gardée dans {} : {e}", Config::chemin().display()); }
-    loop {
-        let Some(cle) = cle_en_jeu(Path::new(&c.dossier)) else {
-            eprintln!("Pas de clé en jeu : colle ta clé dans les options du Négoce, puis /reload.");
-            if une_fois { process::exit(5); }
-            thread::sleep(PERIODE);
-            continue;
-        };
-        match passage(&c, &cle) {
-            Ok(m) => println!("{m}"),
-            Err(Panne::Cle) => {
-                eprintln!("Clé refusée par le serveur (le champ des options du Négoce l'affiche après /reload) : colle la bonne, puis /reload.");
-                if une_fois { process::exit(3); }
-            }
-            Err(Panne::Client(e)) => {
-                eprintln!("Le serveur refuse ce programme (403 : {e}) ; ce n'est pas la clé. Préviens Virgile (version {AGENT}).");
-                process::exit(4);
-            }
-            Err(Panne::Passagere(e)) => {
-                eprintln!("Barème pas téléchargé ({e}) : l'ancien fichier reste en place{}.", if une_fois { "" } else { ", nouvel essai dans 15 min" });
-                if une_fois { process::exit(1); }
-            }
-        }
-        if une_fois { return; }
-        thread::sleep(PERIODE);
+    if a("--une-fois") {
+        match tour(&c) { Ok(m) => println!("{m}"), Err((code, m)) => { eprintln!("{m}"); process::exit(code); } }
+        return;
+    }
+    let ici = |p: &Path| fs::canonicalize(p).ok();
+    let moi = env::current_exe().unwrap_or_default();
+    if ici(&moi).is_some() && ici(&moi) == ici(&l.exe) { return en_fond(&l); }
+    // ponytail: une instance plus ancienne déjà en fond garde la main jusqu'à la prochaine session (le fichier est remplacé)
+    match fond::installer(&l, &moi).and_then(|m| fond::lancer(&l.exe).map(|_| m)) {
+        Ok(m) => fond::noter(&format!("{m} ; lancé en fond, et à chaque ouverture de session")),
+        Err(e) => { fond::noter(&format!("installation ratée ({e})")); process::exit(1); }
     }
 }
 
@@ -303,6 +322,7 @@ fn main() {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::io::BufRead;
     use std::net::TcpListener;
 
     fn exemple() -> Value {
@@ -425,6 +445,22 @@ mod tests {
         sv("RECENT", "NegoceDB = {\n[\"cleBareme\"] = \"trop courte\",\n}\n", 10);
         assert_eq!(cle_en_jeu(&a), Some(k1), "le plus récent qui porte une clé valable");
         assert_eq!(cle_dans(&format!("[\"cleBareme\"] = \"{k2}0\"")), None, "65 caractères");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn installation_la_plus_recente() {
+        let d = env::temp_dir().join(format!("negoce-donnees-recente-{}", process::id()));
+        let jeu = |n: &str, age: u64| {
+            let f = d.join(n).join("_forever_");
+            fs::create_dir_all(f.join("Interface/AddOns")).unwrap();
+            fs::create_dir_all(f.join("WTF")).unwrap();
+            fs::File::create(f.join("WTF/Config.wtf")).unwrap().set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+            f.join("Interface/AddOns")
+        };
+        let (vieux, recent) = (jeu("vieux", 1000), jeu("recent", 10));
+        assert_eq!(plus_recent(vec![vieux.clone(), recent.clone()]), Some(recent));
+        assert_eq!(plus_recent(vec![]), None);
         fs::remove_dir_all(&d).unwrap();
     }
 

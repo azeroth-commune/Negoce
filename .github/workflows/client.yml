@@ -1,5 +1,7 @@
 # L'exécutable negoce-donnees (client/, Negoce#116) : sur une étiquette client-v*, compilé sur le runner de chaque système
-# et attaché à la Release de l'étiquette. Aucune clé ici : chacun saisit la sienne au premier lancement.
+# et attaché à la Release de l'étiquette, avec son empreinte <nom>.sha256 (vérifiée par la mise à jour seule, Negoce#123).
+# Les noms des binaires sont lus par l'exécutable (NOM dans client/src/fond.rs) : ne pas les changer sans lui.
+# Aucune clé ici : chacun colle la sienne dans les options du Négoce.
 name: client
 on:
   push:
@@ -20,10 +22,13 @@ jobs:
       - run: cargo test --release --manifest-path client/Cargo.toml
       - run: cargo build --release --manifest-path client/Cargo.toml
       - shell: bash
-        run: cp "client/target/release/${{ matrix.exe }}" "${{ matrix.nom }}"
+        run: |
+          cp "client/target/release/${{ matrix.exe }}" "${{ matrix.nom }}"
+          (sha256sum "${{ matrix.nom }}" 2>/dev/null || shasum -a 256 "${{ matrix.nom }}") > "${{ matrix.nom }}.sha256"
+          cat "${{ matrix.nom }}.sha256"
       - shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "L'exécutable negoce-donnees : télécharge le barème et l'écrit dans l'add-on Negoce_Donnees." || true
-          gh release upload "$GITHUB_REF_NAME" "${{ matrix.nom }}" --clobber
+          gh release upload "$GITHUB_REF_NAME" "${{ matrix.nom }}" "${{ matrix.nom }}.sha256" --clobber
