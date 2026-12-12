@@ -1,12 +1,13 @@
 [package]
 name = "negoce-donnees"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Télécharge le barème de Bourselourde et l'écrit dans l'add-on Negoce_Donnees (ADR 0007)"
 
 [dependencies]
 ureq = "3"
 serde_json = "1"
+sha2 = "0.10"
 
 [profile.release]
 strip = true
