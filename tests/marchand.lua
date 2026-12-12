@@ -995,9 +995,9 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         assertEquals(AzerothCommune.ArgentCourt(180), r[1].cells[5]:GetText(), "le moins cher")
         assertEquals("|cff40ff40+20 %|r", r[1].cells[6]:GetText())
         assertEquals("|cffffd100-10 %|r", r[2].cells[6]:GetText(), "sous la revente, au-dessus du prix payé : attendre")
-        -- marge tous frais : 25 × (180 − 5 %) − 2 500 ; 10 × 171 − 1 200
-        assertEquals(AzerothCommune.ArgentSigne(25 * 171 - 2500), r[1].cells[7]:GetText(), "marge du lot 1")
-        assertEquals(AzerothCommune.ArgentSigne(10 * 171 - 1200), r[2].cells[7]:GetText(), "marge du lot 2")
+        -- marge du reste : 25 × (171 − 100) ; 10 × (171 − 120)
+        assertEquals(AzerothCommune.ArgentSigne(25 * (171 - 100)), r[1].cells[7]:GetText(), "marge du reste, lot 1")
+        assertEquals(AzerothCommune.ArgentSigne(10 * (171 - 120)), r[2].cells[7]:GetText(), "marge du reste, lot 2")
         assertEquals("–", r[3].cells[7]:GetText(), "sans moins cher relevé : pas de marge")
         assertEquals("Poser 25", texteBouton(r[1]))
         assertEquals(200, r[2].item.revente)

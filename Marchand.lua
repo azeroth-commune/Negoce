@@ -850,9 +850,14 @@ local function age(t)
   return h < 48 and ("%d h"):format(h) or ("%d j"):format(h / 24)
 end
 local function bas(o) return marche[o.id] and marche[o.id].bas end
--- Tous frais compris : bourse du lot + reste au moins cher, part de l'HV déduite.
--- ponytail: le dépôt d'une annonce en cours, rendu à la vente, reste compté perdu (marge un peu basse sur ce qui est en vente)
+-- Marge du reste : ce que rapporte le reste vendu au moins cher, part de l'HV déduite, moins ce qu'il a coûté.
 local function marge(o)
+  local b = bas(o)
+  return b and o.lotReste * (math.floor(b * 0.95) - o.paye)
+end
+-- Le lot entier, tous frais compris : bourse du lot (ventes − achat − dépôts) + reste au moins cher, part de l'HV déduite.
+-- ponytail: le dépôt d'une annonce en cours, rendu à la vente, reste compté perdu (total un peu bas sur ce qui est en vente)
+local function totalLot(o)
   local b = bas(o)
   return b and o.bilan + o.lotReste * math.floor(b * 0.95)
 end
@@ -879,7 +884,7 @@ local COLS_LOTS = {
     end,
     tip = "Le moins cher par rapport à la revente (prix payé + marge). Vert : au-dessus, vendre. Jaune : entre le prix payé et la revente, la marge n'y est pas : attendre. Rouge : sous le prix payé, une perte. Gris : au-dessus du plafond (hors marché), pose au plafond." },
   { key = "marge", title = "Marge", w = 54, align = "RIGHT", get = marge, fmt = function(v) return lib.ArgentSigne(v) end,
-    tip = "Ce que le lot rapporte en tout si le reste part au moins cher du moment : ventes faites, moins l'achat et les dépôts versés, plus le reste au moins cher moins la part de l'HV (5 %). Vert : gain ; rouge : perte." },
+    tip = "Ce que gagne ou perd le reste du lot s'il part au moins cher du moment : prix moins la part de l'HV (5 %), moins le prix payé. Vert : gain ; rouge : perte. Le lot entier, ventes faites et dépôts compris : dans la bulle." },
   { key = "age", title = "Âge", w = 42, align = "RIGHT", get = function(o) return time() - o.t0 end,
     fmt = function(_, o) return age(o.t0) end, tip = "Depuis le premier achat (pas de coupe au creux avant 72 h)." },
   { key = "bouton", title = "", w = 110, button = function(o) return (etatLot(o)) end,
@@ -896,10 +901,11 @@ local function bulleLot(o, tip)
       d.auDessus and ", au plancher, au-dessus du moins cher" or ""), 1, 1, 1, true)
     if d.horsMarche then tip:AddLine("Moins cher hors marché : posé à " .. lib.Argent(d.prix), 1, 0.82, 0, true) end
   end
-  local m = marge(o)
+  local m, tot = marge(o), totalLot(o)
   if m then
-    tip:AddLine(("Marge au moins cher, tous frais compris : %s (%+d %% sur %s payés)."):format(lib.ArgentSigne(m),
-      math.floor(m / o.cout * 100 + 0.5), lib.Argent(o.cout)), 1, 1, 1, true)
+    tip:AddLine(("Le reste (%d) au moins cher : %s sur ce qu'il a coûté."):format(o.lotReste, lib.ArgentSigne(m)), 1, 1, 1, true)
+    tip:AddLine(("Le lot entier, ventes faites et dépôts compris : %s (%+d %% sur %s payés)."):format(lib.ArgentSigne(tot),
+      math.floor(tot / o.cout * 100 + 0.5), lib.Argent(o.cout)), 1, 1, 1, true)
   end
   if o.seance then
     tip:AddLine(("Revente %s, séance : %s (%d à poser pour cette séance)."):format(lib.Argent(o.revente), lib.Argent(o.seance),
