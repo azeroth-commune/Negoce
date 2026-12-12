@@ -36,14 +36,8 @@ local ENVOI = 100000 -- seuil d'envoi du mis de côté au perso banque (10 po)
 local GARDE = 2 * 86400
 Lot.GARDE = GARDE
 
--- Le premier arrêté (Negoce#100) : 250 000 de départ ; le résultat figé des 26 lots d'avant Negoce#56 (achats sans revente,
--- tous soldés), calculé une fois par l'ancien calcul des lots de negoce.py le 05/12 (+ 104 153,93 à la mise, 107 057,93 de côté) ;
--- l'envoi manuel de 10 po de mise.json (les deux autres étaient les paiements des repris, rejoués ici, #103) ; les deux repris
--- de repris.jsonl du 04/12 (3 × 279947, 4 × 279952, au moins cher net de la part de l'HV), rejoués à leur place.
-Lot.PREMIER = { mise = 354154, cote = 107058, envoye = 100000, rejouer = {
-  { kind = "repris", t = 1796419701, id = 279947, qty = 3, money = 26482 },
-  { kind = "repris", t = 1796419702, id = 279952, qty = 4, money = 44832 },
-} }
+-- L'arrêté par défaut, tant que le joueur n'a pas resynchronisé (options du Négoce) : mise à zéro, rien de côté, aucun lot.
+Lot.PREMIER = { mise = 0, cote = 0, envoye = 0 }
 
 local function copie(t)
   if type(t) ~= "table" then return t end

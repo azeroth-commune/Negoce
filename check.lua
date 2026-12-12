@@ -194,15 +194,15 @@ do -- deux séances, deux lots ; deux achats d'une même séance, un seul lot ; 
   assert(#lots == 2 and lots[1].revente == 100 and lots[2].revente == 150, "deux lots")
   lots = calcul({ op("achat_hv", 100, A, 5, -250, { revente = 100, seance = 90 }), op("achat_hv", 150, A, 4, -200, { revente = 100, seance = 90 }) })
   assert(#lots == 1 and lots[1].achete == 9 and lots[1].seance == 90, "une séance, un lot (#102)")
-  local _, c = Lot.calculer(nil, {})
-  assert(c.mise == Lot.PREMIER.mise and c.cote == Lot.PREMIER.cote and c.envoye == Lot.PREMIER.envoye, "le premier arrêté")
+  local l0, c = Lot.calculer(nil, {})
+  assert(#l0 == 0 and c.mise == 0 and c.cote == 0 and c.envoye == 0, "l'arrêté par défaut est vide")
 end
 do -- apport : du mis de côté à la mise, gardé dans l'arrêté ; négatif, l'inverse
-  local ap = { kind = "apport", t = 500, money = 500000 }
-  local _, c, arr = Lot.calculer(nil, { ap })
-  assert(c.mise == Lot.PREMIER.mise + 500000 and c.cote == Lot.PREMIER.cote - 500000 and c.apport == 500000, "apport de 50 po")
+  local ap, a0 = { kind = "apport", t = 500, money = 500000 }, { mise = 1000, cote = 600000, envoye = 0 }
+  local _, c, arr = Lot.calculer(a0, { ap })
+  assert(c.mise == a0.mise + 500000 and c.cote == a0.cote - 500000 and c.apport == 500000, "apport de 50 po")
   local _, c2 = Lot.calculer(arr, { { kind = "apport", t = 600, money = -100000 } })
-  assert(c2.mise == Lot.PREMIER.mise + 400000 and c2.apport == 400000 and c2.cote == Lot.PREMIER.cote - 400000, "retour de 10 po")
+  assert(c2.mise == a0.mise + 400000 and c2.apport == 400000 and c2.cote == a0.cote - 400000, "retour de 10 po")
 end
 do -- un lot soldé reste visible GARDE après la dernière opération, puis passe dans la mise ; de même le hors lot
   local loin = 3000 + Lot.GARDE + 1
@@ -240,8 +240,10 @@ do -- repris par courrier (#103) : 4 objets d'un lot de 10 envoyés à Faelith, 
   assert(#l1 == 0 and #l2 == 1 and l2[1].solde and l2[1].resultat == 450 and c2.mise == c1.mise, "l'historique garde le lot soldé")
   local _, _, a2 = Lot.calculer(DEPART, joindre(gagnant, loin), { tout = true })
   assert(#a2.lots == 0 and a2.tous == nil, "l'arrêté reste borné")
-  -- les deux repris du 04/12, dans le premier arrêté : leurs lots se ferment aussi en jeu
-  lots = Lot.calculer(nil, { op("achat_hv", 1795807037, 279947, 3, -33297, { revente = 1, seance = 1 }),
+  -- deux repris à rejouer d'un arrêté : leurs lots se ferment aussi en jeu
+  lots = Lot.calculer({ mise = 0, cote = 0, envoye = 0, rejouer = {
+    { kind = "repris", t = 1796419701, id = 279947, qty = 3, money = 26482 },
+    { kind = "repris", t = 1796419702, id = 279952, qty = 4, money = 44832 } } }, { op("achat_hv", 1795807037, 279947, 3, -33297, { revente = 1, seance = 1 }),
     op("achat_hv", 1795947809, 279952, 4, -46332, { revente = 1, seance = 2 }), op("vente_marchand", 1796419800, 1, 1, 1) })
   assert(#lots == 2 and lots[1].solde and lots[2].solde and lots[1].ventes == 26482 and lots[2].ventes == 44832, "279947 et 279952 fermés")
 end
@@ -875,6 +877,7 @@ local function ordreAchat(id, q, pm, rv, depuis)
   AC.remplir{ cours = { [id] = { min = 1, qty = q, tiers = { { price = 1, qty = q } } } } }
   NegoceDB.marchand = NegoceDB.marchand or {}
   NegoceDB.marchand[MOI] = { actif = true, seance = time() - (depuis or 0) }
+  NegoceDB.arrete = NegoceDB.arrete or { mise = 10000000, cote = 0, envoye = 0 } -- une mise pour acheter (par défaut : 0)
 end
 local function lot(id)
   local r = {}
@@ -942,7 +945,7 @@ do
     { t = 100, who = MOI, kind = "achat_hv", id = LOT1, qty = 10, money = -500, revente = 100, seance = 1 },
     { t = 200, who = MOI, kind = "mise_hv", id = LOT1, qty = 10, money = -20 },
     { t = 300, who = MOI, kind = "vente_hv", id = LOT1, qty = 4, money = 400 },
-  }, nil
+  }, { mise = 10000, cote = 0, envoye = 0 }
   local l1, c1 = ns.calculerLots()
   NegoceDB.journalMax = 2
   ns.ledgerLog("vente_marchand", 9999, 1, 5)
@@ -954,6 +957,7 @@ do
   assert(txt:find("Dispo", 1, true) and txt:find("engagé", 1, true) and txt:find("de côté", 1, true), "le compte du mode marchand")
   assert(ns.texteCompte({ mise = -70, cote = 5, engage = 0, disponible = 0 }):find("Mise à zéro", 1, true), "mise à zéro")
   NegoceDB.ledger, NegoceDB.arrete, NegoceDB.journalMax = {}, nil, nil
+  assert(ns.texteCompte(select(2, ns.calculerLots())):find("Resynchronise d'abord", 1, true), "sans arrêté : resynchroniser")
 end
 print("Négoce : le Journal reporte dans l'arrêté ce qu'il oublie OK")
 

@@ -1043,6 +1043,7 @@ ns.rafraichirMarchand = rafraichir
 -- Le compte de la mise (Lot.lua), en bas des onglets Vendre et Acheter : le même que l'en-tête de `negoce.py lots`.
 function ns.texteCompte(c)
   local a = lib.ArgentCourt
+  if not NegoceDB.arrete then return "|cffff4040Resynchronise d'abord (options du Négoce)|r" end
   if c.mise <= 0 then return "|cffff4040Mise à zéro|r · de côté " .. a(c.cote) end
   return ("Dispo %s%s|r · engagé %s · mise %s · de côté %s"):format(c.disponible <= 0 and "|cffff4040" or "|cffffffff",
     a(c.disponible), a(c.engage), a(c.mise), a(c.cote))
