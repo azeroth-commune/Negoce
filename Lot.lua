@@ -18,14 +18,17 @@
 --   repris aussi : les objets d'un lot ouvert de l'expéditeur, envoyés par courrier à un autre de mes persos, à la valeur à
 --   l'unité notée sur la lettre par le Journal (sans valeur : au prix payé, résultat nul), pas contre remboursement ; un
 --   courrier reçu de mes persos par l'acheteur, avec des objets repris, annule ces repris (le plus récent d'abord : un
---   aller-retour) ; une vente HV qui ne va à aucun lot est hors lot ;
+--   aller-retour) ; une vente HV qui ne va à aucun lot est hors lot ; la part hors lot d'une vente (HV, marchand) du perso
+--   de négoce est un apport, aussitôt (12/12 : fabrications, récoltes) ;
 --   une mise en vente charge son dépôt aux lots ouverts de l'objet (du même perso), le plus ancien d'abord, à l'unité, jusqu'à
---   leur reste (le reste d'un stock hors lot posé avec n'y est pas compté) ; un retour (courrier lu) compte à ces lots ;
+--   leur reste ; la part hors lot, posée par le perso de négoce, à la mise (apport négatif : la vente rend le dépôt, comme
+--   pour un lot) ; un retour (courrier lu) compte à ces lots ;
 --   résultat d'un lot soldé = ventes − achat − dépôts : un gain va pour moitié à la mise, pour moitié au mis de côté, une
 --   perte à la mise seule ; engagé = ce que les lots ouverts n'ont pas encore rendu ; envoyé = l'or que le perso de négoce
---   envoie par courrier à un autre de mes persos, plus les repris ;
+--   envoie par courrier à un autre de mes persos, plus les repris ; ce qu'un envoi d'or prend au-delà du mis de côté en
+--   attente (cote − envoyé) est un retrait : la mise baisse d'autant (apport négatif), l'envoyé non ;
 --   un apport (/negoce apport) passe de l'or du mis de côté à la mise (money < 0 : de la mise au mis de côté) ; apport = leur
---   somme, ce que la mise doit au joueur et pas aux gains.
+--   somme (avec les ventes hors lot), ce que la mise doit au joueur et pas aux gains.
 local _, ns = ...
 local Lot = {}
 
@@ -90,6 +93,7 @@ local function appliquer(e, o)
   elseif (k == "vente_hv" or k == "vente_marchand") and o.id and q > 0 then
     local pris, hors = consommer(e, o.id, o.who, q, o.t)
     for _, p in ipairs(pris) do p[1].ventes = p[1].ventes + argent * p[2] / q end
+    if hors > 0 and o.who == e.negoce then e.mise, e.apport = e.mise + argent * hors / q, e.apport + argent * hors / q end
     if hors > 0 and k == "vente_hv" then
       e.horsLot[#e.horsLot + 1] = { t = o.t, id = o.id, name = o.name, who = o.who, qty = hors, money = argent * hors / q,
         gross = (o.gross or (o.unit or 0) * q) * hors / q }
@@ -103,12 +107,23 @@ local function appliquer(e, o)
     e.mise, e.cote, e.apport = e.mise + argent, e.cote - argent, e.apport + argent
   elseif k == "mise_hv" and o.id and q > 0 then
     -- ponytail: un lot prend du dépôt jusqu'à tout son reste, même la part déjà en vente (le Journal ne sait pas où elle est)
-    for _, p in ipairs((repartir(e, o.id, o.who, q))) do p[1].depots, p[1].misePrix = p[1].depots - argent * p[2] / q, o.unit end
+    local pris, hors = repartir(e, o.id, o.who, q)
+    for _, p in ipairs(pris) do p[1].depots, p[1].misePrix = p[1].depots - argent * p[2] / q, o.unit end
+    if hors > 0 and o.who == e.negoce then e.mise, e.apport = e.mise + argent * hors / q, e.apport + argent * hors / q end
   elseif k == "retour_hv" and o.id then
     -- ponytail: le retour va aux plus anciens lots ouverts de l'objet, pas forcément à celui dont l'annonce revient
     for _, p in ipairs((repartir(e, o.id, o.who, q))) do p[1].retours = p[1].retours + 1 end
   elseif k == "courrier_envoye" and o.who and o.pour and o.pour ~= o.who then -- pour : le GUID du destinataire s'il est à moi
-    if o.who == e.negoce and argent < 0 then e.envoye = e.envoye - argent end
+    if o.who == e.negoce and argent < 0 then
+      -- au-delà du mis de côté en attente (les gains des lots soldés pas encore rangés compris), c'est un retrait (12/12)
+      local attente = e.cote - e.envoye
+      for _, l in ipairs(e.lots) do
+        local r = l.ventes - l.cout - l.depots
+        if l.reste <= 0 and r > 0 then attente = attente + r / 2 end
+      end
+      local retrait = math.max(0, -argent - math.max(0, attente))
+      e.envoye, e.mise, e.apport = e.envoye - argent - retrait, e.mise - retrait, e.apport - retrait
+    end
     for _, x in ipairs((o.cod or 0) > 0 and {} or o.objets or {}) do -- repris (Negoce#103), pas contre remboursement
       if x.id and (x.count or 0) > 0 then
         for _, p in ipairs((consommer(e, x.id, o.who, x.count, o.t))) do
