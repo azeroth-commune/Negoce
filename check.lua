@@ -49,6 +49,17 @@ NegoceDB.flip_reserve, NegoceDB.ah_spot, NegoceDB.alerts_off, NegoceDB.sort.mecr
 ns.onLoaded()
 assert(NegoceDB.flip_reserve == nil and NegoceDB.ah_spot == nil and NegoceDB.alerts_off == nil and NegoceDB.sort.mecreant == nil, "purge")
 print("Négoce : données de Mécréant et des Alertes purgées OK")
+-- Le barème de Negoce_Donnees (Negoce#116) remplace celui de Donnees.lua ; sans lui, celui de Donnees.lua reste.
+NegoceDonnees = { bareme = { t = 1 } }
+ns.onLoaded()
+assert(NegoceDonnees.bareme.t == 1, "sans Negoce_Donnees : le barème de Donnees.lua")
+NegoceDonnees_Bareme = { t = 2, [2589] = { pm = 824 } }
+ns.onLoaded()
+assert(NegoceDonnees.bareme.t == 2 and NegoceDonnees.bareme[2589].pm == 824, "le barème de Negoce_Donnees")
+NegoceDonnees, NegoceDonnees_Bareme = nil, nil
+ns.onLoaded()
+assert(NegoceDonnees == nil, "sans aucune donnée : rien d'inventé")
+print("Négoce : barème de Negoce_Donnees OK")
 
 -- Lot.lua (Negoce#100, ADR 0006 de l'atelier) : une seule fonction, l'arrêté et le Journal en entrée, les lots et le compte
 -- en sortie ; on ne teste que ce qu'elle rend. Les cas de l'ancien calcul des lots de negoce.py, transposés.

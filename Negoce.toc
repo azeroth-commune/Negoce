@@ -4,7 +4,7 @@
 ## Category-frFR: Ventes
 ## Notes: Exploration privée du négoce à l'hôtel des ventes : Journal de tes opérations, achat en lot chez un marchand (Alt + clic), mode marchand du perso de négoce à l'HV, Surveillance des objets voulus (Alt + clic ailleurs), et la lettre de ce qui est acheté pour un autre perso. Lit les données relevées par le socle Azeroth Commune (et ses fournisseurs). /negoce
 ## Dependencies: AzerothCommune
-## OptionalDeps: Composants
+## OptionalDeps: Composants, Negoce_Donnees
 ## SavedVariables: NegoceDB
 Negoce.lua
 Lot.lua
