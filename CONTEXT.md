@@ -49,7 +49,18 @@ _Avoid_: prix moyen, prix du marché
 Le premier quartile des prix les plus bas des 7 jours, avancé le long de la pente de l'objet, au meilleur moment des 3 jours à venir : le marché devrait rester au-dessus trois fois sur quatre ; c'est le prix d'une mise en vente qui part.
 
 **Afflux d'offre**:
-La quantité en vente d'un objet à 1,5 fois ou plus sa médiane des 72 h : du stock bon marché qui s'empile, signe d'un changement de niveau plutôt que d'une pression passagère ; on n'achète pas. À l'inverse, un creux dont le stock bon marché part est le meilleur achat.
+La quantité en vente d'un objet à 1,5 fois ou plus sa médiane des 72 h : du stock bon marché qui s'empile, signe d'un changement de niveau plutôt que d'une pression passagère ; on n'achète pas. À l'inverse, un creux dont le stock bon marché part est le meilleur achat. Une crue qui ne redescend pas ; toute crue n'est pas un afflux.
+
+**Offre**:
+La quantité d'un objet en vente à l'HV par les autres (nos annonces retirées). C'est elle qui fait le prix et la chance de vente : on lit le moment de poser sur l'offre, pas sur le prix.
+_Avoid_: stock (le stock, c'est le nôtre)
+
+**Creux** / **Pic**:
+Le prix au plus bas / au plus haut. Un creux : le prix le plus bas tombe nettement sous son niveau (≤ 85 % de la médiane des 72 h) ; le moment d'acheter, et jamais celui de couper un lot. Le pic tombe à l'étiage.
+
+**Étiage** / **Crue**:
+L'offre d'un objet à son plus bas / à son plus haut de la journée. À l'étiage le prix est au pic et la chance de vente la meilleure : le moment de poser ; à la crue (le soir, quand l'offre s'empile), le moment d'acheter, pas de poser. L'étiage habituel : la médiane des minima quotidiens de l'offre sur 7 jours, avec l'heure où il tombe le plus souvent.
+_Avoid_: creux de l'offre, creux du stock (creux, c'est le prix)
 
 **Séance**:
 Une visite à l'HV : le bilan des ordres précédents, puis la liste des ordres calculés sur le scan du moment.

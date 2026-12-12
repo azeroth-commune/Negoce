@@ -1004,6 +1004,30 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         table.insert(NegoceDB.offre[A], 1, { t = time() - 3600, q = 40 })
         f.lots:Refresh()
         assertEquals("20 |cff40ff40-50 %|r", lotsAffiches()[1].cells[8]:GetText(), "l'offre fond")
+        -- jauge (#108) : étiage 10, crue 50 ; maintenant 20 (barre 4, blanche), il y a 1 h 40 (barre 10, gris clair)
+        local F = { "2f6b2f", "2f6b2f", "2f6b2f", "2f6b2f", "6b6b2f", "6b6b2f", "6b6b2f", "6b6b2f", "6b2f2f", "6b2f2f", "6b2f2f", "6b2f2f" }
+        local function jauge(pre, couleurs, post)
+            local x = { pre }
+            for k = 1, 12 do
+                local c, trait = couleurs[k] or F[k], couleurs[k] == "ffffff" or couleurs[k] == "b0b0b0"
+                x[#x + 1] = ("|TInterface\\Buttons\\WHITE8x8:%d:4:0:0:8:8:0:8:0:8:%d:%d:%d|t"):format(trait and 14 or 9,
+                    tonumber(c:sub(1, 2), 16), tonumber(c:sub(3, 4), 16), tonumber(c:sub(5, 6), 16))
+            end
+            x[#x + 1] = post
+            return table.concat(x)
+        end
+        NegoceDonnees = { etiage = { [A] = { e = 10, c = 50, h = 9 } } }
+        f.lots:Refresh()
+        assertEquals(jauge(" ", { [4] = "ffffff", [10] = "b0b0b0" }, " "), lotsAffiches()[1].cells[8]:GetText(), "jauge")
+        -- dont 10 à nous : hors les nôtres, 10 = l'étiage (barre 1) ; barres 2 et 3 en gris
+        NegoceDB.offre[A][#NegoceDB.offre[A]].m = 10
+        f.lots:Refresh()
+        assertEquals(jauge(" ", { [2] = "808080", [3] = "808080", [4] = "ffffff", [10] = "b0b0b0" }, " "), lotsAffiches()[1].cells[8]:GetText(), "notre part")
+        -- sous l'étiage : la pointe verte, la barre du moment collée au bord
+        NegoceDonnees.etiage[A] = { e = 30, c = 90, h = 9 }
+        f.lots:Refresh()
+        assertEquals(jauge("|cff40ff40<|r", { [1] = "ffffff", [3] = "b0b0b0" }, " "), lotsAffiches()[1].cells[8]:GetText(), "sous l'étiage")
+        NegoceDonnees = nil
         NegoceDB.offre = nil
         assertEquals("Poser 25", texteBouton(r[1]))
         assertEquals(200, r[2].item.revente)

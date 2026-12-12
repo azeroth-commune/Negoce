@@ -335,25 +335,84 @@ ns.rechercher = rechercher
 -- ponytail: une marchandise n'est lue que sur les résultats chargés (GetNumCommoditySearchResults) : sur les très gros
 -- marchés le haut de la liste peut manquer ; l'évolution reste lisible, la quantité est une borne basse.
 local OFFRE_GARDE, OFFRE_PAS, OFFRE_RECUL = 12 * 3600, 300, 1200
-local function noterOffre(id, m)
-  local q = 0
-  for _, a in ipairs(m.annonces) do q = q + a.q - (a.miens or (a.aMoi and a.q) or 0) end
+-- Un relevé : { t, q = quantité en vente totale (nos annonces comprises, comme Bourselourde), m = la part à nous }.
+local function noterOffre(id, rep)
+  local q, m = 0, 0
+  for _, a in ipairs(rep.annonces) do q, m = q + a.q, m + (a.miens or (a.aMoi and a.q) or 0) end
   NegoceDB.offre = NegoceDB.offre or {}
   local h, now = NegoceDB.offre[id] or {}, time()
   while h[1] and now - h[1].t > OFFRE_GARDE do table.remove(h, 1) end
   if h[#h] and now - h[#h].t < OFFRE_PAS then h[#h] = nil end
-  h[#h + 1] = { t = now, q = q }
+  h[#h + 1] = { t = now, q = q, m = m }
   NegoceDB.offre[id] = h
 end
--- L'offre du moment et son évolution : le dernier relevé et le plus récent d'au moins 20 min avant lui.
+-- L'offre du moment et le relevé de référence : le dernier relevé et le plus récent d'au moins 20 min avant lui.
 function ns.offre(id)
   local h = NegoceDB.offre and NegoceDB.offre[id]
   local der = h and h[#h]
   if not der then return end
   for i = #h - 1, 1, -1 do
-    if der.t - h[i].t >= OFFRE_RECUL then return der.q, h[i] end
+    if der.t - h[i].t >= OFFRE_RECUL then return der, h[i] end
   end
-  return der.q
+  return der
+end
+-- L'étiage et la crue habituels (CONTEXT : Étiage / Crue ; Bourselourde, lus au /reload dans Donnees.lua), ou nil.
+local function etiageDe(id) return NegoceDonnees and NegoceDonnees.etiage and NegoceDonnees.etiage[id] end
+-- La position d'une quantité entre étiage (0) et crue (1), non bornée.
+local function position(e, q) return e.c > e.e and (q - e.e) / (e.c - e.e) or 0 end
+-- Clé de tri de la colonne Offre : la position (étiage connu), sinon l'évolution depuis le relevé de référence.
+function ns.cleOffre(id)
+  local der, ref = ns.offre(id)
+  if not der then return end
+  local e = etiageDe(id)
+  if e then return position(e, der.q) end
+  return ref and ref.q > 0 and der.q / ref.q - 1 or 0
+end
+-- La jauge, en texte (une case de tableau n'a que du texte, d'où les blocs en texture en ligne) : 12 blocs de l'étiage (gauche) à la crue (droite), fond
+-- vert / jaune / rouge sombre, notre part en gris, le relevé de référence en gris clair, le moment en blanc ; « < » vert
+-- sous l'étiage, « > » rouge au-dessus de la crue. Sans étiage : la quantité hors les nôtres et son évolution.
+local BARRES, FONDS = 12, { "2f6b2f", "2f6b2f", "2f6b2f", "2f6b2f", "6b6b2f", "6b6b2f", "6b6b2f", "6b6b2f", "6b2f2f", "6b2f2f", "6b2f2f", "6b2f2f" }
+-- Un bloc plein teinté (texture en ligne : |T chemin:haut:large:x:y:tw:th:g:d:h:b:R:V:B|t), plus haut pour les traits.
+local function bloc(c, trait)
+  return ("|TInterface\\Buttons\\WHITE8x8:%d:4:0:0:8:8:0:8:0:8:%d:%d:%d|t"):format(trait and 14 or 9,
+    tonumber(c:sub(1, 2), 16), tonumber(c:sub(3, 4), 16), tonumber(c:sub(5, 6), 16))
+end
+local function barre(p) return math.max(1, math.min(BARRES, math.floor(p * BARRES) + 1)) end
+function ns.jaugeOffre(id)
+  local der, ref = ns.offre(id)
+  if not der then return "–" end
+  local e = etiageDe(id)
+  if not e then
+    local q, rq = der.q - (der.m or 0), ref and ref.q - (ref.m or 0)
+    if not rq or rq <= 0 then return tostring(q) end
+    local v = math.floor((q / rq - 1) * 100 + 0.5)
+    if v == 0 then return ("%d ="):format(q) end
+    return ("%d |cff%s%+d %%|r"):format(q, v < 0 and "40ff40" or "ff6060", v)
+  end
+  local p = position(e, der.q)
+  local ici, avant, nous = barre(p), ref and barre(position(e, ref.q)), barre(position(e, der.q - (der.m or 0)))
+  local t = { p < 0 and "|cff40ff40<|r" or " " }
+  for k = 1, BARRES do
+    local c = k == ici and "ffffff" or k == avant and "b0b0b0" or (k > nous and k < ici) and "808080" or FONDS[k]
+    t[#t + 1] = bloc(c, k == ici or k == avant)
+  end
+  t[#t + 1] = p > 1 and "|cffff6060>|r" or " "
+  return table.concat(t)
+end
+-- Les lignes de bulle de l'offre : quantité, notre part, étiage et crue, relevé de référence.
+function ns.bulleOffre(id, tip)
+  local der, ref = ns.offre(id)
+  if not der then return end
+  local e = etiageDe(id)
+  tip:AddLine(("Offre : %d en vente, dont %d à nous%s."):format(der.q, der.m or 0,
+    ref and (" ; %d à %s"):format(ref.q, date("%Hh%M", ref.t)) or ""), 1, 1, 1, true)
+  if e then
+    local p = position(e, der.q)
+    tip:AddLine(("Étiage habituel %d (vers %dh), crue %d : %s."):format(e.e, e.h, e.c,
+      p < 0 and "sous l'étiage, le meilleur moment pour poser" or p > 1 and "au-dessus de la crue : attendre (afflux ?)"
+      or p <= 1 / 3 and "près de l'étiage : poser" or p >= 2 / 3 and "près de la crue : attendre l'étiage"
+      or "entre les deux : l'évolution dit si l'étiage approche"), 1, 1, 1, true)
+  end
 end
 local function surReponse(id, m)
   m.t = GetTime()
@@ -911,17 +970,9 @@ local COLS_LOTS = {
     tip = "Le moins cher par rapport à la revente (prix payé + marge). Vert : au-dessus, vendre. Jaune : entre le prix payé et la revente, la marge n'y est pas : attendre. Rouge : sous le prix payé, une perte. Gris : au-dessus du plafond (hors marché), pose au plafond." },
   { key = "marge", title = "Marge", w = 54, align = "RIGHT", get = marge, fmt = function(v) return lib.ArgentSigne(v) end,
     tip = "Ce que gagne ou perd le reste du lot s'il part au moins cher du moment : prix moins la part de l'HV (5 %), moins le prix payé. Vert : gain ; rouge : perte. Le lot entier, ventes faites et dépôts compris : dans la bulle." },
-  { key = "offre", title = "Offre", w = 62, align = "RIGHT",
-    get = function(o) local q, ref = ns.offre(o.id) return q and (ref and ref.q > 0 and q / ref.q - 1 or 0) end,
-    fmt = function(_, o)
-      local q, ref = ns.offre(o.id)
-      if not q then return "–" end
-      if not ref or ref.q == 0 then return tostring(q) end
-      local v = math.floor((q / ref.q - 1) * 100 + 0.5)
-      if v == 0 then return ("%d ="):format(q) end
-      return ("%d |cff%s%+d %%|r"):format(q, v < 0 and "40ff40" or "ff6060", v)
-    end,
-    tip = "Quantité en vente hors les nôtres, et son évolution depuis le relevé d'au moins 20 min avant (heure dans la bulle). Vert (−) : l'offre fond, les acheteurs l'absorbent, le prix peut monter : pas pressé, poser à la revente. Rouge (+) : l'offre se reconstitue, des vendeurs arrivent : poser maintenant, avant d'être passé derrière. ⟳ fait un relevé." },
+  { key = "offre", title = "Offre", w = 62, align = "RIGHT", get = function(o) return ns.cleOffre(o.id) end,
+    fmt = function(_, o) return ns.jaugeOffre(o.id) end,
+    tip = "L'offre (quantité en vente) entre son étiage habituel, à gauche, et sa crue habituelle, à droite (Bourselourde, 7 jours). Barre blanche : maintenant ; gris clair : le relevé d'au moins 20 min avant ; gris : notre part. Près de l'étiage (vert) : poser, le prix est au plus haut. Près de la crue (rouge) : attendre l'étiage. < : sous l'étiage, le meilleur moment ; > : au-dessus de la crue. Sans étiage connu : la quantité hors les nôtres et son évolution. Chiffres dans la bulle ; ⟳ fait un relevé." },
   { key = "age", title = "Âge", w = 36, align = "RIGHT", get = function(o) return time() - o.t0 end,
     fmt = function(_, o) return age(o.t0) end, tip = "Depuis le premier achat (pas de coupe au creux avant 72 h)." },
   { key = "bouton", title = "", w = 104, button = function(o) return (etatLot(o)) end,
@@ -938,11 +989,7 @@ local function bulleLot(o, tip)
       d.auDessus and ", au plancher, au-dessus du moins cher" or ""), 1, 1, 1, true)
     if d.horsMarche then tip:AddLine("Moins cher hors marché : posé à " .. lib.Argent(d.prix), 1, 0.82, 0, true) end
   end
-  local q, ref = ns.offre(o.id)
-  if q then
-    tip:AddLine(ref and ("Offre : %d en vente hors les nôtres, %d à %s."):format(q, ref.q, date("%Hh%M", ref.t))
-      or ("Offre : %d en vente hors les nôtres (pas de relevé d'au moins 20 min avant)."):format(q), 1, 1, 1, true)
-  end
+  ns.bulleOffre(o.id, tip)
   local m, tot = marge(o), totalLot(o)
   if m then
     tip:AddLine(("Le reste (%d) au moins cher : %s sur ce qu'il a coûté."):format(o.lotReste, lib.ArgentSigne(m)), 1, 1, 1, true)
