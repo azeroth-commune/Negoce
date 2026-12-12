@@ -295,21 +295,21 @@ do
   assert(#e == 1 and e[1].id == B and e[1].lots == 4 and e[1].a == 1, "un écart : B")
   assert(#Lot.ecarts(lots, { [A] = 7, [B] = 4 }, DUR) == 1, "en avoir plus que les lots : un écart aussi")
   assert(#Lot.ecarts(lots, { [A] = 6, [B] = 4 }, DUR) == 0, "rien d'écart")
-  -- 1 000 d'or, 6 A à 90 net, 1 B sans prix, 20 de l'objet 5 à 2 ; 600 de mis de côté pas encore envoyés, dans l'or.
+  -- 1 000 d'or, 6 A à 90 net, 1 B sans prix, 20 de l'objet 5 à 2 ; 600 de mis de côté pas encore envoyés : effacés (12/12).
   local prix = { [A] = 90, [5] = 2 }
   local arr = Lot.resynchroniser(c, 500, 1000, { [A] = 6, [B] = 1, [5] = 20 }, function(id) return prix[id] end, DUR,
     function(id) return id == A and 120 or nil end)
-  assert(arr.mise == 1000 - 600 + 540 + 40 and arr.cote == 900 and arr.envoye == 300 and arr.apport == 50, "mise relevée")
+  assert(arr.mise == 1000 + 540 + 40 and arr.cote == 300 and arr.envoye == 300 and arr.apport == 50, "mise relevée")
   prix[5] = 1.9 * 0.95 -- le moins cher net de la part de l'HV : du cuivre pas entier
   local a5 = Lot.resynchroniser(c, 500, 1000, { [5] = 3 }, function(id) return prix[id] end, DUR)
-  assert(a5.mise == 1000 - 600 + 5 and a5.lots[1].cout == 5, "au cuivre inférieur")
+  assert(a5.mise == 1000 + 5 and a5.lots[1].cout == 5, "au cuivre inférieur")
   prix[5] = 2
   -- Ce qu'on a devient des lots de reprise (vu en jeu le 12/12 : compté hors lot, la mise disponible était gonflée) :
   -- un par objet qui a une valeur (B sans prix : rien), engagés ; seul l'or (moins le mis de côté non envoyé) est disponible.
   local l2, c2 = Lot.calculer(arr, J)
   assert(#l2 == 2 and l2[1].id == A and l2[1].reste == 6 and l2[1].cout == 540 and l2[1].revente == 120 and l2[1].who == DUR
     and l2[2].id == 5 and l2[2].cout == 40 and l2[2].revente == 2, "les lots de reprise : coût au moins cher, revente du barème sinon ce prix")
-  assert(c2.mise == arr.mise and c2.engage == 540 + 40 and c2.disponible == 1000 - 600, "engagé = le stock, disponible = l'or")
+  assert(c2.mise == arr.mise and c2.engage == 540 + 40 and c2.disponible == 1000 and c2.cote == 300, "engagé = le stock, disponible = l'or, plus de mis de côté en attente")
   assert(#Lot.ecarts(l2, { [A] = 6, [B] = 1, [5] = 20 }, DUR) == 0, "plus d'écart : les lots disent ce qu'on a")
   local suite = joindre(J, { op("vente_hv", 600, A, 6, 660), achat(650, A, 5, -250, 650), op("vente_hv", 700, A, 5, 450) })
   l2, c2 = Lot.calculer(arr, suite)
