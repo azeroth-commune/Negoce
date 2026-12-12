@@ -246,5 +246,13 @@ function Lot.resynchroniser(lots, compte, t, argent, possede, valeur, who, reven
     lots = reprise, negoce = who }
 end
 
+-- L'or qui attend dans la boîte aux lettres (ventes de l'HV pas encore prises) : la somme des montants des lettres,
+-- compté par Resynchroniser avec l'or du perso (12/12).
+function Lot.orDuCourrier(montants)
+  local s = 0
+  for _, m in ipairs(montants) do s = s + m end
+  return s
+end
+
 if ns then ns.Lot = Lot end
 return Lot

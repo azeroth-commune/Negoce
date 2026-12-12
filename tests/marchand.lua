@@ -153,7 +153,16 @@ end)
 
 test("Resynchroniser (#115) : les écarts sur le bouton des options ; un clic, l'arrêté neuf, plus de lot", function()
     mode(false)
+    MailFrame:Hide()
     NegoceCaseMarchand:Click() -- la case met le bouton à jour
+    assertEquals("Resynchroniser : à la boîte aux lettres", NegoceResynchroniser:GetText())
+    assertTrue(not NegoceResynchroniser:IsEnabled(), "boîte fermée : grisé")
+    -- À la boîte aux lettres : l'or des deux lettres compte (vu en jeu le 12/12 : il manquait à la mise).
+    local lettres = { 1200, 350 }
+    bouchon(_G, "GetInboxNumItems", function() return #lettres end)
+    bouchon(_G, "GetInboxHeaderInfo", function(i) return nil, nil, "Hôtel des ventes", "Enchère réussie", lettres[i], 0, 29, 0 end)
+    bouchon(_G, "GetMoney", function() return 5000 end)
+    MailFrame:Show(); FireEvent("MAIL_SHOW")
     assertNotNil(NegoceResynchroniser, "bouton sur la page Négoce des options")
     local moi, avant, arrete = UnitGUID("player"), NegoceDB.ledger, NegoceDB.arrete
     -- un lot ouvert de 5 que le perso n'a pas : un écart
@@ -169,8 +178,14 @@ test("Resynchroniser (#115) : les écarts sur le bouton des options ; un clic, l
     end)
     assertTrue(d:find("resynchronisé", 1, true) ~= nil, d)
     assertNotNil(NegoceDB.arrete.apres, "arrêté neuf")
+    local stock = 0
+    for _, l in ipairs(NegoceDB.arrete.lots) do stock = stock + l.cout end
+    assertEquals(5000 + 1200 + 350 + stock, NegoceDB.arrete.mise, "mise = or + lettres + stock repris")
     assertEquals("Resynchroniser (0 écart)", NegoceResynchroniser:GetText())
+    MailFrame:Hide()
+    assertEquals("Resynchroniser : à la boîte aux lettres", NegoceResynchroniser:GetText(), "boîte fermée : le bouton suit")
     NegoceDB.ledger, NegoceDB.arrete = avant, arrete
+    lever()
     mode(false)
 end)
 

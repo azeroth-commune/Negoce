@@ -1387,9 +1387,19 @@ end
 function ns.ecarts() return ns.Lot.ecarts((ns.calculerLots()), possede(), UnitGUID("player")) end
 -- Resynchroniser (Negoce#115, glossaire) : l'arrêté neuf, sur le perso de négoce ; ce qu'il a compté au moins cher du dernier
 -- scan net de la part de l'HV, comme un repris ; ce qui a un lot ouvert devient des lots de reprise, revente celle du barème.
+-- Seulement boîte aux lettres ouverte : l'or relevé est celui des sacs plus celui de toutes les lettres (vu en jeu le 12/12 :
+-- l'or des ventes de l'HV au courrier manquait à la mise).
+local function boiteOuverte() return MailFrame and MailFrame:IsShown() and true or false end
+local function orCompte()
+  local m = {}
+  for i = 1, GetInboxNumItems() do m[i] = select(5, GetInboxHeaderInfo(i)) or 0 end
+  local courrier = ns.Lot.orDuCourrier(m)
+  return GetMoney() + courrier, courrier
+end
 function ns.resynchroniser()
+  if not boiteOuverte() then return print("Négoce : Resynchroniser se fait à la boîte aux lettres ouverte.") end
   local lots, c = ns.calculerLots()
-  NegoceDB.arrete = ns.Lot.resynchroniser(lots, c, time(), GetMoney(), possede(), function(id)
+  NegoceDB.arrete = ns.Lot.resynchroniser(lots, c, time(), (orCompte()), possede(), function(id)
     local x = lib.Cours(id)
     return x and x.min and math.floor(x.min * 0.95)
   end, UnitGUID("player"), function(id) local l = (bareme())[id] return l and l.rv end)
@@ -1402,12 +1412,13 @@ end
 local resync
 local function majResync()
   if not actif() then resync:SetText("Resynchroniser : sur le perso de négoce"); return resync:Disable() end
+  if not boiteOuverte() then resync:SetText("Resynchroniser : à la boîte aux lettres"); return resync:Disable() end
   local n = #ns.ecarts()
   resync:SetText(("Resynchroniser (%d écart%s)"):format(n, n > 1 and "s" or ""))
   resync:Enable()
 end
 StaticPopupDialogs.NEGOCE_RESYNCHRONISER = {
-  text = "Resynchroniser : les lots sont fermés, la mise est relevée (ton or, plus ce que tu as au moins cher du moment) et ce que tu as devient des lots de reprise, engagés à ce prix.",
+  text = "Resynchroniser : les lots sont fermés, la mise est relevée (ton or, sacs et courrier : %s, plus ce que tu as au moins cher du moment) et ce que tu as devient des lots de reprise, engagés à ce prix.",
   button1 = "Resynchroniser", button2 = CANCEL or "Annuler", timeout = 0, whileDead = true, hideOnEscape = true,
   OnAccept = function() ns.resynchroniser(); majResync() end,
 }
@@ -1427,16 +1438,28 @@ function ns.reglagesMarchand(page, ancre)
   resync:SetSize(260, 24)
   resync:SetPoint("TOPLEFT", case, "BOTTOMLEFT", 0, -10)
   resync:SetScript("OnShow", majResync)
-  resync:SetScript("OnClick", function() StaticPopup_Show("NEGOCE_RESYNCHRONISER") end)
+  resync:SetScript("OnClick", function() StaticPopup_Show("NEGOCE_RESYNCHRONISER", lib.Argent((orCompte()))) end)
   resync:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText("Écarts : ce que les lots disent qu'il reste / ce que tu as")
+    if actif() and boiteOuverte() then
+      local tout, courrier = orCompte()
+      GameTooltip:AddLine(("Or compté : %s (sacs %s + courrier %s)"):format(lib.Argent(tout), lib.Argent(tout - courrier),
+        lib.Argent(courrier)), 1, 1, 1)
+    end
     for _, e in ipairs(actif() and ns.ecarts() or {}) do GameTooltip:AddLine(("%s : %d / %d"):format(ns.nomObjet(e.id), e.lots, e.a), 1, 1, 1) end
     GameTooltip:Show()
   end)
   resync:SetScript("OnLeave", function() GameTooltip:Hide() end)
   majResync()
 end
+-- Le bouton suit la boîte aux lettres (ouverte, fermée, lettres arrivées ou prises), s'il est affiché. Ouverte ou fermée :
+-- par MailFrame lui-même (MAIL_SHOW / MAIL_CLOSED peuvent passer avant que la boîte change, le bouton restait périmé).
+local boite = CreateFrame("Frame")
+boite:RegisterEvent("MAIL_INBOX_UPDATE")
+boite:SetScript("OnEvent", function() if resync and resync:IsVisible() then majResync() end end)
+local function suivreBoite() if resync then majResync() end end
+if MailFrame then MailFrame:HookScript("OnShow", suivreBoite); MailFrame:HookScript("OnHide", suivreBoite) end
 
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED",
