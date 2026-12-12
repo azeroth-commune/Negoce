@@ -13,8 +13,7 @@
 --   arrete  l'arrêté après ces opérations : Ledger.lua le passe sur les opérations qu'il va oublier et l'enregistre.
 --   Lot.ecarts et Lot.resynchroniser : les écarts et l'arrêté neuf de l'option Resynchroniser (Negoce#115, en fin de fichier).
 -- Règles (glossaire : Lot) :
---   un achat_hv qui porte une revente (et pas soi) fait partie du lot (objet, séance) ; avant la séance dans la ligne, le
---   collage (colle) tient lieu de séance ;
+--   un achat_hv qui porte une revente (et pas soi) fait partie du lot (objet, séance) ;
 --   les ventes (HV, marchand) du perso qui a acheté le lot le consomment, le plus ancien d'abord, jusqu'à son reste ; un
 --   repris aussi : les objets d'un lot ouvert de l'expéditeur, envoyés par courrier à un autre de mes persos, à la valeur à
 --   l'unité notée sur la lettre par le Journal (sans valeur : au prix payé, résultat nul), pas contre remboursement ; un
@@ -83,7 +82,7 @@ local function appliquer(e, o)
   local k, q, argent = o.kind, o.qty or 0, o.money or 0
   if (o.t or 0) > e.dernier then e.dernier = o.t end
   if k == "achat_hv" and o.revente and not o.soi and o.id then
-    local seance = o.seance or o.colle or 0
+    local seance = o.seance or 0
     local cle, l = o.id .. ":" .. seance, nil
     for _, x in ipairs(e.lots) do if x.cle == cle then l = x end end
     if not l then

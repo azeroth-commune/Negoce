@@ -20,7 +20,7 @@ function ns.onLoaded()
   -- sans fabrication ni dépôt à chiffrer (sinon le socle cesse de scanner après 30 jours sans question).
   lib.EtatHV(); lib.Inventaire()
   -- Le barème (ADR 0007) : celui de l'add-on Negoce_Donnees (écrit par l'exécutable du dossier client/, Negoce#116) s'il est
-  -- chargé, sinon celui de Donnees.lua (tools/donnees_negoce.py de l'atelier), jusqu'à la bascule (#117).
+  -- chargé, sinon celui de Donnees.lua (tools/donnees_negoce.py de l'atelier de Virgile ; les copains ne l'ont pas).
   if NegoceDonnees_Bareme then
     NegoceDonnees = NegoceDonnees or {}
     NegoceDonnees.bareme = NegoceDonnees_Bareme
@@ -30,6 +30,8 @@ function ns.onLoaded()
   -- Mécréant et les Alertes HV retirés (#31) : leurs réglages et leurs données ne servent plus.
   for _, k in ipairs({ "flip_reserve", "flip_absent", "flip_grades", "alerts_off", "ah_spot", "bank_spot" }) do NegoceDB[k] = nil end
   NegoceDB.sort.mecreant, NegoceDB.sort.alertes = nil, nil
+  -- La ligne collée de la séance retirée (#117) : ses ordres de vente ne servent plus.
+  for _, p in pairs(NegoceDB.marchand or {}) do p.ordres = nil end
   -- Doublons des ventes HV (#7) : une facture relue après la prise de l'or, à 0. Une vraie vente rapporte toujours
   -- quelque chose (prix − part de l'HV + dépôt rendu), donc une vente facturée à 0 n'est jamais une vraie vente.
   -- ponytail: rejouée à chaque chargement (5 000 lignes au plus) ; à retirer quand plus aucun journal n'en contient
