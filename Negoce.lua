@@ -19,6 +19,12 @@ function ns.onLoaded()
   -- La séance (tools/negoce.py) lit le scan de l'HV et les inventaires du socle : on y souscrit à chaque chargement, même
   -- sans fabrication ni dépôt à chiffrer (sinon le socle cesse de scanner après 30 jours sans question).
   lib.EtatHV(); lib.Inventaire()
+  -- Le barème (ADR 0007) : celui de l'add-on Negoce_Donnees (écrit par l'exécutable du dossier client/, Negoce#116) s'il est
+  -- chargé, sinon celui de Donnees.lua (tools/donnees_negoce.py de l'atelier), jusqu'à la bascule (#117).
+  if NegoceDonnees_Bareme then
+    NegoceDonnees = NegoceDonnees or {}
+    NegoceDonnees.bareme = NegoceDonnees_Bareme
+  end
   NegoceDB = NegoceDB or {}
   NegoceDB.errors, NegoceDB.sort = NegoceDB.errors or {}, NegoceDB.sort or {}
   -- Mécréant et les Alertes HV retirés (#31) : leurs réglages et leurs données ne servent plus.

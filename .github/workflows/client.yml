@@ -1,0 +1,27 @@
+# L'exécutable negoce-donnees (client/, Negoce#116) : sur une étiquette client-v*, compilé sur le runner de chaque système
+# et attaché à la Release de l'étiquette. Aucune clé ici : chacun saisit la sienne au premier lancement.
+name: client
+on:
+  push:
+    tags: ["client-v*"]
+permissions:
+  contents: write
+jobs:
+  binaire:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, nom: negoce-donnees-linux-x86_64, exe: negoce-donnees }
+          - { os: windows-latest, nom: negoce-donnees-windows-x86_64.exe, exe: negoce-donnees.exe }
+          - { os: macos-latest, nom: negoce-donnees-macos-arm64, exe: negoce-donnees }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release --manifest-path client/Cargo.toml
+      - run: cargo build --release --manifest-path client/Cargo.toml
+      - shell: bash
+        run: cp "client/target/release/${{ matrix.exe }}" "${{ matrix.nom }}"
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "L'exécutable negoce-donnees : télécharge le barème et l'écrit dans l'add-on Negoce_Donnees." || true; gh release upload "$GITHUB_REF_NAME" "${{ matrix.nom }}" --clobber
