@@ -63,10 +63,10 @@ L'offre d'un objet à son plus bas / à son plus haut de la journée. À l'étia
 _Avoid_: creux de l'offre, creux du stock (creux, c'est le prix)
 
 **Séance**:
-Une visite à l'HV : le bilan des ordres précédents, puis la liste des ordres calculés sur le scan du moment.
+Une visite du perso de négoce à l'HV : elle commence à l'ouverture de l'HV quand la précédente a plus de 4 h ; deux ouvertures rapprochées font la même séance. Le jeu y montre le bilan des lots, puis les ordres qu'il tire du barème et du moins cher en vente à cet instant.
 
 **Ordre**:
-Un coup à jouer pendant une séance (acheter jusqu'à un prix et une quantité, mettre en vente au-dessus d'un plancher, garder, baisser ou solder, envoyer de l'or au perso banque) ; il ne vaut que pour cette séance.
+Un coup à jouer pendant une séance (acheter jusqu'à un prix et une quantité, mettre en vente au-dessus d'un plancher, garder, baisser ou solder, envoyer de l'or au perso banque) ; il n'existe que tant que le jeu l'affiche : rien n'est retenu d'avance, cliquer c'est retenir.
 _Avoid_: move, conseil
 
 **Perso de négoce**:
@@ -85,8 +85,12 @@ Le prix au-dessus duquel une mise en vente ne s'aligne plus sur le moins cher : 
 _Avoid_: prix max (c'est l'achat)
 
 **Prix max**:
-Le prix à l'unité au-dessus duquel un ordre d'achat n'achète pas, fixé par la séance avec la revente du lot à venir : à l'HV, chaque clic achète au moins cher en vente, jamais au-dessus. Un ordre d'achat vaut 12 h après sa séance (la recoller ne le rouvre pas) ; au-delà, ses achats ne feraient plus partie d'un lot.
+Le prix à l'unité au-dessus duquel un ordre d'achat n'achète pas, donné par le barème avec la revente visée, et figé dans le lot au premier achat : à l'HV, chaque clic achète au moins cher en vente, jamais au-dessus.
 _Avoid_: prix limite, prix d'achat
+
+**Barème**:
+Pour chaque marchandise, ce que le marché dit sur des jours et qui vaut pour tous les joueurs : prix max, revente visée, plafond, débit, étiage et crue, et les drapeaux (correctif, à l'unité, famille). Il bouge lentement et vieillit bien ; c'est le jeu qui le confronte au moins cher en vente, au moment même, pour reconnaître une affaire. Il ne sait rien d'un joueur : ni mise, ni lots, ni sacs.
+_Avoid_: candidats (une liste d'affaires est périmée avant d'arriver), règles
 
 **Lot**:
 Les unités d'un objet achetées à l'HV pour l'ordre d'achat d'une séance : un objet et une séance font un lot, chaque achat confirmé en jeu le fait grossir, jusqu'à la quantité de l'ordre, et il garde la revente que l'ordre a fixée : jamais vendues au-dessous. Les données du jeu font foi : un clic dont l'achat ne passe pas n'en fait pas partie. Les ventes de cet objet qui suivent, à l'HV ou au marchand, le consomment (le plus ancien lot d'abord, jusqu'à sa quantité), comme ce qui en est repris ; tout parti, il est fermé. Son résultat : ce que rapportent ces ventes, moins l'achat et les dépôts. Seul le résultat d'un lot fait bouger la mise.
