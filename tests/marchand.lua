@@ -102,6 +102,29 @@ test("la case des options règle le même mode", function()
     assertTrue(not NegoceCaseMarchand:GetChecked(), "/negoce marchand décoche la case")
 end)
 
+test("Resynchroniser (#115) : les écarts sur le bouton des options ; un clic, l'arrêté neuf, plus de lot", function()
+    mode(false)
+    NegoceCaseMarchand:Click() -- la case met le bouton à jour
+    assertNotNil(NegoceResynchroniser, "bouton sur la page Négoce des options")
+    local moi, avant, arrete = UnitGUID("player"), NegoceDB.ledger, NegoceDB.arrete
+    -- un lot ouvert de 5 que le perso n'a pas : un écart
+    NegoceDB.ledger = { { t = time() - 60, who = moi, kind = "achat_hv", id = 2589, qty = 5, money = -50, revente = 20, seance = 1 } }
+    NegoceDB.arrete = { mise = 1000, cote = 0, envoye = 0 }
+    NegoceCaseMarchand:Click(); NegoceCaseMarchand:Click()
+    assertEquals("Resynchroniser (1 écart)", NegoceResynchroniser:GetText())
+    local d = dits(function()
+        NegoceResynchroniser:Click()
+        local p = StaticPopup_FindVisible("NEGOCE_RESYNCHRONISER")
+        assertNotNil(p, "confirmation")
+        StaticPopup_OnClick(p, 1)
+    end)
+    assertTrue(d:find("resynchronisé", 1, true) ~= nil, d)
+    assertNotNil(NegoceDB.arrete.apres, "arrêté neuf")
+    assertEquals("Resynchroniser (0 écart)", NegoceResynchroniser:GetText())
+    NegoceDB.ledger, NegoceDB.arrete = avant, arrete
+    mode(false)
+end)
+
 test("une ligne collée : une ligne par ordre ; une ligne invalide est refusée, la liste gardée", function()
     mode(true)
     hv(true)
