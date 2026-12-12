@@ -100,7 +100,7 @@ Des unités d'un lot envoyées par courrier à un autre de mes persos (pour ses 
 _Avoid_: gardé, autoconsommation
 
 **Lots en cours**:
-Ce que le mode marchand montre des lots pas encore tout vendus : pour chacun, ce qui reste à vendre et sa revente, et un bouton qui met en vente ce qui est dans les sacs, sans séance. Décider de vendre sous la revente (solder, remettre au niveau du jour) reste à la séance.
+Ce que le mode marchand montre des lots pas encore tout vendus : pour chacun, ce qui reste à vendre, sa revente et son conseil (vendre, mettre en vente à la revente, garder, solder, au marchand), tiré en jeu du barème et du moins cher, et un bouton qui le joue pour ce qui est dans les sacs ; garder et au marchand s'écrivent sur le bouton, sans clic.
 
 **Annonce**:
 Une mise en vente à l'HV : une quantité d'un objet, à un prix, posée à un instant ; elle a sa propre place dans la file, donc sa propre attente. Ce qu'on a d'un objet, c'est ses annonces en cours plus ce qui reste dans les sacs, quelle qu'en soit l'origine (lot, fabrication, récolte).

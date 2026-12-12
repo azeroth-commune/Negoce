@@ -1211,7 +1211,7 @@ end)
 test("lots en cours : patron, en vente à la fois selon le débit", function()
     local moi, journal = UnitGUID("player"), NegoceDB.ledger
     local ok, err = pcall(function()
-        NegoceDB.ledger = { { t = time() - 3600, who = moi, kind = "achat_hv", id = C, qty = 4, money = -400, revente = 50, colle = 1 } }
+        NegoceDB.ledger = { { t = time() - 3600, who = moi, kind = "achat_hv", id = C, qty = 4, money = -200, revente = 50, colle = 1 } } -- payé 50 : vendre au-dessus (conseil)
         NegoceDonnees = { t = 0, plafond = {}, debit = { [C] = 1 } } -- 1 par jour : un seul à la fois
         mode(true)
         hv(true)
@@ -1303,6 +1303,71 @@ test("lots : au courrier sur le bouton ; ⟳ relève le moins cher de chaque lot
         assertEquals(C, requetes[#requetes])
     end)
     NegoceDB.ledger = journal
+    finir()
+    assertEquals("ok", ok and "ok" or tostring(err))
+end)
+
+-- Conseils de vente (#114, Conseils.lua) : sans section V= collée, chaque lot en cours et ce que le perso a hors lot dans
+-- ses sacs portent leur conseil, tiré du barème et du moins cher ; le bouton le joue (solder au moins cher, vendre hors lot
+-- aligné), ou dit l'état sans agir (garder, au marchand).
+test("conseils : lot vieux soldé, lot gardé, hors lot vendu ou au marchand, un clic les joue (#114)", function()
+    local moi, journal = UnitGUID("player"), NegoceDB.ledger
+    local ok, err = pcall(function()
+        -- A : 25 payés 100, revente 150, il y a 5 jours (plus de 4 : solder) ; C (à l'unité) : 3 payés 300, il y a 1 h, sous
+        -- le prix d'achat (garder) ; E hors lot (marchand 10, 100 par jour) ; G hors lot (marchand 100 : au marchand).
+        NegoceDB.ledger = {
+            { t = time() - 5 * 86400, who = moi, kind = "achat_hv", id = A, qty = 25, money = -2500, revente = 150, colle = 1 },
+            { t = time() - 3600, who = moi, kind = "achat_hv", id = C, qty = 3, money = -900, revente = 500, colle = 2 },
+        }
+        NegoceDonnees = { bareme = { t = time(), regle = { cut = 0.05, taux_24h = 0.6 },
+            [A] = { sell = 10 }, [C] = { sell = 10, u = true }, [E] = { sell = 10, d = 100 }, [G] = { sell = 100, d = 100 } } }
+        mode(true)
+        monde({ { A, 25 }, { C, 3 }, { E, 10 }, { G, 4 } }, { [A] = true, [E] = true, [G] = true })
+        local cases = C_Container.GetContainerNumSlots
+        bouchon(C_Container, "GetContainerNumSlots", function(bag) return bag == 0 and 30 or 0 end) -- 26 cases libres
+        hv(true)
+        coller("NEGOCE2 V=")
+        FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        local prix = { [A] = 80, [C] = 200, [E] = 130, [G] = 50 }
+        for k = 1, 4 do
+            local id = requetes[k]
+            if id == C then reponseObjet(C, { { 200, 1 } }) else reponseMarchandise(id, { { prix[id], 20 } }) end
+            pret()
+        end
+        local f = NegoceMarchandFrame
+        -- la Séance : ce qu'on a hors lot
+        f.Tabs[2]:Click()
+        assertEquals(("%d,%d"):format(E, G), ids(), "hors lot : les objets du barème dans les sacs")
+        assertEquals("|cff9d9d9dau marchand|r", bouton(G):GetText(), "au marchand : l'état sur le bouton " .. table.concat(requetes, ","))
+        assertTrue(not bouton(G):IsEnabled(), "au marchand : pas de clic")
+        assertTrue(bouton(E):GetText():find("Poser 10", 1, true) ~= nil, bouton(E):GetText())
+        bouton(E):Click()
+        assertEquals(1, #poses)
+        assertEquals(10, poses[1][4])
+        assertEquals(130, poses[1][5], "hors lot : aligné sur le moins cher")
+        FireEvent("AUCTION_HOUSE_AUCTION_CREATED", 1)
+        -- les lots en cours
+        f.Tabs[1]:Click()
+        local r = lotsAffiches()
+        local la = r[1].item.id == A and r[1] or r[2]
+        local lc = r[1].item.id == C and r[1] or r[2]
+        assertEquals("Solder 25", texteBouton(la), "lot de 5 jours : solder")
+        assertEquals("|cff9d9d9dgarder|r", texteBouton(lc), "sous le prix d'achat, acheté il y a 1 h : garder")
+        assertTrue(la.item.conseil.texte:find("lot de 5 jours", 1, true) ~= nil, la.item.conseil.texte)
+        lc.cells[#lc.cells]:Click()
+        assertEquals(1, #poses, "garder : le clic ne fait rien")
+        la.cells[#la.cells]:Click()
+        assertEquals(2, #poses)
+        assertEquals(25, poses[2][4])
+        assertEquals(80, poses[2][5], "soldé au moins cher, sous la revente (plancher : le marchand après part et dépôt)")
+        -- sacs pleins (aucune case libre) : le lot gardé, le plus encombrant, se solde pour la place
+        C_Container.GetContainerNumSlots = cases
+        FireEvent("BAG_UPDATE_DELAYED")
+        lc = lotsAffiches()[1].item.id == C and lotsAffiches()[1] or lotsAffiches()[2]
+        assertEquals("Solder 1 / 1", texteBouton(lc), "pour la place")
+        assertTrue(lc.item.conseil.texte:find("pour la place", 1, true) ~= nil, lc.item.conseil.texte)
+    end)
+    NegoceDB.ledger, NegoceDB.owned = journal, nil
     finir()
     assertEquals("ok", ok and "ok" or tostring(err))
 end)
