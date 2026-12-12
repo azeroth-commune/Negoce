@@ -5,7 +5,7 @@
 --   c = Conseils.lot(l, e)       l = { achete, cout, sac, vente, retours, t0, misePrix, revente }
 --   c = Conseils.horsLot(h, e)   h = { tient (dans les sacs), enVente (nos annonces) }
 -- e = { b = la ligne du barème (NegoceDonnees.bareme[id], ou {}), regle = bareme.regle, actuel = le moins cher du moment,
---       now = time(), offre = la quantité en vente (quand poser), niveau = niveau 72 h (facultatif : absent du barème),
+--       now = time(), offre = la quantité en vente (quand poser), niveau = niveau 72 h (sinon celui du barème, b.n72),
 --       place = la séance n'a plus de cases et ce lot encombre (Conseils.pourLaPlace) }
 -- Rend { genre, q, plancher, texte } ; genre : « marchand », « solder », « vendre », « revente », « garder », « juger »
 -- (ces trois-là sans pose : garder, au marchand, à juger), « enVente », « ailleurs » (rien dans les sacs).
@@ -86,12 +86,13 @@ function Conseils.lot(l, e)
       g.creux = true -- ce que la place peut faire solder
       return g
     end
-    if e.niveau and e.niveau < paye then
+    local niveau = e.niveau or b.n72
+    if niveau and niveau < paye then
       return c("solder", ("remettre au niveau du jour : vendre %d à %s %s (niveau 72 h %s sous ton prix d'achat)"):format(sac,
-        p(actuel), Conseils.quandPoser(b, e.offre, now), po(e.niveau)), solde)
+        p(actuel), Conseils.quandPoser(b, e.offre, now), po(niveau)), solde)
     end
-    -- ponytail: le niveau 72 h n'est pas dans le barème : sans lui, on garde (le lot de plus de 4 jours se solde quand même)
-    return c("garder", e.niveau and "garder : le niveau 72 h reste au-dessus de ton prix d'achat" or "garder, cours sous ton prix d'achat : voir la tendance")
+    -- sans niveau 72 h (moins de 24 relevés), on garde : le lot de plus de 4 jours se solde quand même
+    return c("garder", niveau and "garder : le niveau 72 h reste au-dessus de ton prix d'achat" or "garder, cours sous ton prix d'achat : voir la tendance")
   end
   if sac > 0 then
     return c("revente", ("mettre en vente à la revente %s (24 h, %s) : elle attrape les envolées en ton absence"):format(po(l.revente),
