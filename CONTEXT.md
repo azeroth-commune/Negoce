@@ -175,7 +175,7 @@ _Avoid_: snapshot, checkpoint
 Un objet dont les lots disent qu'il en reste plus ou moins que ce que le perso de négoce a vraiment (sacs, banque, courrier, annonces en cours) : le signe que le Journal a raté ou mal noté quelque chose.
 
 **Resynchroniser**:
-Prendre un arrêté neuf, décidé par le joueur dans les options du Négoce (où s'affichent les écarts) : les lots sont fermés, la mise est relevée (l'or, plus ce qu'on a au moins cher du moment) et ce qu'on a passe hors lot. On ne corrige jamais un lot à la main.
+Prendre un arrêté neuf, décidé par le joueur dans les options du Négoce (où s'affichent les écarts) : les lots sont fermés, la mise est relevée (l'or, plus ce qu'on a au moins cher du moment net de la part de l'HV) et ce qu'on a devient des lots de reprise, un par objet, à ce prix (revente : celle du barème, sinon ce prix) ; engagés comme tout lot, seul l'or reste disponible. On ne corrige jamais un lot à la main.
 
 **Mis de côté**:
 L'autre moitié de chaque gain réalisé, retirée du jeu pour de bon.

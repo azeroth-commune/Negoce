@@ -87,7 +87,7 @@ local function op(kind, t, id, qty, money, extra)
 end
 local function achat(t, id, qty, money, seance, extra)
   extra = extra or {}
-  extra.revente, extra.colle = extra.revente or 100, seance
+  extra.revente, extra.seance = extra.revente or 100, seance
   return op("achat_hv", t, id, qty, money, extra)
 end
 local function joindre(...)
@@ -189,10 +189,10 @@ do -- mise à zéro : la perte avale la mise de départ
   local _, c = calcul(perdant, { mise = 150, cote = 0, envoye = 0 })
   assert(c.mise == -70 and c.disponible == 0, "mise à zéro")
 end
-do -- deux collages d'avant #102, deux lots ; deux achats d'une même séance, sur deux collages, un seul lot ; le premier arrêté
+do -- deux séances, deux lots ; deux achats d'une même séance, un seul lot ; le premier arrêté
   local lots = calcul({ achat(100, A, 5, -250, 100), achat(150, A, 5, -260, 140, { revente = 150 }) })
   assert(#lots == 2 and lots[1].revente == 100 and lots[2].revente == 150, "deux lots")
-  lots = calcul({ op("achat_hv", 100, A, 5, -250, { revente = 100, seance = 90, colle = 95 }), op("achat_hv", 150, A, 4, -200, { revente = 100, seance = 90, colle = 140 }) })
+  lots = calcul({ op("achat_hv", 100, A, 5, -250, { revente = 100, seance = 90 }), op("achat_hv", 150, A, 4, -200, { revente = 100, seance = 90 }) })
   assert(#lots == 1 and lots[1].achete == 9 and lots[1].seance == 90, "une séance, un lot (#102)")
   local _, c = Lot.calculer(nil, {})
   assert(c.mise == Lot.PREMIER.mise and c.cote == Lot.PREMIER.cote and c.envoye == Lot.PREMIER.envoye, "le premier arrêté")
@@ -241,8 +241,8 @@ do -- repris par courrier (#103) : 4 objets d'un lot de 10 envoyés à Faelith, 
   local _, _, a2 = Lot.calculer(DEPART, joindre(gagnant, loin), { tout = true })
   assert(#a2.lots == 0 and a2.tous == nil, "l'arrêté reste borné")
   -- les deux repris du 04/12, dans le premier arrêté : leurs lots se ferment aussi en jeu
-  lots = Lot.calculer(nil, { op("achat_hv", 1795807037, 279947, 3, -33297, { revente = 1, colle = 1 }),
-    op("achat_hv", 1795947809, 279952, 4, -46332, { revente = 1, colle = 2 }), op("vente_marchand", 1796419800, 1, 1, 1) })
+  lots = Lot.calculer(nil, { op("achat_hv", 1795807037, 279947, 3, -33297, { revente = 1, seance = 1 }),
+    op("achat_hv", 1795947809, 279952, 4, -46332, { revente = 1, seance = 2 }), op("vente_marchand", 1796419800, 1, 1, 1) })
   assert(#lots == 2 and lots[1].solde and lots[2].solde and lots[1].ventes == 26482 and lots[2].ventes == 44832, "279947 et 279952 fermés")
 end
 print("Négoce : Lot.lua, lots et compte OK")
@@ -297,17 +297,27 @@ do
   assert(#Lot.ecarts(lots, { [A] = 6, [B] = 4 }, DUR) == 0, "rien d'écart")
   -- 1 000 d'or, 6 A à 90 net, 1 B sans prix, 20 de l'objet 5 à 2 ; 600 de mis de côté pas encore envoyés, dans l'or.
   local prix = { [A] = 90, [5] = 2 }
-  local arr = Lot.resynchroniser(c, 500, 1000, { [A] = 6, [B] = 1, [5] = 20 }, function(id) return prix[id] end)
+  local arr = Lot.resynchroniser(c, 500, 1000, { [A] = 6, [B] = 1, [5] = 20 }, function(id) return prix[id] end, DUR,
+    function(id) return id == A and 120 or nil end)
   assert(arr.mise == 1000 - 600 + 540 + 40 and arr.cote == 900 and arr.envoye == 300 and arr.apport == 50, "mise relevée")
+  prix[5] = 1.9 * 0.95 -- le moins cher net de la part de l'HV : du cuivre pas entier
+  local a5 = Lot.resynchroniser(c, 500, 1000, { [5] = 3 }, function(id) return prix[id] end, DUR)
+  assert(a5.mise == 1000 - 600 + 5 and a5.lots[1].cout == 5, "au cuivre inférieur")
+  prix[5] = 2
+  -- Ce qu'on a devient des lots de reprise (vu en jeu le 12/12 : compté hors lot, la mise disponible était gonflée) :
+  -- un par objet qui a une valeur (B sans prix : rien), engagés ; seul l'or (moins le mis de côté non envoyé) est disponible.
   local l2, c2 = Lot.calculer(arr, J)
-  assert(#l2 == 0 and c2.mise == arr.mise and c2.engage == 0, "lots fermés : le Journal d'avant est ignoré")
-  assert(#Lot.ecarts(l2, { [A] = 6, [B] = 1 }, DUR) == 0, "plus d'écart : ce qu'on a est hors lot")
-  local suite = joindre(J, { achat(600, A, 5, -250, 600), op("vente_hv", 700, A, 5, 450) })
+  assert(#l2 == 2 and l2[1].id == A and l2[1].reste == 6 and l2[1].cout == 540 and l2[1].revente == 120 and l2[1].who == DUR
+    and l2[2].id == 5 and l2[2].cout == 40 and l2[2].revente == 2, "les lots de reprise : coût au moins cher, revente du barème sinon ce prix")
+  assert(c2.mise == arr.mise and c2.engage == 540 + 40 and c2.disponible == 1000 - 600, "engagé = le stock, disponible = l'or")
+  assert(#Lot.ecarts(l2, { [A] = 6, [B] = 1, [5] = 20 }, DUR) == 0, "plus d'écart : les lots disent ce qu'on a")
+  local suite = joindre(J, { op("vente_hv", 600, A, 6, 660), achat(650, A, 5, -250, 650), op("vente_hv", 700, A, 5, 450) })
   l2, c2 = Lot.calculer(arr, suite)
-  assert(#l2 == 1 and l2[1].solde and l2[1].resultat == 200 and c2.mise == arr.mise + 100, "la suite fait ses lots")
+  assert(#l2 == 3 and l2[1].solde and l2[1].resultat == 120 and l2[3].solde and l2[3].resultat == 200
+    and c2.mise == arr.mise + 60 + 100 and c2.engage == 40, "vendu au-dessus de son coût, le lot de reprise fait monter la mise")
   local _, _, plie = Lot.calculer(arr, { J[1], J[2] }) -- le Journal qui oublie ses vieilles opérations : l'arrêté reste
   l2 = Lot.calculer(plie, { J[3], J[4] })
-  assert(#l2 == 0 and plie.apres == 500 and plie.mise == arr.mise, "plié, l'arrêté neuf tient")
+  assert(#l2 == 2 and plie.apres == 500 and plie.mise == arr.mise, "plié, l'arrêté neuf tient")
 end
 print("Négoce : écarts et Resynchroniser OK")
 -- Ordres.lua (Negoce#113) : barème + scan + lots + mise + sacs → ordres d'achat classés ; on ne teste que ce qu'il rend.
@@ -555,33 +565,19 @@ assert(#calls == 3 and calls[1] == 20 and calls[3] == 20, "3 piles de 20")
 assert(printed[#printed]:find("60 acheté") and printed[#printed]:find("sacs pleins"), printed[#printed])
 print("Négoce : achat en gros OK")
 
--- Mode marchand (#41, #47) : la ligne de la séance à sections (V= ventes, A= achats), une seule version lue (le reste
--- passe par le simulateur, tests/marchand.lua).
-strtrim = strtrim or function(t) return (t:gsub("^%s+", ""):gsub("%s+$", "")) end
+-- Mode marchand : le plafond de pose vient du barème (pl), sinon de Donnees.lua (l'atelier de Virgile seulement), sinon
+-- du défaut ; sans NegoceDonnees du tout (un copain sans barème), rien ne casse (#117). Le reste passe par le simulateur.
 Enum.AuctionHouseSortOrder = Enum.AuctionHouseSortOrder or { Price = 0 }
 load("Marchand")
-local s = ns.lireLigneMarchand(" NEGOCE2 V=2589:20:150,2592:5:30000 ")
-local o = s.V
-assert(s.A == nil, "pas de section A= : les achats ne sont pas touchés")
-assert(#o == 2 and o[1].id == 2589 and o[1].qte == 20 and o[1].plancher == 150 and o[1].reste == 20 and o[2].plancher == 30000)
-s = ns.lireLigneMarchand("NEGOCE2 V=10413:1:689:62853,2589:2:150")
-assert(s.V[1].plafond == 62853 and s.V[2].plafond == nil and s.V[2].plancher == 150, "V= : plafond facultatif")
-assert(#ns.lireLigneMarchand("NEGOCE2 V=").V == 0, "liste vide : la séance n'a rien à vendre")
-s = ns.lireLigneMarchand("NEGOCE2 S=1796500000 A=2771:7:90:130")
-assert(s.V == nil and #s.A == 1 and s.A[1].id == 2771 and s.A[1].qte == 7 and s.A[1].prixMax == 90 and s.A[1].revente == 130
-  and s.S == 1796500000, "achat : prix max, revente du lot à venir et séance (#102)")
-s = ns.lireLigneMarchand("NEGOCE2 V=2589:1:150 S=7 A=2771:7:90:130,2592:3:400:520")
-assert(#s.V == 1 and #s.A == 2 and s.A[2].prixMax == 400 and s.A[2].revente == 520 and s.S == 7, "les deux sections et la séance")
-s = ns.lireLigneMarchand("NEGOCE2 A= V=2589:1:150")
-assert(#s.A == 0 and #s.V == 1, "A= vide : vide les achats ; ordre des sections libre")
-for _, l in ipairs({ "NEGOCE0 V=1:1:1", "NEGOCE1 V=1:1:1", "NEGOCE1 A=1:1:1", "V=1:1:1", "NEGOCE2 V=1:1", "NEGOCE2 V=1:0:5", "NEGOCE2",
-  "NEGOCE2 A=1:1:1", "NEGOCE2 A=1:1:1:0", "NEGOCE2 V=1:1:1 A=1:0:1:1", "NEGOCE2 A=1:1:1:1 A=2:2:2:2",
-  "NEGOCE2 X=1:1:1", "NEGOCE2 V=1:1:1 tralala",
-  "NEGOCE2 A=2771:7:90:130", "NEGOCE2 S=5", "NEGOCE2 S=5 S=6 A=1:1:1:1", "NEGOCE2 S=x A=1:1:1:1", "NEGOCE2 S= A=1:1:1:1" }) do
-  local r, pourquoi = ns.lireLigneMarchand(l)
-  assert(r == nil and pourquoi, l)
-end
-print("Négoce : ligne du mode marchand OK")
+assert(ns.lireLigneMarchand == nil, "plus de ligne collée (#117)")
+NegoceDonnees = nil
+assert(ns.prixPose(2589, 100, 900) == 300 and ns.enVenteMax(2589) == 1, "sans données : 3 × le plancher, un à la fois")
+NegoceDonnees = { plafond = { [2589] = 500 }, debit = { [2589] = 4 } }
+assert(ns.prixPose(2589, 100, 900) == 500 and ns.enVenteMax(2589) == 4, "Donnees.lua en repli")
+NegoceDonnees.bareme = { [2589] = { pl = 700, d = 6 } }
+assert(ns.prixPose(2589, 100, 900) == 700 and ns.enVenteMax(2589) == 6, "le barème d'abord")
+NegoceDonnees = nil
+print("Négoce : mode marchand sans ligne collée, barème d'abord OK")
 
 -- Surveillance (#83) : l'ajout par id ou par lien, une fois par objet, pour le perso connecté ; le retrait.
 load("Surveillance")
@@ -871,18 +867,12 @@ print("Négoce : achats HV au rappel du socle OK")
 -- revente et son prix max ; les achats d'un même ordre forment un lot ; les ventes de l'objet qui suivent le consomment, le
 -- plus ancien d'abord.
 local LOT1, LOT2 = 7001, 7002
--- Les ordres d'achat viennent du barème et du scan (Ordres.lua, Negoce#113) : collerAchats(« A=id:qté:prix max:revente,… »)
--- pose un barème et un scan dont le calcul rend ces ordres (le scan à 1 pc, autant que la quantité), et une séance commencée
+-- Les ordres d'achat viennent du barème et du scan (Ordres.lua, Negoce#113) : ordreAchat(id, qté, prix max, revente)
+-- pose un barème et un scan dont le calcul rend cet ordre (le scan à 1 pc, autant que la quantité), et une séance commencée
 -- il y a « depuis » secondes.
-local function collerAchats(ligne, depuis)
-  local s = ns.lireLigneMarchand(ligne:gsub("^NEGOCE2 ", "NEGOCE2 S=1 ", 1))
-  local cours = {}
-  NegoceDonnees = { bareme = { t = time(), regle = {} } }
-  for _, o in ipairs(s.A) do
-    NegoceDonnees.bareme[o.id] = { pm = o.prixMax, rv = o.revente, pd = o.qte, d = o.qte }
-    cours[o.id] = { min = 1, qty = o.qte, tiers = { { price = 1, qty = o.qte } } }
-  end
-  AC.remplir{ cours = cours }
+local function ordreAchat(id, q, pm, rv, depuis)
+  NegoceDonnees = { bareme = { t = time(), regle = {}, [id] = { pm = pm, rv = rv, pd = q, d = q } } }
+  AC.remplir{ cours = { [id] = { min = 1, qty = q, tiers = { { price = 1, qty = q } } } } }
   NegoceDB.marchand = NegoceDB.marchand or {}
   NegoceDB.marchand[MOI] = { actif = true, seance = time() - (depuis or 0) }
 end
@@ -894,7 +884,7 @@ local function lot(id)
   return r
 end
 local function vente(kind, id, q) ns.ledgerLog(kind, id, q, 100 * q) end
-collerAchats(("NEGOCE2 A=%d:40:90:130"):format(LOT1))
+ordreAchat(LOT1, 40, 90, 130)
 achatSocle(LOT1, 25, 2000)
 local l = lot(LOT1)
 assert(#l == 1 and l[1].achete == 25 and l[1].reste == 25 and l[1].revente == 130 and l[1].paye == 80 and l[1].t0, "premier achat : un lot")
@@ -911,9 +901,9 @@ achatSocle(LOT1, 2, 180)
 l = lot(LOT1)
 assert(#l == 1 and l[1].achete == 37 and l[1].revente == 130 and l[1].prixMax == 90, "même séance : un seul lot, figé")
 assert(ns.ordreAchat(LOT1) == 130 and select(4, ns.ordreAchat(LOT1)) == 90, "l'ordre reprend le prix max et la revente du lot")
-for _, e in ipairs(NegoceDB.ledger) do if e.id == LOT1 and e.kind == "achat_hv" then assert(e.seance == seance1 and not e.colle, "l'achat porte la séance") end end
+for _, e in ipairs(NegoceDB.ledger) do if e.id == LOT1 and e.kind == "achat_hv" then assert(e.seance == seance1, "l'achat porte la séance") end end
 -- Deuxième séance, une autre revente : un deuxième lot du même objet.
-collerAchats(("NEGOCE2 A=%d:20:95:150"):format(LOT1), 60)
+ordreAchat(LOT1, 20, 95, 150, 60)
 achatSocle(LOT1, 10, 950)
 l = lot(LOT1)
 assert(#l == 2 and l[1].revente == 130 and l[2].revente == 150 and l[2].reste == 10, "deux lots, deux reventes")
@@ -925,11 +915,11 @@ l = lot(LOT1)
 assert(#l == 1 and l[1].revente == 150 and l[1].reste == 7, "tout vendu : fermé ; une vente au marchand consomme aussi")
 vente("vente_hv", LOT1, 20)
 assert(#lot(LOT1) == 0, "plus rien : aucun lot")
--- La séance remplace le plancher d'un lot (#58) : un V= sur son objet, avec sa quantité, partagée du plus ancien au plus récent.
+-- Le plancher d'un lot : sa revente.
 local LOT3 = 7003
-collerAchats(("NEGOCE2 A=%d:20:90:130"):format(LOT3))
+ordreAchat(LOT3, 20, 90, 130)
 achatSocle(LOT3, 20, 1800)
-collerAchats(("NEGOCE2 A=%d:20:95:150"):format(LOT3), 60)
+ordreAchat(LOT3, 20, 95, 150, 60)
 achatSocle(LOT3, 20, 1900)
 local function aVendre(id)
   local r = {}
@@ -937,15 +927,7 @@ local function aVendre(id)
   return r
 end
 l = aVendre(LOT3)
-assert(#l == 2 and l[1].plancher == 130 and l[2].plancher == 150 and not l[1].seance and l[1].reste == 20, "sans V= : la revente")
-NegoceDB.marchand[MOI].ordres = ns.lireLigneMarchand(("NEGOCE2 V=%d:25:100,%d:5:300"):format(LOT3, LOT2)).V
-l = aVendre(LOT3)
-assert(l[1].plancher == 100 and l[1].seance == 100 and l[2].plancher == 100, "V= sur l'objet : plancher remplacé pour ses lots")
-assert(l[1].reste == 20 and l[2].reste == 5 and l[2].lotReste == 20, "la quantité de la séance, du plus ancien au plus récent")
-assert(l[1].revente == 130 and l[2].revente == 150, "la revente notée à l'achat n'est pas touchée")
-NegoceDB.marchand[MOI].ordres = ns.lireLigneMarchand(("NEGOCE2 V=%d:5:300"):format(LOT2)).V
-l = aVendre(LOT3)
-assert(l[1].plancher == 130 and l[2].plancher == 150 and not l[1].seance and l[1].reste == 20, "recollé sans l'objet : la revente")
+assert(#l == 2 and l[1].plancher == 130 and l[2].plancher == 150 and l[1].reste == 20, "la revente")
 -- Nos annonces déjà en vente (relevé de l'onglet Ventes) ôtées de ce qui reste à poser, le plus ancien lot d'abord.
 NegoceDB.owned = { [UnitGUID("player")] = { t = 0, q = { [LOT3] = 25 } } }
 l = aVendre(LOT3)
@@ -957,7 +939,7 @@ print("Négoce : lots en cours OK")
 -- Le Journal oublie ses plus vieilles opérations en les reportant d'abord dans l'arrêté (#101) : mêmes lots, même compte.
 do
   NegoceDB.ledger, NegoceDB.arrete = {
-    { t = 100, who = MOI, kind = "achat_hv", id = LOT1, qty = 10, money = -500, revente = 100, colle = 1 },
+    { t = 100, who = MOI, kind = "achat_hv", id = LOT1, qty = 10, money = -500, revente = 100, seance = 1 },
     { t = 200, who = MOI, kind = "mise_hv", id = LOT1, qty = 10, money = -20 },
     { t = 300, who = MOI, kind = "vente_hv", id = LOT1, qty = 4, money = 400 },
   }, nil

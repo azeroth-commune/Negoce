@@ -13,8 +13,7 @@
 --                      présents à la pose (nos annonces comprises) ; absents sans recherche lisible
 --     achat_hv         acheté à l'HV : inscrit au rappel d'achat confirmé du socle (lot ou objet à l'unité), puis marqué
 --                      par le courrier « Vente gagnée » (mail = true) ; ce courrier inscrit seul un achat que le socle n'a
---                      pas vu (enchère gagnée, socle absent) ; revente + seance : il fait un lot (Lot.lua ; colle, le
---                      collage, avant Negoce#102), pm : le prix max de l'ordre (Negoce#113) ; soi = true : achat pour soi (Surveillance), jamais de lot
+--                      pas vu (enchère gagnée, socle absent) ; revente + seance : il fait un lot (Lot.lua), pm : le prix max de l'ordre (Negoce#113) ; soi = true : achat pour soi (Surveillance), jamais de lot
 --     vente_hv         vendu à l'HV : inscrit dès l'onglet « Ventes » de l'HV (src = "hv", montants estimés), puis
 --                      corrigé par la facture du courrier (mail = true) : money = prix − part de l'HV + dépôt rendu
 --     retour_hv        annonce expirée ou annulée, revenue par courrier (le dépôt est perdu : déjà compté à la mise)

@@ -13,8 +13,7 @@
 --   arrete  l'arrêté après ces opérations : Ledger.lua le passe sur les opérations qu'il va oublier et l'enregistre.
 --   Lot.ecarts et Lot.resynchroniser : les écarts et l'arrêté neuf de l'option Resynchroniser (Negoce#115, en fin de fichier).
 -- Règles (glossaire : Lot) :
---   un achat_hv qui porte une revente (et pas soi) fait partie du lot (objet, séance) ; avant la séance dans la ligne, le
---   collage (colle) tient lieu de séance ;
+--   un achat_hv qui porte une revente (et pas soi) fait partie du lot (objet, séance) ;
 --   les ventes (HV, marchand) du perso qui a acheté le lot le consomment, le plus ancien d'abord, jusqu'à son reste ; un
 --   repris aussi : les objets d'un lot ouvert de l'expéditeur, envoyés par courrier à un autre de mes persos, à la valeur à
 --   l'unité notée sur la lettre par le Journal (sans valeur : au prix payé, résultat nul), pas contre remboursement ; un
@@ -83,7 +82,7 @@ local function appliquer(e, o)
   local k, q, argent = o.kind, o.qty or 0, o.money or 0
   if (o.t or 0) > e.dernier then e.dernier = o.t end
   if k == "achat_hv" and o.revente and not o.soi and o.id then
-    local seance = o.seance or o.colle or 0
+    local seance = o.seance or 0
     local cle, l = o.id .. ":" .. seance, nil
     for _, x in ipairs(e.lots) do if x.cle == cle then l = x end end
     if not l then
@@ -213,13 +212,25 @@ function Lot.ecarts(lots, possede, who)
   return t
 end
 
--- Resynchroniser (glossaire) : l'arrêté neuf à l'instant t, sans lot (ce qu'on a passe hors lot) ; la mise relevée : l'or du
--- perso (argent), plus ce qu'il a (possede) au prix de valeur(id) (le moins cher du moment net de la part de l'HV, nil : 0),
--- moins le mis de côté pas encore envoyé (il est dans l'or) ; mis de côté, envoyé et apports repris du compte.
-function Lot.resynchroniser(compte, t, argent, possede, valeur)
-  local mise = argent - math.max(0, compte.cote - compte.envoye)
-  for id, n in pairs(possede) do mise = mise + n * (valeur(id) or 0) end
-  return { mise = mise, cote = compte.cote, envoye = compte.envoye, apport = compte.apport, dernier = t, apres = t }
+-- Resynchroniser (glossaire) : l'arrêté neuf à l'instant t ; la mise relevée : l'or du perso (argent), plus ce qu'il a
+-- (possede) au prix de valeur(id) (le moins cher du moment net de la part de l'HV, nil : 0), moins le mis de côté pas encore
+-- envoyé (il est dans l'or), au cuivre inférieur ; mis de côté, envoyé et apports repris du compte. Ce qu'il a devient des
+-- lots de reprise (un par objet qui a une valeur, du perso who, séance t) : coût = quantité × valeur, revente = revente(id)
+-- (celle du barème) sinon la valeur ; engagés comme tout lot, l'or seul reste disponible (vu en jeu le 12/12).
+function Lot.resynchroniser(compte, t, argent, possede, valeur, who, revente)
+  local mise, lots = argent - math.max(0, compte.cote - compte.envoye), {}
+  for id, n in pairs(possede) do
+    local v = valeur(id)
+    if v and v > 0 and n > 0 then
+      local cout = math.floor(n * v)
+      mise = mise + cout
+      lots[#lots + 1] = { cle = id .. ":" .. t, id = id, seance = t, who = who, achete = n, reste = n, cout = cout, depots = 0,
+        ventes = 0, vendu = 0, retours = 0, revente = revente and revente(id) or v, t0 = t }
+    end
+  end
+  table.sort(lots, function(a, b) return a.id < b.id end)
+  return { mise = math.floor(mise), cote = compte.cote, envoye = compte.envoye, apport = compte.apport, dernier = t, apres = t,
+    lots = lots, negoce = who }
 end
 
 if ns then ns.Lot = Lot end

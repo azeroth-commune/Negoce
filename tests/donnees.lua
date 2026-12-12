@@ -35,3 +35,28 @@ test("Clé du barème : saisie gardée pour le compte, masquée, l'état à côt
     assertEquals("gardée : /reload pour que l'exécutable la voie", e.etat:GetText())
     NegoceDB.cleBareme, NegoceDonnees_Etat = avant, etat
 end)
+
+-- Un copain n'a pas Donnees.lua (écrit par l'atelier de Virgile seulement) : le barème de Negoce_Donnees seul suffit (#117).
+-- Le chargement est rejoué ici sans NegoceDonnees ; avec le bouchon de Negoce_Donnees dans les racines, c'est aussi le vrai.
+test("sans Donnees.lua, seulement Negoce_Donnees : l'onglet Séance se remplit, aucune erreur (#117)", function()
+    local donnees, bareme, arrete, g = NegoceDonnees, NegoceDonnees_Bareme, NegoceDB.arrete, UnitGUID("player")
+    NegoceDB.marchand = NegoceDB.marchand or {}
+    local avant = NegoceDB.marchand[g]
+    local ok, err = pcall(function()
+        NegoceDonnees, NegoceDonnees_Bareme = nil, { t = time(), regle = {}, [2589] = { pm = 90, rv = 1800, pd = 5, d = 5 } }
+        FireEvent("ADDON_LOADED", "Negoce")
+        assertEquals(nil, NegoceDonnees.plafond, "rien de Donnees.lua")
+        NegoceDB.arrete = { mise = 10000000, cote = 0, envoye = 0 }
+        AzerothCommuneTest.remplir{ cours = { [2589] = { min = 1, qty = 5, tiers = { { price = 1, qty = 5 } } } } }
+        NegoceDB.marchand[g] = { actif = true }
+        FireEvent("AUCTION_HOUSE_SHOW")
+        local f, vu = NegoceMarchandFrame, false
+        for _, l in ipairs(f.lignes) do if l:IsShown() and l.id == 2589 then vu = true end end
+        assertTrue(f.vueSeance:IsShown(), "l'HV s'ouvre sur la Séance")
+        assertTrue(vu, "l'ordre d'achat du barème")
+        assertEquals("Séance 0 min", f.Tabs[2]:GetText())
+    end)
+    FireEvent("AUCTION_HOUSE_CLOSED")
+    NegoceDonnees, NegoceDonnees_Bareme, NegoceDB.arrete, NegoceDB.marchand[g] = donnees, bareme, arrete, avant
+    assertEquals("ok", ok and "ok" or tostring(err))
+end)
