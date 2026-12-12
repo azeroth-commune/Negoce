@@ -93,7 +93,7 @@ Pour chaque marchandise, ce que le marché dit sur des jours et qui vaut pour to
 _Avoid_: candidats (une liste d'affaires est périmée avant d'arriver), règles
 
 **Lot**:
-Les unités d'un objet achetées à l'HV pour l'ordre d'achat d'une séance : un objet et une séance font un lot, chaque achat confirmé en jeu le fait grossir, jusqu'à la quantité de l'ordre, et il garde la revente que l'ordre a fixée : jamais vendues au-dessous. Les données du jeu font foi : un clic dont l'achat ne passe pas n'en fait pas partie. Les ventes de cet objet qui suivent, à l'HV ou au marchand, le consomment (le plus ancien lot d'abord, jusqu'à sa quantité), comme ce qui en est repris ; tout parti, il est fermé. Son résultat : ce que rapportent ces ventes, moins l'achat et les dépôts. Seul le résultat d'un lot fait bouger la mise.
+Les unités d'un objet achetées à l'HV pour l'ordre d'achat d'une séance : un objet et une séance font un lot, chaque achat confirmé en jeu le fait grossir, jusqu'à la quantité de l'ordre, et il garde la revente que l'ordre a fixée : jamais vendues au-dessous. Les données du jeu font foi : un clic dont l'achat ne passe pas n'en fait pas partie. Les ventes de cet objet qui suivent, à l'HV ou au marchand, le consomment (le plus ancien lot d'abord, jusqu'à sa quantité), comme ce qui en est repris ; tout parti, il est fermé. Son résultat : ce que rapportent ces ventes, moins l'achat et les dépôts. Seuls le résultat d'un lot et les apports font bouger la mise.
 
 **Repris**:
 Des unités d'un lot envoyées par courrier à un autre de mes persos (pour ses métiers) : elles sortent du lot comme vendues, au moins cher du moment net de la part de l'HV, payées sur le mis de côté. C'est l'envoi qui le dit, pas une décision à part.
@@ -165,7 +165,7 @@ L'or que les ordres peuvent engager, ce que le joueur peut se permettre de perdr
 _Avoid_: capital, fond de roulement
 
 **Apport**:
-De l'or que le joueur fait passer du mis de côté (encore sur le perso de négoce) à la mise, pour acheter plus de lots : sa décision, par `/negoce apport N` (négatif : l'inverse), noté au Journal et rejoué comme les autres opérations. Pas un gain : la mise de départ plus les apports, c'est ce que la mise doit au joueur.
+De l'or que le joueur fait passer du mis de côté (encore sur le perso de négoce) à la mise, pour acheter plus de lots : sa décision, par `/negoce apport N` (négatif : l'inverse), noté au Journal et rejoué comme les autres opérations. Une vente hors lot du perso de négoce (à l'HV ou au marchand : une fabrication, une récolte, ce qu'aucun lot ouvert ne consomme) est aussi un apport, aussitôt : son produit net (moins la part de l'HV et le dépôt perdu, comme pour un lot) ; vendue en partie par des lots, seule la part hors lot, au prorata des unités. Les ventes des autres persos ne touchent pas la mise. Pas un gain : la mise de départ plus les apports, c'est ce que la mise doit au joueur.
 
 **Arrêté**:
 L'état de la mise à un instant passé : mise, mis de côté, or déjà envoyé et lots encore ouverts. Le Journal ne gardant que ses dernières opérations, celles qu'il oublie y sont d'abord reportées ; la mise d'aujourd'hui, c'est l'arrêté plus les opérations qui suivent, en jeu comme hors du jeu.
@@ -178,7 +178,7 @@ Un objet dont les lots disent qu'il en reste plus ou moins que ce que le perso d
 Prendre un arrêté neuf, décidé par le joueur dans les options du Négoce (où s'affichent les écarts) : les lots sont fermés, la mise est relevée (l'or, plus la valeur des lots de reprise) : ce qu'on a d'un objet qui a un lot ouvert devient un lot de reprise, un par objet, au moins cher du moment net de la part de l'HV (revente : celle du barème, sinon ce prix) ; engagés comme tout lot, seul l'or reste disponible. Ce qu'on a sans lot ouvert (jamais acheté pour le négoce : un plan gardé, la nourriture, le minerai…) reste hors lot et n'entre pas dans la mise. Le mis de côté pas encore envoyé est effacé : on repart de zéro. On ne corrige jamais un lot à la main.
 
 **Mis de côté**:
-L'autre moitié de chaque gain réalisé, retirée du jeu pour de bon.
+L'autre moitié de chaque gain réalisé, retirée du jeu pour de bon. Un envoi d'or du perso de négoce à un de mes persos qui dépasse le mis de côté en attente (pas encore envoyé) est un retrait : l'excès baisse la mise, comme un apport négatif.
 _Avoid_: réserve (le fond de roulement de Mécréant)
 
 ### La Surveillance
