@@ -399,33 +399,109 @@ function ns.jaugeOffre(id)
   t[#t + 1] = p > 1 and "|cffff6060>|r" or " "
   return table.concat(t)
 end
--- L'histogramme de la courbe : un cadre attaché à la bulle, réutilisé, caché quand la bulle se cache.
-local COURBE_H, COURBE_L = 26, 5
+-- Le graphique de l'offre (#111) dans un cadre : une barre par heure (couleur : position entre étiage et crue), le prix le
+-- plus bas en points (o.prix), l'heure sous une barre sur `o.pas`, l'étiage et la crue en traits (o.traits). Hauteur des
+-- barres : o.echelle = "quantite" (la plus grande offre vue = plein) ou, par défaut, la position (0 à l'étiage, plein à la crue).
+local function etiquette(cadre, k, police)
+  cadre.textes = cadre.textes or {}
+  local t = cadre.textes[k] or cadre:CreateFontString(nil, "OVERLAY", police)
+  cadre.textes[k] = t
+  t:Show()
+  return t
+end
+local function texture(cadre, liste, k, couche)
+  cadre[liste] = cadre[liste] or {}
+  local x = cadre[liste][k] or cadre:CreateTexture(nil, couche or "ARTWORK")
+  cadre[liste][k] = x
+  x:ClearAllPoints()
+  x:Show()
+  return x
+end
+local function cacherDes(t, n) for k = n + 1, #(t or {}) do t[k]:Hide() end end
+function ns.grapheOffre(cadre, e, cb, o)
+  local L, H, n = o.L, o.H, #cb.q
+  local haut = 1
+  for _, q in ipairs(cb.q) do haut = math.max(haut, q) end
+  haut = math.max(haut, e.c) * 1.05
+  local function y(q) return o.echelle == "quantite" and q / haut or math.max(0, math.min(1, position(e, q))) end
+  for k, q in ipairs(cb.q) do
+    local b, x = texture(cadre, "barres", k), math.max(0, math.min(1, position(e, q)))
+    b:SetPoint("BOTTOMLEFT", (k - 1) * L, 0)
+    b:SetSize(L - 1, 2 + math.floor(y(q) * (H - 2) + 0.5))
+    if x <= 1 / 3 then b:SetColorTexture(0.25, 0.78, 0.25) elseif x >= 2 / 3 then b:SetColorTexture(0.86, 0.27, 0.27)
+    else b:SetColorTexture(0.82, 0.75, 0.24) end
+  end
+  cacherDes(cadre.barres, n)
+  local nt = 0
+  if o.pas then
+    for k = 1, n, o.pas do
+      nt = nt + 1
+      local t = etiquette(cadre, nt, o.police or "GameFontDisableSmall")
+      t:ClearAllPoints()
+      t:SetPoint("TOP", cadre, "BOTTOMLEFT", (k - 0.5) * L, -1)
+      t:SetText(date("%Hh", cb.t - (n - k) * 3600))
+      t:SetTextColor(0.7, 0.7, 0.7)
+    end
+  end
+  local np = 0
+  if o.prix and cb.p then
+    local pmin, pmax
+    for _, v in ipairs(cb.p) do if v > 0 then pmin, pmax = math.min(pmin or v, v), math.max(pmax or v, v) end end
+    for k, v in ipairs(cb.p) do
+      if v > 0 then
+        np = np + 1
+        local d = texture(cadre, "points", np, "OVERLAY")
+        d:SetColorTexture(1, 0.85, 0.3)
+        d:SetSize(4, 4)
+        d:SetPoint("CENTER", cadre, "BOTTOMLEFT", (k - 0.5) * L, (pmax > pmin and (v - pmin) / (pmax - pmin) or 0.5) * (H - 6) + 3)
+      end
+    end
+    if pmin then
+      for _, v in ipairs({ { pmax, H - 10 }, { pmin, 0 } }) do
+        nt = nt + 1
+        local t = etiquette(cadre, nt, "GameFontHighlightSmall")
+        t:ClearAllPoints()
+        t:SetPoint("BOTTOMLEFT", cadre, "BOTTOMLEFT", n * L + 6, v[2])
+        t:SetText(lib.ArgentCourt(v[1]))
+        t:SetTextColor(1, 0.85, 0.3)
+      end
+    end
+  end
+  cacherDes(cadre.points, np)
+  local nl = 0
+  if o.traits and o.echelle == "quantite" then
+    for _, v in ipairs({ { e.e, "étiage %d", 0.25, 0.78, 0.25 }, { e.c, "crue %d", 0.86, 0.27, 0.27 } }) do
+      nl = nl + 1
+      local h = v[1] / haut * (H - 2)
+      local l = texture(cadre, "traits", nl, "OVERLAY")
+      l:SetColorTexture(v[3], v[4], v[5], 0.8)
+      l:SetSize(n * L, 1)
+      l:SetPoint("BOTTOMLEFT", 0, h)
+      nt = nt + 1
+      local t = etiquette(cadre, nt, "GameFontHighlightSmall")
+      t:ClearAllPoints()
+      t:SetPoint("RIGHT", cadre, "BOTTOMLEFT", -4, h)
+      t:SetText(v[2]:format(v[1]))
+      t:SetTextColor(v[3], v[4], v[5])
+    end
+  end
+  cacherDes(cadre.traits, nl)
+  cacherDes(cadre.textes, nt)
+end
+-- Dans la bulle : le petit graphique au bas, sur trois lignes réservées, l'heure toutes les 6 barres.
 local courbe
-function ns.dessinerCourbe(tip, e, qs)
+function ns.dessinerCourbe(tip, e, cb)
   if not courbe then
     courbe = CreateFrame("Frame", nil, tip)
-    courbe.barres = {}
     tip:HookScript("OnHide", function() courbe:Hide() end)
     tip:HookScript("OnTooltipCleared", function() courbe:Hide() end)
   end
   courbe:SetParent(tip)
   courbe:SetFrameLevel(tip:GetFrameLevel() + 2)
   courbe:ClearAllPoints()
-  courbe:SetPoint("BOTTOMLEFT", tip, "BOTTOMLEFT", 10, 9)
-  courbe:SetSize(#qs * COURBE_L, COURBE_H)
-  for k, q in ipairs(qs) do
-    local b = courbe.barres[k] or courbe:CreateTexture(nil, "ARTWORK")
-    courbe.barres[k] = b
-    local x = math.max(0, math.min(1, position(e, q)))
-    b:ClearAllPoints()
-    b:SetPoint("BOTTOMLEFT", (k - 1) * COURBE_L, 0)
-    b:SetSize(COURBE_L - 1, 3 + math.floor(x * (COURBE_H - 3) + 0.5))
-    if x <= 1 / 3 then b:SetColorTexture(0.25, 0.78, 0.25) elseif x >= 2 / 3 then b:SetColorTexture(0.86, 0.27, 0.27)
-    else b:SetColorTexture(0.82, 0.75, 0.24) end
-    b:Show()
-  end
-  for k = #qs + 1, #courbe.barres do courbe.barres[k]:Hide() end
+  courbe:SetPoint("BOTTOMLEFT", tip, "BOTTOMLEFT", 10, 22)
+  courbe:SetSize(#cb.q * 5, 26)
+  ns.grapheOffre(courbe, e, cb, { L = 5, H = 26, pas = 6 })
   courbe:Show()
 end
 -- La courbe (#111) : l'offre heure par heure des 24 dernières heures (Bourselourde, au /reload), en histogramme :
@@ -435,10 +511,45 @@ end
 function ns.courbeOffre(id, tip)
   local e, cb = etiageDe(id), NegoceDonnees and NegoceDonnees.courbe and NegoceDonnees.courbe[id]
   if not (e and cb and cb.q and #cb.q >= 2) then return end
-  tip:AddLine(("Offre heure par heure, %d h jusqu'à %s (vert : étiage, rouge : crue) :"):format(#cb.q, date("%Hh", cb.t)), 0.8, 0.8, 0.8)
+  tip:AddLine(("Offre heure par heure, %d h jusqu'à %s (vert : étiage, rouge : crue ; clic : le détail) :"):format(#cb.q, date("%Hh", cb.t)), 0.8, 0.8, 0.8)
   tip:AddLine(" ")
   tip:AddLine(" ")
-  ns.dessinerCourbe(tip, e, cb.q)
+  tip:AddLine(" ")
+  ns.dessinerCourbe(tip, e, cb)
+end
+-- Le détail de l'offre d'un objet (clic sur sa ligne) : le grand graphique des 24 h, offre en barres à l'échelle, prix le
+-- plus bas en points, étiage et crue en traits, l'heure toutes les 3 barres.
+local detail
+function ns.detailOffre(id)
+  local e, cb = etiageDe(id), NegoceDonnees and NegoceDonnees.courbe and NegoceDonnees.courbe[id]
+  if not (e and cb and cb.q and #cb.q >= 2) then
+    return print(("Négoce : pas de courbe de l'offre pour %s (objet hors lots, ou sans étiage connu)."):format(ns.nomObjet(id)))
+  end
+  if not detail then
+    detail = lib.Fenetre("NegoceOffreFrame", "Offre", 560, 250, { redimensionnable = false })
+    detail.graphe = CreateFrame("Frame", nil, detail)
+    detail.graphe:SetPoint("TOPLEFT", 84, -64)
+    detail.graphe:SetSize(24 * 16, 130)
+    detail.texte = detail:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    detail.texte:SetPoint("TOPLEFT", 16, -30)
+    detail.texte:SetPoint("RIGHT", -16, 0)
+    detail.texte:SetJustifyH("LEFT")
+    detail.legende = detail:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    detail.legende:SetPoint("BOTTOMLEFT", 16, 12)
+    detail.legende:SetPoint("RIGHT", -16, 0)
+    detail.legende:SetJustifyH("LEFT")
+    detail.legende:SetText("Barres : l'offre (vert près de l'étiage, rouge près de la crue). Points jaunes : le prix le plus bas. À droite, la dernière heure.")
+  end
+  detail:SetTitle(ns.nomObjet(id))
+  local der = ns.offre(id)
+  detail.texte:SetText(("Offre heure par heure jusqu'à %s (Bourselourde) ; étiage habituel %d vers %dh, crue %d%s."):format(
+    date("%Hh", cb.t), e.e, e.h, e.c, der and (" ; maintenant %d en vente"):format(der.q) or ""))
+  local L = math.floor(24 * 16 / #cb.q)
+  detail.graphe:SetSize(#cb.q * L, 130)
+  ns.grapheOffre(detail.graphe, e, cb, { L = L, H = 130, pas = 3, prix = true, traits = true, echelle = "quantite", police = "GameFontHighlightSmall" })
+  detail:ClearAllPoints()
+  if f and f:IsShown() then detail:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -36) else detail:SetPoint("CENTER") end
+  detail:Show()
 end
 -- Les lignes de bulle de l'offre : quantité, notre part, étiage et crue, relevé de référence.
 function ns.bulleOffre(id, tip)
@@ -810,7 +921,10 @@ local function nouvelleLigne()
   l.objet:SetPoint("LEFT")
   l.objet:SetSize(L_OBJET, HAUT)
   l.objet:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  l.objet:SetScript("OnClick", function(self) HandleModifiedItemClick(lienObjet(self:GetParent().ordre.id)) end)
+  l.objet:SetScript("OnClick", function(self, bouton)
+    local o = self:GetParent().ordre
+    if not HandleModifiedItemClick(lienObjet(o.id)) and bouton == "LeftButton" and not o.prixMax then ns.detailOffre(o.id) end
+  end)
   l.objet:SetScript("OnEnter", bulleObjet)
   l.objet:SetScript("OnLeave", function() GameTooltip:Hide() end)
   l.objet:SetHighlightTexture("Interface\\Buttons\\WHITE8x8")
@@ -1173,7 +1287,9 @@ local function construire()
   local largeur
   f.lots, largeur = lib.Tableau(f.vueLots, COLS_LOTS, { store = NegoceDB.sort, name = "marchand_lots", sort = "ecart",
     bottom = 40, rowH = 22, tooltip = bulleLot,
-    onClick = function(o) HandleModifiedItemClick(lienObjet(o.id)) end })
+    onClick = function(o, bouton)
+      if not HandleModifiedItemClick(lienObjet(o.id)) and bouton == "LeftButton" then ns.detailOffre(o.id) end
+    end })
   f:SetWidth(math.max(f:GetWidth(), largeur + 50))
   -- ⟳ : relève à nouveau le moins cher de chaque lot (une recherche par objet, pas le scan de l'HV).
   f.relever = CreateFrame("Button", nil, f.vueLots, "RefreshButtonTemplate")
