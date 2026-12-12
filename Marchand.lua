@@ -399,6 +399,47 @@ function ns.jaugeOffre(id)
   t[#t + 1] = p > 1 and "|cffff6060>|r" or " "
   return table.concat(t)
 end
+-- L'histogramme de la courbe : un cadre attaché à la bulle, réutilisé, caché quand la bulle se cache.
+local COURBE_H, COURBE_L = 26, 5
+local courbe
+function ns.dessinerCourbe(tip, e, qs)
+  if not courbe then
+    courbe = CreateFrame("Frame", nil, tip)
+    courbe.barres = {}
+    tip:HookScript("OnHide", function() courbe:Hide() end)
+    tip:HookScript("OnTooltipCleared", function() courbe:Hide() end)
+  end
+  courbe:SetParent(tip)
+  courbe:SetFrameLevel(tip:GetFrameLevel() + 2)
+  courbe:ClearAllPoints()
+  courbe:SetPoint("BOTTOMLEFT", tip, "BOTTOMLEFT", 10, 9)
+  courbe:SetSize(#qs * COURBE_L, COURBE_H)
+  for k, q in ipairs(qs) do
+    local b = courbe.barres[k] or courbe:CreateTexture(nil, "ARTWORK")
+    courbe.barres[k] = b
+    local x = math.max(0, math.min(1, position(e, q)))
+    b:ClearAllPoints()
+    b:SetPoint("BOTTOMLEFT", (k - 1) * COURBE_L, 0)
+    b:SetSize(COURBE_L - 1, 3 + math.floor(x * (COURBE_H - 3) + 0.5))
+    if x <= 1 / 3 then b:SetColorTexture(0.25, 0.78, 0.25) elseif x >= 2 / 3 then b:SetColorTexture(0.86, 0.27, 0.27)
+    else b:SetColorTexture(0.82, 0.75, 0.24) end
+    b:Show()
+  end
+  for k = #qs + 1, #courbe.barres do courbe.barres[k]:Hide() end
+  courbe:Show()
+end
+-- La courbe (#111) : l'offre heure par heure des 24 dernières heures (Bourselourde, au /reload), en histogramme :
+-- une barre par heure, haute et rouge vers la crue, basse et verte vers l'étiage. Un vrai cadre posé au bas de la bulle
+-- sur deux lignes réservées (des textures en ligne sont centrées sur la ligne : test en jeu du 12/12) ; donc appelée en
+-- dernier, une fois toutes les lignes de la bulle écrites.
+function ns.courbeOffre(id, tip)
+  local e, cb = etiageDe(id), NegoceDonnees and NegoceDonnees.courbe and NegoceDonnees.courbe[id]
+  if not (e and cb and cb.q and #cb.q >= 2) then return end
+  tip:AddLine(("Offre heure par heure, %d h jusqu'à %s (vert : étiage, rouge : crue) :"):format(#cb.q, date("%Hh", cb.t)), 0.8, 0.8, 0.8)
+  tip:AddLine(" ")
+  tip:AddLine(" ")
+  ns.dessinerCourbe(tip, e, cb.q)
+end
 -- Les lignes de bulle de l'offre : quantité, notre part, étiage et crue, relevé de référence.
 function ns.bulleOffre(id, tip)
   local der, ref = ns.offre(id)
@@ -412,20 +453,6 @@ function ns.bulleOffre(id, tip)
       p < 0 and "sous l'étiage, le meilleur moment pour poser" or p > 1 and "au-dessus de la crue : attendre (afflux ?)"
       or p <= 1 / 3 and "près de l'étiage : poser" or p >= 2 / 3 and "près de la crue : attendre l'étiage"
       or "entre les deux : l'évolution dit si l'étiage approche"), 1, 1, 1, true)
-    -- La courbe (#111) : l'offre heure par heure des 24 dernières heures (Bourselourde, au /reload), un bloc par heure,
-    -- vert près de l'étiage, jaune entre les deux, rouge près de la crue. Même hauteur pour tous : le jeu centre une
-    -- texture en ligne sur la ligne, des hauteurs différentes ne s'alignent pas par le bas (test en jeu du 12/12).
-    local cb = NegoceDonnees.courbe and NegoceDonnees.courbe[id]
-    if cb and cb.q and #cb.q >= 2 then
-      local t = {}
-      for _, q in ipairs(cb.q) do
-        local x = position(e, q)
-        local c = x <= 1 / 3 and { 64, 200, 64 } or x >= 2 / 3 and { 220, 70, 70 } or { 210, 190, 60 }
-        t[#t + 1] = ("|TInterface\\Buttons\\WHITE8x8:12:4:0:0:8:8:0:8:0:8:%d:%d:%d|t"):format(c[1], c[2], c[3])
-      end
-      tip:AddLine(("Offre heure par heure, %d h jusqu'à %s (vert : étiage, rouge : crue) :"):format(#cb.q, date("%Hh", cb.t)), 0.8, 0.8, 0.8)
-      tip:AddLine(table.concat(t, " "))
-    end
   end
 end
 local function surReponse(id, m)
@@ -770,7 +797,7 @@ local function bulleObjet(self)
   GameTooltip:AddLine(" ")
   GameTooltip:AddLine(o.prixMax and ("Ordre de la séance : %d à acheter, jamais au-dessus de %s"):format(o.reste, lib.Argent(o.prixMax))
     or ("Ordre de la séance : %d à vendre, jamais sous %s"):format(o.reste, lib.Argent(o.plancher)), 1, 0.82, 0, true)
-  if not o.prixMax then ns.bulleOffre(o.id, GameTooltip) end
+  if not o.prixMax then ns.bulleOffre(o.id, GameTooltip); ns.courbeOffre(o.id, GameTooltip) end
   GameTooltip:Show()
 end
 
@@ -1029,6 +1056,7 @@ local function bulleLot(o, tip)
     tip:AddLine(("Revente %s, séance : %s (%d à poser pour cette séance)."):format(lib.Argent(o.revente), lib.Argent(o.seance),
       o.reste), 1, 0.6, 0.2, true)
   end
+  ns.courbeOffre(o.id, tip)
 end
 
 -- L'onglet Surveillance (Negoce#83) : une ligne par objet surveillé, ses propres boutons, rien des lots ni des ordres.
