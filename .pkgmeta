@@ -1,0 +1,12 @@
+package-as: Negoce
+ignore:
+  - tests
+  - check.lua
+  - client
+  - docs
+  - CLAUDE.md
+  - CONTEXT.md
+  - .claude
+  - Donnees.lua
+required-dependencies:
+  - azeroth-commune
