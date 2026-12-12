@@ -1415,7 +1415,41 @@ function ns.basculerMarchand()
   placer()
 end
 
--- La case des options (champ reglages de lib.Regrouper, posée une fois à l'entrée en jeu).
+-- Ce que le perso connecté a vraiment, par objet : sacs, banque et courrier (lib.Inventaire), plus ses annonces en cours
+-- (dernier relevé de l'onglet Ventes de l'HV, NegoceDB.owned).
+local function possede()
+  local q, vu = {}, NegoceDB.owned and NegoceDB.owned[UnitGUID("player")]
+  for id, o in pairs(lib.Inventaire()) do q[id] = o.sacs + o.banque + o.courrier end
+  for id, n in pairs(vu and vu.q or {}) do q[id] = (q[id] or 0) + n end
+  return q
+end
+-- Les écarts du perso connecté (Lot.ecarts, Negoce#115).
+function ns.ecarts() return ns.Lot.ecarts((ns.calculerLots()), possede(), UnitGUID("player")) end
+-- Resynchroniser (Negoce#115, glossaire) : l'arrêté neuf, sur le perso de négoce ; ce qu'il a compté au moins cher du dernier
+-- scan net de la part de l'HV, comme un repris.
+function ns.resynchroniser()
+  local _, c = ns.calculerLots()
+  NegoceDB.arrete = ns.Lot.resynchroniser(c, time(), GetMoney(), possede(), function(id)
+    local x = lib.Cours(id)
+    return x and x.min and math.floor(x.min * 0.95)
+  end)
+  print(("Négoce : resynchronisé, lots fermés ; mise relevée à %s."):format(lib.Argent(NegoceDB.arrete.mise)))
+end
+
+-- Les réglages des options (champ reglages de lib.Regrouper, posés une fois à l'entrée en jeu) : la case du mode marchand, et
+-- Resynchroniser, avec le nombre d'écarts sur le bouton (recompté à chaque affichage ; le détail dans sa bulle).
+local resync
+local function majResync()
+  if not actif() then resync:SetText("Resynchroniser : sur le perso de négoce"); return resync:Disable() end
+  local n = #ns.ecarts()
+  resync:SetText(("Resynchroniser (%d écart%s)"):format(n, n > 1 and "s" or ""))
+  resync:Enable()
+end
+StaticPopupDialogs.NEGOCE_RESYNCHRONISER = {
+  text = "Resynchroniser : les lots sont fermés, la mise est relevée (ton or, plus ce que tu as au moins cher du moment) et ce que tu as passe hors lot.",
+  button1 = "Resynchroniser", button2 = CANCEL or "Annuler", timeout = 0, whileDead = true, hideOnEscape = true,
+  OnAccept = function() ns.resynchroniser(); majResync() end,
+}
 function ns.reglagesMarchand(page, ancre)
   case = CreateFrame("CheckButton", "NegoceCaseMarchand", page, "UICheckButtonTemplate")
   case:SetSize(26, 26)
@@ -1426,7 +1460,21 @@ function ns.reglagesMarchand(page, ancre)
   case:SetChecked(actif())
   case:SetScript("OnClick", function(self)
     if (self:GetChecked() and true or false) ~= actif() then ns.basculerMarchand() end
+    majResync()
   end)
+  resync = CreateFrame("Button", "NegoceResynchroniser", page, "UIPanelButtonTemplate")
+  resync:SetSize(260, 24)
+  resync:SetPoint("TOPLEFT", case, "BOTTOMLEFT", 0, -10)
+  resync:SetScript("OnShow", majResync)
+  resync:SetScript("OnClick", function() StaticPopup_Show("NEGOCE_RESYNCHRONISER") end)
+  resync:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText("Écarts : ce que les lots disent qu'il reste / ce que tu as")
+    for _, e in ipairs(actif() and ns.ecarts() or {}) do GameTooltip:AddLine(("%s : %d / %d"):format(ns.nomObjet(e.id), e.lots, e.a), 1, 1, 1) end
+    GameTooltip:Show()
+  end)
+  resync:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  majResync()
 end
 
 local ev = CreateFrame("Frame")

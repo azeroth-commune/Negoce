@@ -13,6 +13,7 @@ end
 Enum = { BagIndex = {} }
 C_Container, C_AuctionHouse, C_Item, C_Map = {}, {}, {}, {}
 C_Item.GetItemInfo = noop -- pas en cache : le socle rempli par l'adapter répond
+GetCoinTextureString = function(c) return tostring(c) end -- montants du socle (lib.Argent)
 GetRealmName, UnitFactionGroup = function() return "Belegard" end, function() return "Alliance" end
 GetNormalizedRealmName = function() return "Belegard" end
 local MOI = "Player-1-0000BE1E"
@@ -260,6 +261,32 @@ do
 end
 print("Négoce : arrêté, toute coupe = le Journal entier OK")
 
+-- Écarts et Resynchroniser (#115) : les lots ouverts de Durgan contre ce qu'il a ; l'arrêté neuf ferme les lots, relève la
+-- mise, et Lot.calculer repart de lui (le Journal d'avant ignoré, la suite comptée).
+do
+  local J = { achat(100, A, 10, -500, 100), achat(200, B, 4, -400, 200), op("vente_hv", 300, A, 4, 400),
+    achat(400, X, 2, -100, 400, { who = FAE }) }
+  local lots, c = Lot.calculer({ mise = 10000, cote = 900, envoye = 300, apport = 50 }, J)
+  local e = Lot.ecarts(lots, { [A] = 6, [B] = 1, [5] = 20 }, DUR) -- A juste ; B : 4 dits, 1 vu ; 5 hors lot ; X : à Faelith
+  assert(#e == 1 and e[1].id == B and e[1].lots == 4 and e[1].a == 1, "un écart : B")
+  assert(#Lot.ecarts(lots, { [A] = 7, [B] = 4 }, DUR) == 1, "en avoir plus que les lots : un écart aussi")
+  assert(#Lot.ecarts(lots, { [A] = 6, [B] = 4 }, DUR) == 0, "rien d'écart")
+  -- 1 000 d'or, 6 A à 90 net, 1 B sans prix, 20 de l'objet 5 à 2 ; 600 de mis de côté pas encore envoyés, dans l'or.
+  local prix = { [A] = 90, [5] = 2 }
+  local arr = Lot.resynchroniser(c, 500, 1000, { [A] = 6, [B] = 1, [5] = 20 }, function(id) return prix[id] end)
+  assert(arr.mise == 1000 - 600 + 540 + 40 and arr.cote == 900 and arr.envoye == 300 and arr.apport == 50, "mise relevée")
+  local l2, c2 = Lot.calculer(arr, J)
+  assert(#l2 == 0 and c2.mise == arr.mise and c2.engage == 0, "lots fermés : le Journal d'avant est ignoré")
+  assert(#Lot.ecarts(l2, { [A] = 6, [B] = 1 }, DUR) == 0, "plus d'écart : ce qu'on a est hors lot")
+  local suite = joindre(J, { achat(600, A, 5, -250, 600), op("vente_hv", 700, A, 5, 450) })
+  l2, c2 = Lot.calculer(arr, suite)
+  assert(#l2 == 1 and l2[1].solde and l2[1].resultat == 200 and c2.mise == arr.mise + 100, "la suite fait ses lots")
+  local _, _, plie = Lot.calculer(arr, { J[1], J[2] }) -- le Journal qui oublie ses vieilles opérations : l'arrêté reste
+  l2 = Lot.calculer(plie, { J[3], J[4] })
+  assert(#l2 == 0 and plie.apres == 500 and plie.mise == arr.mise, "plié, l'arrêté neuf tient")
+end
+print("Négoce : écarts et Resynchroniser OK")
+
 -- Journal : bilan par objet (achat chez le marchand, mise en vente, vente lue dans le courrier).
 C_Container, C_AuctionHouse = C_Container or {}, C_AuctionHouse or {}
 load("Ledger")
@@ -386,7 +413,7 @@ assert(#s.V == 1 and #s.A == 2 and s.A[2].prixMax == 400 and s.A[2].revente == 5
 s = ns.lireLigneMarchand("NEGOCE2 A= V=2589:1:150")
 assert(#s.A == 0 and #s.V == 1, "A= vide : vide les achats ; ordre des sections libre")
 for _, l in ipairs({ "NEGOCE0 V=1:1:1", "NEGOCE1 V=1:1:1", "NEGOCE1 A=1:1:1", "V=1:1:1", "NEGOCE2 V=1:1", "NEGOCE2 V=1:0:5", "NEGOCE2",
-  "NEGOCE2 A=1:1:1", "NEGOCE2 V=1:1:1:1", "NEGOCE2 A=1:1:1:0", "NEGOCE2 V=1:1:1 A=1:0:1:1", "NEGOCE2 A=1:1:1:1 A=2:2:2:2",
+  "NEGOCE2 A=1:1:1", "NEGOCE2 A=1:1:1:0", "NEGOCE2 V=1:1:1 A=1:0:1:1", "NEGOCE2 A=1:1:1:1 A=2:2:2:2",
   "NEGOCE2 X=1:1:1", "NEGOCE2 V=1:1:1 tralala",
   "NEGOCE2 A=2771:7:90:130", "NEGOCE2 S=5", "NEGOCE2 S=5 S=6 A=1:1:1:1", "NEGOCE2 S=x A=1:1:1:1", "NEGOCE2 S= A=1:1:1:1" }) do
   local r, pourquoi = ns.lireLigneMarchand(l)

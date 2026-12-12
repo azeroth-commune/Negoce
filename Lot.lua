@@ -11,6 +11,7 @@
 --             reste = ni vendu ni repris (où il est : l'état du jeu le dit)
 --   compte  { mise, cote (mis de côté), envoye, engage, disponible, aEnvoyer, apport, horsLot = { ventes HV hors lot de moins de GARDE } }
 --   arrete  l'arrêté après ces opérations : Ledger.lua le passe sur les opérations qu'il va oublier et l'enregistre.
+--   Lot.ecarts et Lot.resynchroniser : les écarts et l'arrêté neuf de l'option Resynchroniser (Negoce#115, en fin de fichier).
 -- Règles (glossaire : Lot) :
 --   un achat_hv qui porte une revente (et pas soi) fait partie du lot (objet, séance) ; avant la séance dans la ligne, le
 --   collage (colle) tient lieu de séance ;
@@ -165,10 +166,13 @@ function Lot.calculer(arrete, journal, options)
     for i, l in ipairs(e.lots) do e.tous[i] = l end
   end
   -- Les opérations à rejouer de l'arrêté (hors du Journal), chacune à sa place dans le temps.
+  -- Un arrêté pris en resynchronisant (apres) ignore les opérations du Journal jusqu'à son instant : elles y sont déjà.
   local r = 1
   for _, o in ipairs(journal or {}) do
-    while e.rejouer[r] and e.rejouer[r].t <= (o.t or 0) do appliquer(e, e.rejouer[r]); r = r + 1 end
-    appliquer(e, o)
+    if not e.apres or (o.t or 0) > e.apres then
+      while e.rejouer[r] and e.rejouer[r].t <= (o.t or 0) do appliquer(e, e.rejouer[r]); r = r + 1 end
+      appliquer(e, o)
+    end
   end
   local suite = {}
   for i = r, #e.rejouer do suite[#suite + 1] = e.rejouer[i] end
@@ -194,6 +198,28 @@ function Lot.calculer(arrete, journal, options)
   c.disponible = math.max(0, c.mise - c.engage)
   c.aEnvoyer = c.cote - c.envoye >= ENVOI and c.cote - c.envoye or 0
   return tous or e.lots, c, etat
+end
+
+-- Les écarts (glossaire : Écart) : pour chaque objet des lots ouverts du perso who, ce qu'ils disent qu'il reste (lots) contre
+-- ce qu'il a vraiment (possede : id → sacs + banque + courrier + annonces en cours) ; { { id, lots, a }, … }, par id.
+-- ponytail: un objet sans lot ouvert n'est jamais un écart (ce qu'on a hors lot, récolte ou fabrication, est normal).
+function Lot.ecarts(lots, possede, who)
+  local reste, t = {}, {}
+  for _, l in ipairs(lots) do if l.reste > 0 and l.who == who then reste[l.id] = (reste[l.id] or 0) + l.reste end end
+  for id, n in pairs(reste) do
+    if (possede[id] or 0) ~= n then t[#t + 1] = { id = id, lots = n, a = possede[id] or 0 } end
+  end
+  table.sort(t, function(x, y) return x.id < y.id end)
+  return t
+end
+
+-- Resynchroniser (glossaire) : l'arrêté neuf à l'instant t, sans lot (ce qu'on a passe hors lot) ; la mise relevée : l'or du
+-- perso (argent), plus ce qu'il a (possede) au prix de valeur(id) (le moins cher du moment net de la part de l'HV, nil : 0),
+-- moins le mis de côté pas encore envoyé (il est dans l'or) ; mis de côté, envoyé et apports repris du compte.
+function Lot.resynchroniser(compte, t, argent, possede, valeur)
+  local mise = argent - math.max(0, compte.cote - compte.envoye)
+  for id, n in pairs(possede) do mise = mise + n * (valeur(id) or 0) end
+  return { mise = mise, cote = compte.cote, envoye = compte.envoye, apport = compte.apport, dernier = t, apres = t }
 end
 
 if ns then ns.Lot = Lot end
