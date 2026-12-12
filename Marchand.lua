@@ -1464,14 +1464,15 @@ end
 -- Les écarts du perso connecté (Lot.ecarts, Negoce#115).
 function ns.ecarts() return ns.Lot.ecarts((ns.calculerLots()), possede(), UnitGUID("player")) end
 -- Resynchroniser (Negoce#115, glossaire) : l'arrêté neuf, sur le perso de négoce ; ce qu'il a compté au moins cher du dernier
--- scan net de la part de l'HV, comme un repris.
+-- scan net de la part de l'HV, comme un repris ; il devient des lots de reprise, revente celle du barème.
 function ns.resynchroniser()
   local _, c = ns.calculerLots()
   NegoceDB.arrete = ns.Lot.resynchroniser(c, time(), GetMoney(), possede(), function(id)
     local x = lib.Cours(id)
     return x and x.min and math.floor(x.min * 0.95)
-  end)
-  print(("Négoce : resynchronisé, lots fermés ; mise relevée à %s."):format(lib.Argent(NegoceDB.arrete.mise)))
+  end, UnitGUID("player"), function(id) local l = (bareme())[id] return l and l.rv end)
+  print(("Négoce : resynchronisé, lots fermés ; mise relevée à %s, dont %d lot(s) de reprise."):format(
+    lib.Argent(NegoceDB.arrete.mise), #NegoceDB.arrete.lots))
 end
 
 -- Les réglages des options (champ reglages de lib.Regrouper, posés une fois à l'entrée en jeu) : la case du mode marchand, et
@@ -1484,7 +1485,7 @@ local function majResync()
   resync:Enable()
 end
 StaticPopupDialogs.NEGOCE_RESYNCHRONISER = {
-  text = "Resynchroniser : les lots sont fermés, la mise est relevée (ton or, plus ce que tu as au moins cher du moment) et ce que tu as passe hors lot.",
+  text = "Resynchroniser : les lots sont fermés, la mise est relevée (ton or, plus ce que tu as au moins cher du moment) et ce que tu as devient des lots de reprise, engagés à ce prix.",
   button1 = "Resynchroniser", button2 = CANCEL or "Annuler", timeout = 0, whileDead = true, hideOnEscape = true,
   OnAccept = function() ns.resynchroniser(); majResync() end,
 }

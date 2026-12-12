@@ -297,17 +297,27 @@ do
   assert(#Lot.ecarts(lots, { [A] = 6, [B] = 4 }, DUR) == 0, "rien d'écart")
   -- 1 000 d'or, 6 A à 90 net, 1 B sans prix, 20 de l'objet 5 à 2 ; 600 de mis de côté pas encore envoyés, dans l'or.
   local prix = { [A] = 90, [5] = 2 }
-  local arr = Lot.resynchroniser(c, 500, 1000, { [A] = 6, [B] = 1, [5] = 20 }, function(id) return prix[id] end)
+  local arr = Lot.resynchroniser(c, 500, 1000, { [A] = 6, [B] = 1, [5] = 20 }, function(id) return prix[id] end, DUR,
+    function(id) return id == A and 120 or nil end)
   assert(arr.mise == 1000 - 600 + 540 + 40 and arr.cote == 900 and arr.envoye == 300 and arr.apport == 50, "mise relevée")
+  prix[5] = 1.9 * 0.95 -- le moins cher net de la part de l'HV : du cuivre pas entier
+  local a5 = Lot.resynchroniser(c, 500, 1000, { [5] = 3 }, function(id) return prix[id] end, DUR)
+  assert(a5.mise == 1000 - 600 + 5 and a5.lots[1].cout == 5, "au cuivre inférieur")
+  prix[5] = 2
+  -- Ce qu'on a devient des lots de reprise (vu en jeu le 12/12 : compté hors lot, la mise disponible était gonflée) :
+  -- un par objet qui a une valeur (B sans prix : rien), engagés ; seul l'or (moins le mis de côté non envoyé) est disponible.
   local l2, c2 = Lot.calculer(arr, J)
-  assert(#l2 == 0 and c2.mise == arr.mise and c2.engage == 0, "lots fermés : le Journal d'avant est ignoré")
-  assert(#Lot.ecarts(l2, { [A] = 6, [B] = 1 }, DUR) == 0, "plus d'écart : ce qu'on a est hors lot")
-  local suite = joindre(J, { achat(600, A, 5, -250, 600), op("vente_hv", 700, A, 5, 450) })
+  assert(#l2 == 2 and l2[1].id == A and l2[1].reste == 6 and l2[1].cout == 540 and l2[1].revente == 120 and l2[1].who == DUR
+    and l2[2].id == 5 and l2[2].cout == 40 and l2[2].revente == 2, "les lots de reprise : coût au moins cher, revente du barème sinon ce prix")
+  assert(c2.mise == arr.mise and c2.engage == 540 + 40 and c2.disponible == 1000 - 600, "engagé = le stock, disponible = l'or")
+  assert(#Lot.ecarts(l2, { [A] = 6, [B] = 1, [5] = 20 }, DUR) == 0, "plus d'écart : les lots disent ce qu'on a")
+  local suite = joindre(J, { op("vente_hv", 600, A, 6, 660), achat(650, A, 5, -250, 650), op("vente_hv", 700, A, 5, 450) })
   l2, c2 = Lot.calculer(arr, suite)
-  assert(#l2 == 1 and l2[1].solde and l2[1].resultat == 200 and c2.mise == arr.mise + 100, "la suite fait ses lots")
+  assert(#l2 == 3 and l2[1].solde and l2[1].resultat == 120 and l2[3].solde and l2[3].resultat == 200
+    and c2.mise == arr.mise + 60 + 100 and c2.engage == 40, "vendu au-dessus de son coût, le lot de reprise fait monter la mise")
   local _, _, plie = Lot.calculer(arr, { J[1], J[2] }) -- le Journal qui oublie ses vieilles opérations : l'arrêté reste
   l2 = Lot.calculer(plie, { J[3], J[4] })
-  assert(#l2 == 0 and plie.apres == 500 and plie.mise == arr.mise, "plié, l'arrêté neuf tient")
+  assert(#l2 == 2 and plie.apres == 500 and plie.mise == arr.mise, "plié, l'arrêté neuf tient")
 end
 print("Négoce : écarts et Resynchroniser OK")
 -- Ordres.lua (Negoce#113) : barème + scan + lots + mise + sacs → ordres d'achat classés ; on ne teste que ce qu'il rend.
