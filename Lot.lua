@@ -218,7 +218,8 @@ end
 -- lots de reprise (un par objet qui a une valeur, du perso who, séance t) : coût = quantité × valeur, revente = revente(id)
 -- (celle du barème) sinon la valeur ; engagés comme tout lot, l'or seul reste disponible (vu en jeu le 12/12).
 function Lot.resynchroniser(compte, t, argent, possede, valeur, who, revente)
-  local mise, lots = argent - math.max(0, compte.cote - compte.envoye), {}
+  -- Le mis de côté pas encore envoyé est effacé (décidé le 12/12 : on repart de zéro, l'or présent est la mise libre).
+  local mise, lots = argent, {}
   for id, n in pairs(possede) do
     local v = valeur(id)
     if v and v > 0 and n > 0 then
@@ -229,7 +230,7 @@ function Lot.resynchroniser(compte, t, argent, possede, valeur, who, revente)
     end
   end
   table.sort(lots, function(a, b) return a.id < b.id end)
-  return { mise = math.floor(mise), cote = compte.cote, envoye = compte.envoye, apport = compte.apport, dernier = t, apres = t,
+  return { mise = math.floor(mise), cote = compte.envoye, envoye = compte.envoye, apport = compte.apport, dernier = t, apres = t,
     lots = lots, negoce = who }
 end
 

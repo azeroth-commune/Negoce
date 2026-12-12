@@ -1227,6 +1227,7 @@ test("Vendre : une ligne hors lot a la jauge et le bouton comme un lot ; Acheter
         hv(true)
         achats("2771:7:90:1800,2592:3:30000:60000")
         NegoceDonnees.bareme[E] = { sell = 10, d = 100 } -- hors lot : un objet du barème dans les sacs
+        NegoceDonnees.etiage = {} -- sans étiage d'abord, quel que soit le Donnees.lua du disque (réécrit par la veille)
         reponseMarchandise(E, { { 130, 20 } })
         local f, r = NegoceMarchandFrame, rangee(E)
         assertTrue(f.vueVendre:IsShown(), "l'HV s'ouvre sur Vendre")

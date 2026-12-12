@@ -1013,7 +1013,10 @@ function rafraichir()
   f.surv:SetData(surv)
   f.survVide:SetShown(#surv == 0)
   f.survEnvoi:SetText(ns.texteAEnvoyer() or "")
-  f.compte:SetText(ns.texteCompte(select(2, ns.calculerLots())))
+  local compte = select(2, ns.calculerLots())
+  f.compte:SetText(ns.texteCompte(compte))
+  f.vide:SetText(compte.disponible <= 0 and "Pas d'ordre : la mise disponible est à zéro (tout est engagé ou mis de côté)."
+    or "Pas d'ordre : rien sous le prix max du barème en ce moment.")
   local liste = achats()
   for k, o in ipairs(liste) do
     local l = f.lignes[k] or nouvelleLigne()
