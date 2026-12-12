@@ -412,6 +412,21 @@ function ns.bulleOffre(id, tip)
       p < 0 and "sous l'étiage, le meilleur moment pour poser" or p > 1 and "au-dessus de la crue : attendre (afflux ?)"
       or p <= 1 / 3 and "près de l'étiage : poser" or p >= 2 / 3 and "près de la crue : attendre l'étiage"
       or "entre les deux : l'évolution dit si l'étiage approche"), 1, 1, 1, true)
+    -- La courbe (#111) : l'offre heure par heure des 24 dernières heures (Bourselourde, au /reload), un bloc par heure,
+    -- plus haut et plus rouge vers la crue, bas et vert vers l'étiage.
+    local cb = NegoceDonnees.courbe and NegoceDonnees.courbe[id]
+    if cb and cb.q and #cb.q >= 2 then
+      local t = {}
+      for _, q in ipairs(cb.q) do
+        local x = math.max(0, math.min(1, position(e, q)))
+        local h = 4 + math.floor(x * 12 + 0.5)
+        local c = x <= 1 / 3 and { 64, 200, 64 } or x >= 2 / 3 and { 220, 70, 70 } or { 210, 190, 60 }
+        -- ponytail: le décalage vertical (bas des blocs alignés) suit la convention du jeu (y vers le haut) ; à revoir en jeu
+        t[#t + 1] = ("|TInterface\\Buttons\\WHITE8x8:%d:4:0:%d:8:8:0:8:0:8:%d:%d:%d|t"):format(h, math.floor((h - 16) / 2), c[1], c[2], c[3])
+      end
+      tip:AddLine(("Offre heure par heure, %d h jusqu'à %s :"):format(#cb.q, date("%Hh", cb.t)), 0.8, 0.8, 0.8)
+      tip:AddLine(table.concat(t))
+    end
   end
 end
 local function surReponse(id, m)

@@ -1034,6 +1034,16 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         NegoceDonnees.etiage[A] = { e = 30, c = 90, h = 9 }
         f.lots:Refresh()
         assertEquals(jauge("|cff40ff40<|r", { [1] = "ffffff", [3] = "b0b0b0" }, " "), lotsAffiches()[1].cells[8]:GetText(), "sous l'étiage")
+        -- la courbe des 24 h dans la bulle (#111)
+        NegoceDonnees.courbe = { [A] = { t = time(), q = { 90, 60, 30 } } }
+        local r1 = lotsAffiches()[1]
+        r1:GetScript("OnEnter")(r1)
+        local bulle = {}
+        for i = 1, GameTooltip:NumLines() do bulle[#bulle + 1] = _G["GameTooltipTextLeft" .. i]:GetText() or "" end
+        GameTooltip:Hide()
+        bulle = table.concat(bulle, "\n")
+        assertTrue(bulle:find("Offre heure par heure, 3 h", 1, true) ~= nil, bulle)
+        assertTrue(bulle:find("Étiage habituel 30 (vers 9h), crue 90", 1, true) ~= nil, bulle)
         NegoceDonnees = nil
         NegoceDB.offre = nil
         assertEquals("Poser 25", texteBouton(r[1]))
