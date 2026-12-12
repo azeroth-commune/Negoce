@@ -336,6 +336,7 @@ do
   l2 = Lot.calculer(plie, { J[3], J[4] })
   assert(#l2 == 1 and plie.apres == 500 and plie.mise == arr.mise, "plié, l'arrêté neuf tient")
 end
+assert(Lot.orDuCourrier({}) == 0 and Lot.orDuCourrier({ 1200, 0, 350 }) == 1550, "l'or du courrier : la somme des lettres")
 print("Négoce : écarts et Resynchroniser OK")
 -- Ordres.lua (Negoce#113) : barème + scan + lots + mise + sacs → ordres d'achat classés ; on ne teste que ce qu'il rend.
 load("Ordres")
