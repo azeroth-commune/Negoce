@@ -14,7 +14,7 @@
 --     achat_hv         acheté à l'HV : inscrit au rappel d'achat confirmé du socle (lot ou objet à l'unité), puis marqué
 --                      par le courrier « Vente gagnée » (mail = true) ; ce courrier inscrit seul un achat que le socle n'a
 --                      pas vu (enchère gagnée, socle absent) ; revente + seance : il fait un lot (Lot.lua ; colle, le
---                      collage, avant Negoce#102) ; soi = true : achat pour soi (Surveillance), jamais de lot
+--                      collage, avant Negoce#102), pm : le prix max de l'ordre (Negoce#113) ; soi = true : achat pour soi (Surveillance), jamais de lot
 --     vente_hv         vendu à l'HV : inscrit dès l'onglet « Ventes » de l'HV (src = "hv", montants estimés), puis
 --                      corrigé par la facture du courrier (mail = true) : money = prix − part de l'HV + dépôt rendu
 --     retour_hv        annonce expirée ou annulée, revenue par courrier (le dépôt est perdu : déjà compté à la mise)
@@ -142,12 +142,12 @@ end)
 if AzerothCommune.QuandAchatHV then
   AzerothCommune:QuandAchatHV(function(id, quantity, total, guid)
     if not total then return end -- devis manqué par le socle : la facture du courrier l'inscrira
-    -- Un achat pour un ordre collé encore valable porte sa revente et sa séance : il fait naître ou grossir le lot (objet,
+    -- Un achat pour un ordre d'achat de la séance porte sa revente, son prix max et sa séance : il fait naître ou grossir le lot (objet,
     -- séance ; Negoce#102). Un achat lancé depuis la Surveillance est « pour soi » (soi = true) : jamais de revente, donc
     -- jamais de lot (Negoce#84).
-    local revente, seance, soi
-    if ns.ordreAchat then revente, seance, soi = ns.ordreAchat(id) end
-    log("achat_hv", id, quantity, -total, { unit = total / math.max(1, quantity), who = guid, revente = revente, seance = seance, soi = soi })
+    local revente, seance, soi, pm
+    if ns.ordreAchat then revente, seance, soi, pm = ns.ordreAchat(id) end
+    log("achat_hv", id, quantity, -total, { unit = total / math.max(1, quantity), who = guid, revente = revente, seance = seance, soi = soi, pm = pm })
   end)
 end
 

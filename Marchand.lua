@@ -2,9 +2,10 @@
 -- haut, les achats en bas, une seule liste) dans une fenêtre du socle collée à droite de l'HV, ouverte et fermée avec elle.
 -- Ailleurs, la même fenêtre ne montre que l'onglet Surveillance (Surveillance.lua), présent aussi sur le perso de négoce.
 -- La séance (tools/negoce.py) imprime la ligne du mode marchand, à sections : « NEGOCE2 V=id:quantité:plancher,… » (vendre),
--- « NEGOCE2 S=séance A=id:quantité:prix max:revente,… » (retenir), ou les deux séparées par une espace (prix à l'unité, en
--- cuivre). S= : la séance des ordres d'achat (glossaire : lot = un objet et une séance, Negoce#102), exigée avec des achats.
--- La revente et la séance d'un ordre d'achat sont celles du lot qu'il fera naître : notées sur chaque achat au Journal.
+-- « NEGOCE2 S=séance A=… » (achats : encore lus, ignorés depuis Negoce#113 ; la bascule les retire, #117).
+-- Les ordres d'achat (Negoce#113) sont tirés en jeu du barème (Donnees.lua) et du scan du socle par Ordres.lua ; la séance
+-- commence à l'ouverture de l'HV par le perso de négoce quand la précédente a plus de 4 h (son identifiant : l'heure de
+-- début). Le prix max, la revente et la séance de l'ordre sont ceux du lot qu'il fait naître : notés sur chaque achat au Journal.
 -- « Coller la séance » la lit : une ligne valide remplace les sections qu'elle porte et elles seules (une section vide les
 -- vide), une ligne invalide est refusée, listes gardées. Une seule version lue (bêta : l'ancienne est refusée, on relance).
 -- Chaque ordre a son bouton, qui joue l'ordre en un clic au bon prix ; un clic = un seul appel du jeu (règle « le joueur
@@ -14,8 +15,8 @@
 -- Le Journal inscrit les achats au rappel d'achat confirmé du socle (QuandAchatHV), pas à ces appels.
 -- Perso de négoce : /negoce marchand, ou la case de la page Négoce des options ; par perso (GUID), gardé dans NegoceDB :
 --   NegoceDB.marchand[GUID] = { actif = true, ordres = { { id, qte, plancher, reste }, … },   (reste : pas encore posé)
---     achats = { { id, qte, prixMax, revente }, … }, seance = la séance des achats (S=) }
---   (le reste à acheter d'un ordre d'achat se lit au Journal à chaque fois : achats() le recalcule)
+--     seance = l'heure de début de la séance en cours }
+--   (les ordres d'achat se recalculent à chaque fois : achats(), du barème, du scan et des lots du Journal)
 local _, ns = ...
 local lib = AzerothCommune
 
@@ -36,19 +37,9 @@ local function ordres() local p = perso() return p and p.ordres or {} end
 -- ponytail: un achat confirmé que le socle n'a pas inscrit est oublié au /reload : ses unités redeviennent à acheter (au
 -- plus la quantité de l'ordre) ; une trace en SavedVariables si ça arrive en jeu.
 local comptes = {} -- "séance:id" → quantité confirmée par le jeu depuis le chargement
-local function achats()
-  local p = perso()
-  local t = p and p.achats or {}
-  if not t[1] then return t end
-  local pris = {}
-  for _, e in ipairs(NegoceDB.ledger or {}) do
-    if e.kind == "achat_hv" and e.seance and e.seance == p.seance and e.revente and not e.soi then pris[e.id] = (pris[e.id] or 0) + (e.qty or 0) end
-  end
-  for _, o in ipairs(t) do o.reste = math.max(0, o.qte - math.max(pris[o.id] or 0, comptes[(p.seance or 0) .. ":" .. o.id] or 0)) end
-  return t
-end
--- Un ordre d'achat vaut 12 h après sa séance (glossaire : prix max) ; au-delà, ses achats ne feraient plus partie d'un lot.
-local function expire() local p = perso() return time() - (p and p.seance or 0) > 12 * 3600 end
+local achats -- plus bas : les ordres d'achat de la séance (Ordres.lua)
+local cache -- leur dernier calcul, oublié à chaque événement, rafraîchissement ou achat compté
+local DUREE_SEANCE = 4 * 3600 -- une ouverture de l'HV plus de 4 h après le début de la séance en commence une autre
 -- Achats envoyés au jeu (PlaceBid, ou Confirmer d'une marchandise) : comptés quand le jeu les confirme, même après une erreur
 -- étrangère, la fermeture de l'HV ou un nouveau collage ; d'ici là (60 s au plus), retirés de ce qui reste à acheter.
 local envoyes = {} -- auctionID, ou "marchandise" → { o, q, t, cle = "séance:id" d'un ordre d'achat, lu = le Journal l'a vu }
@@ -65,8 +56,8 @@ function ns.ordreAchat(id)
   local t = soiCompte[id]
   soiCompte[id] = nil
   if t and GetTime() - t < 60 then return nil, nil, true end
-  if expire() then return nil end
-  for _, o in ipairs(achats()) do if o.id == id then return o.revente, perso().seance end end
+  cache = nil
+  for _, o in ipairs(achats()) do if o.id == id then return o.revente, perso().seance, nil, o.prixMax end end
 end
 -- Les lots en cours (onglet Lots en cours, Negoce#57), calculés par Lot.lua à chaque rafraîchissement ; le même objet Lua d'une
 -- fois à l'autre pour un même lot (la pose en attente le reconnaît), avec ce qu'un ordre de vente porte : plancher = la
@@ -107,6 +98,46 @@ end
 local function lotsOuverts()
   local moi, t = UnitGUID("player"), {}
   for _, l in ipairs((ns.calculerLots())) do if l.reste > 0 and l.who == moi then t[#t + 1] = l end end
+  return t
+end
+-- Les ordres d'achat de la séance (Negoce#113) : Ordres.lua sur le barème (NegoceDonnees.bareme), le scan du socle
+-- (lib.Cours), les lots de ce perso, la mise, les cases libres et nos annonces ; un même objet Lua par objet d'une fois à
+-- l'autre (l'achat en attente le reconnaît). o.qte = déjà acheté à la séance + o.reste (à acheter maintenant).
+-- ponytail: cases libres = emplacements vides des sacs 0 à 4, sacs spéciaux (carquois…) compris.
+local ordresVus = {}
+local function pile(id) return C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(id) or 1 end
+local function libres()
+  if not C_Container.GetContainerNumSlots then return nil end
+  local n = 0
+  for bag = 0, NUM_BAG_SLOTS or 4 do
+    for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+      if not C_Container.GetContainerItemInfo(bag, slot) then n = n + 1 end
+    end
+  end
+  return n
+end
+local scan = setmetatable({}, { __index = function(_, id) return lib.Cours(id) end })
+function achats()
+  if cache then return cache end
+  local p, b = perso(), NegoceDonnees and NegoceDonnees.bareme
+  if not (p and p.seance and b) then return {} end
+  local moi, mes, enV, deja = UnitGUID("player"), {}, {}, {}
+  local tous, compte = ns.calculerLots()
+  for _, l in ipairs(tous) do
+    if l.who == moi then mes[#mes + 1] = l; if l.reste > 0 then enV[l.id] = enVente(l.id) end end
+  end
+  local pre = p.seance .. ":"
+  for k, q in pairs(comptes) do if k:sub(1, #pre) == pre then deja[tonumber(k:sub(#pre + 1))] = q end end
+  local t = {}
+  for i, x in ipairs((ns.Ordres.calculer{ bareme = b, scan = scan, lots = mes, seance = p.seance, comptes = deja,
+    mise = math.max(0, compte.mise), disponible = compte.disponible, libres = libres(), enVente = enV, pile = pile })) do
+    local o = ordresVus[x.id] or {}
+    o.sansPlace, o.reduit = nil, nil
+    for k, v in pairs(x) do o[k] = v end
+    o.reste, o.qte = x.qte, x.qte + x.pris
+    ordresVus[x.id], t[i] = o, o
+  end
+  cache = t
   return t
 end
 local lotsVus = {}
@@ -155,7 +186,6 @@ local function aVendre()
   return t
 end
 local function aAcheter(id)
-  if expire() then return false end
   for _, o in ipairs(achats()) do if o.id == id and o.reste > 0 then return true end end
   return false
 end
@@ -751,7 +781,6 @@ end
 -- Ordres d'achat (glossaire : prix max) : chaque clic achète au moins cher en vente, jamais au-dessus du prix max.
 -- L'état d'un ordre d'achat : texte du bouton, d (nil : rien à acheter), suite (le clic continue l'achat en attente),
 -- pourquoi (dit dans la bulle).
-local EXPIRE = "expiré : relance la séance"
 local raisons = {} -- ordre → pourquoi le dernier achat n'a pas abouti (devis annulé…), dit dans la bulle jusqu'au clic suivant
 local function enVol(o)
   local n = 0
@@ -762,7 +791,7 @@ local function cleAchat(o) return not o.soi and ((perso().seance or 0) .. ":" ..
 local function compter(cle)
   local e = envoyes[cle]
   if not e then return end
-  envoyes[cle] = nil
+  envoyes[cle], cache = nil, nil
   if e.cle then comptes[e.cle] = (comptes[e.cle] or 0) + e.q end -- ordre d'achat : ce qui reste se relit (achats())
   -- achat pour soi : la ligne à la main descend ; à 0, retirée. Une ligne de projet, non : elle descend d'elle-même
   -- (Composants compte l'achat au courrier).
@@ -786,7 +815,6 @@ local function etatAchat(o)
     return attente.marchandise and not attente.devis and "Devis..." or "Achat..."
   end
   if o.reste <= 0 then return FAIT end
-  if not o.soi and expire() then return EXPIRE end
   local reste = o.reste - enVol(o)
   if reste <= 0 then return "Achat..." end
   local m = marche[o.id]
@@ -931,6 +959,16 @@ local function bulleObjet(self)
   GameTooltip:AddLine(" ")
   GameTooltip:AddLine(o.prixMax and ("Ordre de la séance : %d à acheter, jamais au-dessus de %s"):format(o.reste, lib.Argent(o.prixMax))
     or ("Ordre de la séance : %d à vendre, jamais sous %s"):format(o.reste, lib.Argent(o.plancher)), 1, 0.82, 0, true)
+  if o.prixMax and o.revente then -- ordre du barème (Ordres.lua) : ce que le lot gardera, et pourquoi la quantité
+    GameTooltip:AddLine(("Revente %s%s (figés au premier achat)."):format(lib.Argent(o.revente),
+      o.reste > 0 and (", gain estimé " .. lib.Argent(o.gain)) or ""), 1, 1, 1, true)
+    local notes = {}
+    if o.sansPlace then notes[#notes + 1] = "plus de place dans les sacs : attendrait au courrier" end
+    if o.reduit then notes[#notes + 1] = "réduit (place, famille ou mise)" end
+    if o.dr == "nd" then notes[#notes + 1] = "débit non démontré : une pile au plus" end
+    if o.u then notes[#notes + 1] = "se vend à l'unité" end
+    if notes[1] then GameTooltip:AddLine(table.concat(notes, " ; "), 0.8, 0.8, 0.8, true) end
+  end
   if not o.prixMax then ns.bulleOffre(o.id, GameTooltip); ns.courbeOffre(o.id, GameTooltip) end
   GameTooltip:Show()
 end
@@ -1005,7 +1043,14 @@ local function nouveauTitre(texte, prix, offre)
 end
 
 function rafraichir()
+  cache = nil
   if not (f and f:IsShown()) then return end
+  -- L'âge du barème sur l'onglet de la séance, rouge au-delà de 2 h (ses ordres en dépendent).
+  local b = NegoceDonnees and NegoceDonnees.bareme
+  local age = b and b.t and math.max(0, time() - b.t)
+  f.Tabs[2]:SetText(age and (age > 2 * 3600 and "Séance |cffff4040%s|r" or "Séance %s"):format(age < 3600 and
+    math.floor(age / 60) .. " min" or math.floor(age / 3600) .. " h") or "Séance |cffff4040sans barème|r")
+  if PanelTemplates_TabResize then PanelTemplates_TabResize(f.Tabs[2], 0) end
   local ls = lots()
   f.lots:SetData(ls)
   f.lotsVide:SetShown(#ls == 0)
@@ -1083,18 +1128,12 @@ end
 -- Une ligne lue remplace les sections qu'elle porte.
 local function remplacer(sections)
   local p = perso(true)
-  -- Un devis pas encore confirmé est abandonné (n'achète rien) ; un achat envoyé sera compté à sa réponse.
-  if sections.A and attente and attente.marchandise and not attente.confirme then
-    C_AuctionHouse.CancelCommoditiesPurchase()
-    attente = nil
-  end
   raisons = {}
-  if sections.V then p.ordres = sections.V end
-  if sections.A then p.achats, p.seance, p.achatsColles = sections.A, sections.S, nil end
+  if sections.V then p.ordres = sections.V end -- les achats (A=, S=) ne se collent plus : Ordres.lua (Negoce#113)
   file = {}
   if enCours == LISTE then enCours = nil end -- la liste de l'HV est refaite avec les nouveaux ordres
-  -- l'onglet de ce qui vient d'être collé : la Séance pour des achats ou des ventes hors lot, sinon les lots (plancher remplacé)
-  if (sections.A and #sections.A > 0) or (sections.V and #ordresSeance() > 0) then onglet(SEANCE)
+  -- l'onglet de ce qui vient d'être collé : la Séance pour des ventes hors lot, sinon les lots (plancher remplacé)
+  if sections.V and #ordresSeance() > 0 then onglet(SEANCE)
   elseif sections.V and #sections.V > 0 then onglet(LOTS) end
   rafraichir()
   rechercher()
@@ -1109,10 +1148,7 @@ StaticPopupDialogs.NEGOCE_COLLER = {
     local sections, pourquoi = ns.lireLigneMarchand(box:GetText())
     if not sections then return print("Négoce : ligne refusée, les listes restent les mêmes — " .. pourquoi .. ".") end
     remplacer(sections)
-    local dit = {}
-    if sections.A then dit[#dit + 1] = ("%d ordre(s) d'achat"):format(#sections.A) end
-    if sections.V then dit[#dit + 1] = ("%d ordre(s) de vente"):format(#sections.V) end
-    print("Négoce : " .. table.concat(dit, ", ") .. " de la séance.")
+    if sections.V then print(("Négoce : %d ordre(s) de vente de la séance."):format(#sections.V)) end
   end,
   EditBoxOnEnterPressed = function(box)
     local d = box:GetParent()
@@ -1374,13 +1410,22 @@ local function construire()
   f.vide:SetPoint("TOPLEFT", f.defile, 4, -8)
   f.vide:SetPoint("RIGHT", f.defile)
   f.vide:SetJustifyH("LEFT")
-  f.vide:SetText("Pas d'ordre : colle la ligne de la séance.")
+  f.vide:SetText("Pas d'ordre : rien sous le prix max du barème en ce moment.")
   f.Tabs = {}
   for i, texte in ipairs({ "Lots en cours", "Séance", "Surveillance" }) do
     local t = CreateFrame("Button", nil, f, "PanelTabButtonTemplate")
     t:SetID(i)
     t:SetText(texte)
     t:SetScript("OnClick", function() onglet(i); rafraichir() end)
+    if i == SEANCE then
+      t:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Âge du barème")
+        GameTooltip:AddLine("Les ordres d'achat viennent du barème de Bourselourde (Negoce_Donnees, lu au /reload) : rouge au-delà de 2 h.", 1, 1, 1, true)
+        GameTooltip:Show()
+      end)
+      t:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
     f.Tabs[i] = t
   end
   f.Tabs[1]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2)
@@ -1394,7 +1439,7 @@ local function construire()
   f.reglage = CreateFrame("DropdownButton", nil, f, "UIPanelIconDropdownButtonTemplate")
   f.reglage:SetPoint("LEFT", f.coller, "RIGHT", 8, 0)
   f.reglage:SetupMenu(function(_, root)
-    root:CreateButton("Vider la liste", function() remplacer({ V = {}, A = {} }) end)
+    root:CreateButton("Vider la liste", function() remplacer({ V = {} }) end)
   end)
   f.compte = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   f.compte:SetPoint("LEFT", f.reglage, "RIGHT", 8, 0)
@@ -1508,8 +1553,10 @@ for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "COMMODITY_SE
   ev:RegisterEvent(e)
 end
 ev:SetScript("OnEvent", function(_, event, a1, a2)
+  cache = nil
   if event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
     hvOuverte = event == "AUCTION_HOUSE_SHOW"
+    if hvOuverte and actif() and time() - (perso().seance or 0) > DUREE_SEANCE then perso().seance = time() end
     if attente and attente.marchandise and not attente.confirme then C_AuctionHouse.CancelCommoditiesPurchase() end
     file, enCours, attente, raisons = {}, nil, nil, {}
     if hvOuverte then
