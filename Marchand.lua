@@ -432,6 +432,20 @@ function ns.grapheOffre(cadre, e, cb, o)
     else b:SetColorTexture(0.82, 0.75, 0.24) end
   end
   cacherDes(cadre.barres, n)
+  -- Maintenant : un trait blanc à l'heure réelle (le dernier relevé de Bourselourde a jusqu'à une heure de retard), et la
+  -- barre blanche de l'offre relevée en jeu dans l'heure, s'il y en a une.
+  local xm = (n + math.max(0, math.min(2, (time() - cb.t) / 3600)) - 0.5) * L
+  local m = texture(cadre, "maintenant", 1, "OVERLAY")
+  m:SetColorTexture(1, 1, 1, 0.7)
+  m:SetSize(1, H + 4)
+  m:SetPoint("BOTTOM", cadre, "BOTTOMLEFT", xm, 0)
+  local der = o.id and ns.offre(o.id)
+  local bm = texture(cadre, "maintenant", 2)
+  if der and time() - der.t < 3600 then
+    bm:SetColorTexture(1, 1, 1)
+    bm:SetSize(L - 1, 2 + math.floor(math.min(1, y(der.q)) * (H - 2) + 0.5))
+    bm:SetPoint("BOTTOM", cadre, "BOTTOMLEFT", xm, 0)
+  else bm:Hide() end
   local nt = 0
   if o.pas then
     for k = 1, n, o.pas do
@@ -441,6 +455,14 @@ function ns.grapheOffre(cadre, e, cb, o)
       t:SetPoint("TOP", cadre, "BOTTOMLEFT", (k - 0.5) * L, -1)
       t:SetText(date("%Hh", cb.t - (n - k) * 3600))
       t:SetTextColor(0.7, 0.7, 0.7)
+    end
+    if o.prix then -- le détail : l'heure de maintenant sous son trait
+      nt = nt + 1
+      local t = etiquette(cadre, nt, o.police or "GameFontDisableSmall")
+      t:ClearAllPoints()
+      t:SetPoint("TOP", cadre, "BOTTOMLEFT", xm, -14)
+      t:SetText(date("maintenant %Hh%M"))
+      t:SetTextColor(1, 1, 1)
     end
   end
   local np = 0
@@ -461,7 +483,7 @@ function ns.grapheOffre(cadre, e, cb, o)
         nt = nt + 1
         local t = etiquette(cadre, nt, "GameFontHighlightSmall")
         t:ClearAllPoints()
-        t:SetPoint("BOTTOMLEFT", cadre, "BOTTOMLEFT", n * L + 6, v[2])
+        t:SetPoint("BOTTOMLEFT", cadre, "BOTTOMLEFT", (n + 2) * L + 4, v[2])
         t:SetText(lib.ArgentCourt(v[1]))
         t:SetTextColor(1, 0.85, 0.3)
       end
@@ -500,8 +522,8 @@ function ns.dessinerCourbe(tip, e, cb)
   courbe:SetFrameLevel(tip:GetFrameLevel() + 2)
   courbe:ClearAllPoints()
   courbe:SetPoint("BOTTOMLEFT", tip, "BOTTOMLEFT", 10, 22)
-  courbe:SetSize(#cb.q * 5, 26)
-  ns.grapheOffre(courbe, e, cb, { L = 5, H = 26, pas = 6 })
+  courbe:SetSize((#cb.q + 2) * 5, 26)
+  ns.grapheOffre(courbe, e, cb, { L = 5, H = 26, pas = 6, id = cb.id })
   courbe:Show()
 end
 -- La courbe (#111) : l'offre heure par heure des 24 dernières heures (Bourselourde, au /reload), en histogramme :
@@ -515,6 +537,7 @@ function ns.courbeOffre(id, tip)
   tip:AddLine(" ")
   tip:AddLine(" ")
   tip:AddLine(" ")
+  cb.id = id
   ns.dessinerCourbe(tip, e, cb)
 end
 -- Le détail de l'offre d'un objet (clic sur sa ligne) : le grand graphique des 24 h, offre en barres à l'échelle, prix le
@@ -526,7 +549,7 @@ function ns.detailOffre(id)
     return print(("Négoce : pas de courbe de l'offre pour %s (objet hors lots, ou sans étiage connu)."):format(ns.nomObjet(id)))
   end
   if not detail then
-    detail = lib.Fenetre("NegoceOffreFrame", "Offre", 560, 250, { redimensionnable = false })
+    detail = lib.Fenetre("NegoceOffreFrame", "Offre", 560, 264, { redimensionnable = false })
     detail.graphe = CreateFrame("Frame", nil, detail)
     detail.graphe:SetPoint("TOPLEFT", 84, -64)
     detail.graphe:SetSize(24 * 16, 130)
@@ -545,8 +568,8 @@ function ns.detailOffre(id)
   detail.texte:SetText(("Offre heure par heure jusqu'à %s (Bourselourde) ; étiage habituel %d vers %dh, crue %d%s."):format(
     date("%Hh", cb.t), e.e, e.h, e.c, der and (" ; maintenant %d en vente"):format(der.q) or ""))
   local L = math.floor(24 * 16 / #cb.q)
-  detail.graphe:SetSize(#cb.q * L, 130)
-  ns.grapheOffre(detail.graphe, e, cb, { L = L, H = 130, pas = 3, prix = true, traits = true, echelle = "quantite", police = "GameFontHighlightSmall" })
+  detail.graphe:SetSize((#cb.q + 2) * L, 130)
+  ns.grapheOffre(detail.graphe, e, cb, { L = L, H = 130, pas = 3, prix = true, traits = true, echelle = "quantite", police = "GameFontHighlightSmall", id = id })
   detail:ClearAllPoints()
   if f and f:IsShown() then detail:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -36) else detail:SetPoint("CENTER") end
   detail:Show()
