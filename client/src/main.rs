@@ -255,7 +255,7 @@ fn tour(c: &Config) -> Result<String, (i32, String)> {
     let cle = cle_en_jeu(&jeu).ok_or((5, "Pas de clé en jeu : colle ta clé dans les options du Négoce, puis /reload.".to_string()))?;
     passage(&Config { dossier: jeu.to_string_lossy().into(), url: c.url.clone() }, &cle).map_err(|p| match p {
         Panne::Cle => (3, "Clé refusée par le serveur (le champ des options du Négoce l'affiche après /reload) : colle la bonne, puis /reload.".into()),
-        Panne::Client(e) => (4, format!("Le serveur refuse ce programme (403 : {e}) ; ce n'est pas la clé. Préviens Virgile (version {AGENT}).")),
+        Panne::Client(e) => (4, format!("Le serveur refuse ce programme (403 : {e}) ; ce n'est pas la clé. Préviens l’auteur de Négoce (version {AGENT}).")),
         Panne::Passagere(e) => (1, format!("Barème pas téléchargé ({e}) : l'ancien fichier reste en place.")),
     })
 }
