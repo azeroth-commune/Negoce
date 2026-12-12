@@ -39,6 +39,49 @@ function ns.onLoaded()
   end
 end
 
+-- La clé du barème (Negoce#122) : saisie dans les options, gardée pour le compte (NegoceDB.cleBareme), lue par l'exécutable
+-- dans les SavedVariables (écrits au /reload). Son état : absente, refusée (NegoceDonnees_Etat, écrit par l'exécutable sur
+-- un 401), sinon l'âge du barème.
+function ns.etatCle()
+  if not (NegoceDB and NegoceDB.cleBareme) then return "absente" end
+  if NegoceDonnees_Etat and NegoceDonnees_Etat.refus then return "refusée par le serveur" end
+  local b = NegoceDonnees and NegoceDonnees.bareme
+  if not (b and b.t) then return "pas encore de barème" end
+  return ("barème de %d min"):format(math.floor((time() - b.t) / 60))
+end
+
+-- Le champ, sous le bouton Ouvrir de la page des options ; rend l'ancre des réglages suivants. La clé n'est jamais
+-- réaffichée : « …abcd » (ses 4 derniers caractères) hors saisie ; l'état est juste à droite.
+local saisie -- une clé tapée pendant cette session : pas encore vue par l'exécutable
+function ns.reglagesCle(page, ancre)
+  local t = page:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  t:SetPoint("TOPLEFT", ancre, "BOTTOMLEFT", 0, -18)
+  t:SetText("Clé du barème")
+  local e = CreateFrame("EditBox", "NegoceCleBareme", page, "InputBoxTemplate")
+  e:SetSize(120, 20)
+  e:SetPoint("LEFT", t, "RIGHT", 12, 0)
+  e:SetAutoFocus(false)
+  e.etat = page:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  e.etat:SetPoint("LEFT", e, "RIGHT", 10, 0)
+  local function maj()
+    local k = NegoceDB.cleBareme
+    e:SetText(k and ("…" .. k:sub(-4)) or "")
+    e.etat:SetText(saisie and "gardée : /reload pour que l'exécutable la voie" or ns.etatCle())
+  end
+  e:SetScript("OnShow", maj)
+  e:SetScript("OnEditFocusGained", function(self) self:SetText("") end)
+  e:SetScript("OnEditFocusLost", maj)
+  e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  e:SetScript("OnEnterPressed", function(self)
+    local k = self:GetText():gsub("%s", ""):lower()
+    if k:match("^" .. ("%x"):rep(64) .. "$") then NegoceDB.cleBareme, saisie = k, true
+    elseif k ~= "" then return self.etat:SetText("64 caractères (0-9, a-f) attendus") end
+    self:ClearFocus()
+  end)
+  maj()
+  return t
+end
+
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
 f:SetScript("OnEvent", function(_, _, name) if name == "Negoce" then ns.onLoaded() end end)
@@ -48,7 +91,7 @@ f:SetScript("OnEvent", function(_, _, name) if name == "Negoce" then ns.onLoaded
 -- export, déclaré au socle (Diagnostic le liste ; /ac export journal) ; /negoce.
 lib.Regrouper({ nom = "Négoce", dossier = "Negoce", icone = "Interface\\Icons\\INV_Misc_Coin_02",
   ouvrir = function() ns.toggleLedgerWindow() end, store = function() return NegoceDB end,
-  reglages = function(page, ancre) ns.reglagesMarchand(page, ancre) end,
+  reglages = function(page, ancre) ns.reglagesMarchand(page, ns.reglagesCle(page, ancre)) end,
   outils = {
     { libelle = "Journal", ouvrir = function() ns.toggleLedgerWindow() end, fenetre = "NegoceLedgerFrame" },
   },

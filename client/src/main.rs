@@ -1,7 +1,8 @@
 //! negoce-donnees : télécharge le barème de Bourselourde (ADR 0007, Negoce#116) et l'écrit dans l'add-on Negoce_Donnees,
-//! lu par le Négoce au /reload. N'envoie rien d'autre que la clé de lecture.
+//! lu par le Négoce au /reload. N'envoie rien d'autre que la clé de lecture, lue à chaque passage dans les SavedVariables
+//! du Négoce (champ « Clé du barème » de ses options, Negoce#122).
 //!
-//!     negoce-donnees              premier lancement : demande la clé et le dossier du jeu ; puis un passage toutes les 15 min
+//!     negoce-donnees              demande le dossier du jeu s'il n'en trouve pas un seul ; puis un passage toutes les 15 min
 //!     negoce-donnees --une-fois   un seul passage (timer systemd, planificateur de tâches)
 //!     negoce-donnees --url <url>  une autre adresse de l'API (gardée dans la config)
 use serde_json::{Map, Value};
@@ -87,7 +88,7 @@ fn donnees(r: &Value) -> Result<(String, usize), String> {
 // ---------------------------------------------------------------------------------------------------------- fichiers
 
 /// Écriture atomique : un fichier temporaire à côté, puis rename (remplace l'ancien, aussi sous Windows). Une panne en
-/// route laisse l'ancien fichier entier. `prive` : droits 600 sous Unix (la config, qui garde la clé).
+/// route laisse l'ancien fichier entier. `prive` : droits 600 sous Unix (la config).
 fn ecrire(chemin: &Path, contenu: &str, prive: bool) -> io::Result<()> {
     let tmp = chemin.with_extension("tmp");
     let mut o = fs::OpenOptions::new();
@@ -110,18 +111,19 @@ fn dossier_config() -> PathBuf {
     base.unwrap_or_else(|| PathBuf::from(".")).join("negoce-donnees")
 }
 
-struct Config { cle: String, dossier: String, url: String }
+/// Une ancienne config avec une clé (avant Negoce#122) : la clé est ignorée, et retirée au premier `garder`.
+struct Config { dossier: String, url: String }
 
 impl Config {
     fn chemin() -> PathBuf { dossier_config().join("config.json") }
     fn lire() -> Config {
         let v: Value = fs::read_to_string(Self::chemin()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
         let s = |k| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        Config { cle: s("cle"), dossier: s("dossier"), url: s("url") }
+        Config { dossier: s("dossier"), url: s("url") }
     }
     fn garder(&self) -> io::Result<()> {
         fs::create_dir_all(dossier_config())?;
-        let v = serde_json::json!({ "cle": self.cle, "dossier": self.dossier, "url": self.url });
+        let v = serde_json::json!({ "dossier": self.dossier, "url": self.url });
         ecrire(&Self::chemin(), &serde_json::to_string_pretty(&v).unwrap(), true)
     }
 }
@@ -159,6 +161,25 @@ fn candidats() -> Vec<PathBuf> {
     v
 }
 
+/// La clé dans le texte d'un SavedVariables : `["cleBareme"] = "<64 hex>"` (format stable : pas d'interpréteur Lua).
+fn cle_dans(texte: &str) -> Option<String> {
+    texte.match_indices("[\"cleBareme\"]").find_map(|(i, m)| {
+        let r = texte[i + m.len()..].trim_start().strip_prefix('=')?.trim_start().strip_prefix('"')?;
+        let k = r.get(..64)?;
+        (k.bytes().all(|b| b.is_ascii_hexdigit()) && r[64..].starts_with('"')).then(|| k.to_string())
+    })
+}
+
+/// La clé gardée en jeu (NegoceDB.cleBareme) : SavedVariables/Negoce.lua sous <_forever_>/WTF/Account/*/, le plus récent
+/// qui en porte une (plusieurs comptes). `addons` : le dossier Interface/AddOns ; _forever_ est deux niveaux au-dessus.
+fn cle_en_jeu(addons: &Path) -> Option<String> {
+    let comptes = addons.parent()?.parent()?.join("WTF/Account");
+    let mut f: Vec<(SystemTime, PathBuf)> = sous(comptes).into_iter().map(|a| a.join("SavedVariables/Negoce.lua"))
+        .filter_map(|p| Some((fs::metadata(&p).ok()?.modified().ok()?, p))).collect();
+    f.sort();
+    f.iter().rev().find_map(|(_, p)| cle_dans(&String::from_utf8_lossy(&fs::read(p).ok()?)))
+}
+
 // ---------------------------------------------------------------------------------------------------------- réseau
 
 /// Cle : clé refusée (401) ; Client : ce programme refusé par Cloudflare (403) ; Passagere : réseau, serveur, écriture.
@@ -180,16 +201,32 @@ fn telecharger(url: &str, cle: &str) -> Result<Value, Panne> {
     }
 }
 
+/// Clé refusée : `NegoceDonnees_Etat = {refus=true,t=…}` ajouté à Donnees.lua, le dernier barème gardé ; le champ des
+/// options du Négoce l'affiche. Le prochain barème écrit (sans cette ligne) l'efface.
+fn marquer_refus(d: &Path, maintenant: i64) -> io::Result<()> {
+    let ancien = fs::read_to_string(d.join("Donnees.lua")).unwrap_or_default();
+    let mut t: String = ancien.lines().filter(|l| !l.starts_with("NegoceDonnees_Etat")).map(|l| l.to_string() + "\n").collect();
+    t += &format!("NegoceDonnees_Etat = {{refus=true,t={maintenant},}}\n");
+    ecrire(&d.join("Negoce_Donnees.toc"), TOC, false)?;
+    ecrire(&d.join("Donnees.lua"), &t, false)
+}
+
 /// Un passage : télécharge et écrit Negoce_Donnees ; une panne laisse l'ancien fichier en place.
-fn passage(c: &Config) -> Result<String, Panne> {
-    let r = telecharger(if c.url.is_empty() { URL_DEFAUT } else { &c.url }, &c.cle)?; // config vide : suit URL_DEFAUT
-    let (texte, n) = donnees(&r).map_err(Panne::Passagere)?;
+fn passage(c: &Config, cle: &str) -> Result<String, Panne> {
     let d = Path::new(&c.dossier).join("Negoce_Donnees");
     let e = |e: io::Error| Panne::Passagere(format!("écriture dans {} impossible ({e})", d.display()));
+    let maintenant = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let r = match telecharger(if c.url.is_empty() { URL_DEFAUT } else { &c.url }, cle) { // config vide : suit URL_DEFAUT
+        Err(Panne::Cle) => {
+            fs::create_dir_all(&d).and_then(|_| marquer_refus(&d, maintenant)).map_err(e)?;
+            return Err(Panne::Cle);
+        }
+        r => r?,
+    };
+    let (texte, n) = donnees(&r).map_err(Panne::Passagere)?;
     fs::create_dir_all(&d).map_err(e)?;
     ecrire(&d.join("Negoce_Donnees.toc"), TOC, false).map_err(e)?;
     ecrire(&d.join("Donnees.lua"), &texte, false).map_err(e)?;
-    let maintenant = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     let age = r.get("t").and_then(Value::as_i64).map_or(String::new(), |t| format!(", instantané d'il y a {} min", (maintenant - t) / 60));
     Ok(format!("barème écrit : {n} objets{age} → {} (/reload en jeu pour le lire)", d.display()))
 }
@@ -201,14 +238,16 @@ fn demander(q: &str) -> String {
     io::stdout().flush().ok();
     let mut l = String::new();
     if io::stdin().lock().read_line(&mut l).unwrap_or(0) == 0 {
-        eprintln!("\nPas de réponse (lancé sans terminal ?) : lance negoce-donnees une fois à la main pour la clé et le dossier du jeu.");
+        eprintln!("\nPas de réponse (lancé sans terminal ?) : lance negoce-donnees une fois à la main pour le dossier du jeu.");
         process::exit(2);
     }
     l.trim().to_string()
 }
 
+/// Une seule installation trouvée : prise sans question ; aucune ou plusieurs : demandée.
 fn choisir_dossier() -> String {
     let c = candidats();
+    if c.len() == 1 { return c[0].to_string_lossy().into_owned(); }
     for (i, d) in c.iter().enumerate() { println!("  {} : {}", i + 1, d.display()); }
     loop {
         let q = if c.is_empty() { "Dossier du jeu (World of Warcraft, _forever_ ou son Interface/AddOns) : ".to_string() }
@@ -230,16 +269,19 @@ fn main() {
     let mut c = Config::lire();
     if let Some(u) = args.iter().position(|a| a == "--url").and_then(|i| args.get(i + 1)) { c.url = u.clone(); }
     if c.dossier.is_empty() || addons(Path::new(&c.dossier)).is_none() { c.dossier = choisir_dossier(); }
-    if c.cle.is_empty() { c.cle = demander("Ta clé de lecture (donnée par Virgile) : "); }
     if let Err(e) = c.garder() { eprintln!("Config non gardée dans {} : {e}", Config::chemin().display()); }
     loop {
-        match passage(&c) {
+        let Some(cle) = cle_en_jeu(Path::new(&c.dossier)) else {
+            eprintln!("Pas de clé en jeu : colle ta clé dans les options du Négoce, puis /reload.");
+            if une_fois { process::exit(5); }
+            thread::sleep(PERIODE);
+            continue;
+        };
+        match passage(&c, &cle) {
             Ok(m) => println!("{m}"),
             Err(Panne::Cle) => {
-                eprintln!("Clé refusée par le serveur : elle sera redemandée au prochain lancement.");
-                c.cle.clear();
-                c.garder().ok();
-                process::exit(3);
+                eprintln!("Clé refusée par le serveur (le champ des options du Négoce l'affiche après /reload) : colle la bonne, puis /reload.");
+                if une_fois { process::exit(3); }
             }
             Err(Panne::Client(e)) => {
                 eprintln!("Le serveur refuse ce programme (403 : {e}) ; ce n'est pas la clé. Préviens Virgile (version {AGENT}).");
@@ -333,21 +375,56 @@ mod tests {
         let d = env::temp_dir().join(format!("negoce-donnees-passage-{}", process::id()));
         fs::create_dir_all(&d).unwrap();
         let (url, h) = serveur("200 OK", exemple().to_string());
-        let c = Config { cle: "abc".into(), dossier: d.to_string_lossy().into(), url };
-        assert!(passage(&c).is_ok());
+        let c = Config { dossier: d.to_string_lossy().into(), url };
+        assert!(passage(&c, "abc").is_ok());
         let demande = h.join().unwrap();
         assert!(demande.starts_with("get /bareme http/1.1") && demande.contains("authorization: bearer abc"), "{demande}");
         assert!(fs::read_to_string(d.join("Negoce_Donnees/Donnees.lua")).unwrap().contains("[2589]={"));
         assert!(fs::read_to_string(d.join("Negoce_Donnees/Negoce_Donnees.toc")).unwrap().starts_with("## Interface: 16001"));
-        // clé refusée : Panne::Cle ; serveur en panne : l'ancien fichier reste
-        let (url, _) = serveur("401 Unauthorized", "{\"erreur\":\"clé absente ou inconnue\"}".into());
-        assert!(matches!(passage(&Config { url, ..c }), Err(Panne::Cle)));
+        // clé refusée : Panne::Cle, l'état de refus écrit sans effacer le barème (une seule fois s'il revient)
+        for _ in 0..2 {
+            let (url, _) = serveur("401 Unauthorized", "{\"erreur\":\"clé absente ou inconnue\"}".into());
+            assert!(matches!(passage(&Config { url, dossier: c.dossier.clone() }, "abc"), Err(Panne::Cle)));
+        }
+        let t = fs::read_to_string(d.join("Negoce_Donnees/Donnees.lua")).unwrap();
+        assert!(t.contains("[2589]={") && t.matches("NegoceDonnees_Etat = {refus=true,t=").count() == 1, "{t}");
+        // un barème de nouveau : l'état de refus disparaît
+        let (url, _) = serveur("200 OK", exemple().to_string());
+        assert!(passage(&Config { url, dossier: c.dossier.clone() }, "abc").is_ok());
+        assert!(!fs::read_to_string(d.join("Negoce_Donnees/Donnees.lua")).unwrap().contains("NegoceDonnees_Etat"));
+        // serveur en panne : l'ancien fichier reste
         let (url, h) = serveur("403 Forbidden", "error code: 1010".into());
-        assert!(matches!(passage(&Config { cle: "abc".into(), dossier: d.to_string_lossy().into(), url }), Err(Panne::Client(e)) if e == "error code: 1010"));
+        assert!(matches!(passage(&Config { dossier: d.to_string_lossy().into(), url }, "abc"), Err(Panne::Client(e)) if e == "error code: 1010"));
         assert!(h.join().unwrap().contains("user-agent: negoce-client/"), "User-Agent explicite");
         let (url, _) = serveur("500 Internal Server Error", "{}".into());
-        assert!(matches!(passage(&Config { cle: "abc".into(), dossier: d.to_string_lossy().into(), url }), Err(Panne::Passagere(_))));
+        assert!(matches!(passage(&Config { dossier: d.to_string_lossy().into(), url }, "abc"), Err(Panne::Passagere(_))));
         assert!(fs::read_to_string(d.join("Negoce_Donnees/Donnees.lua")).unwrap().contains("[2589]={"));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn cle_lue_en_jeu() {
+        let d = env::temp_dir().join(format!("negoce-donnees-cle-{}", process::id()));
+        let a = d.join("_forever_/Interface/AddOns");
+        fs::create_dir_all(&a).unwrap();
+        let (k1, k2) = ("ab".repeat(32), "0F".repeat(32));
+        let sv = |compte: &str, texte: &str, age: u64| {
+            let s = d.join("_forever_/WTF/Account").join(compte).join("SavedVariables");
+            fs::create_dir_all(&s).unwrap();
+            let mut f = fs::File::create(s.join("Negoce.lua")).unwrap();
+            f.write_all(texte.as_bytes()).unwrap();
+            f.set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+        };
+        assert_eq!(cle_en_jeu(&a), None, "pas de compte");
+        sv("ANCIEN", "NegoceDB = {\n\t[\"ledger\"] = {\n\t},\n}\n", 100);
+        assert_eq!(cle_en_jeu(&a), None, "pas de clé");
+        sv("ANCIEN", &format!("NegoceDB = {{\n\t[\"arrete\"] = {{\n\t\t[\"mise\"] = 1,\n\t}},\n\t[\"cleBareme\"] = \"{k1}\",\n}}\n"), 100);
+        assert_eq!(cle_en_jeu(&a), Some(k1.clone()));
+        sv("RECENT", &format!("NegoceDB = {{\n[\"cleBareme\"] = \"{k2}\",\n}}\n"), 10);
+        assert_eq!(cle_en_jeu(&a), Some(k2.clone()), "plusieurs comptes : le plus récent");
+        sv("RECENT", "NegoceDB = {\n[\"cleBareme\"] = \"trop courte\",\n}\n", 10);
+        assert_eq!(cle_en_jeu(&a), Some(k1), "le plus récent qui porte une clé valable");
+        assert_eq!(cle_dans(&format!("[\"cleBareme\"] = \"{k2}0\"")), None, "65 caractères");
         fs::remove_dir_all(&d).unwrap();
     }
 
