@@ -11,6 +11,7 @@ permissions:
 jobs:
   binaire:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: ubuntu-latest, nom: negoce-donnees-linux-x86_64, exe: negoce-donnees }

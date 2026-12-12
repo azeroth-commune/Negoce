@@ -293,6 +293,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")] // l'entrée testée est le .desktop de Linux (plist sous macOS, registre sous Windows)
     fn installation_dans_un_dossier_temporaire() {
         let d = tmp("installer");
         let source = d.join("telecharge");
