@@ -144,6 +144,13 @@ test("une seule liste, ventes en haut, achats en bas ; coller A= garde les vente
     assertEquals(AzerothCommune.ArgentCourt(90), l[2].prix:GetText(), "le prix max")
     assertEquals("Prix max", f.titreA.prix:GetText())
     assertEquals("Plancher", f.titreV.prix:GetText())
+    -- l'offre des ventes (#109) : la même jauge que les lots (repli texte sans étiage) ; rien pour un achat
+    assertEquals("Offre", f.titreV.offre:GetText())
+    NegoceDB.offre = { [2589] = { { t = time() - 3600, q = 40 }, { t = time(), q = 20 } } }
+    FireEvent("BAG_UPDATE_DELAYED")
+    assertEquals("20 |cff40ff40-50 %|r", lignes()[1].offre:GetText(), "vente : l'offre")
+    assertEquals("", lignes()[2].offre:GetText(), "achat : pas de jauge")
+    NegoceDB.offre = nil
     assertEquals(1796500000, NegoceDB.marchand[UnitGUID("player")].seance, "la séance des achats gardée (S=)")
     coller("NEGOCE2 V=4306:2:50")
     assertEquals("4306,2771,2592", ids(), "les achats gardés")

@@ -741,6 +741,7 @@ end
 -- La fenêtre : une liste, la section Ventes puis la section Achats (chacune son titre et l'en-tête de son prix, cachée si
 -- vide) ; une ligne par ordre (objet, quantité, plancher ou prix max, son bouton) ; « Coller la séance » et ⚙ en bas.
 local L_OBJET, L_QTE, L_PRIX, L_BOUTON = 170, 40, 80, 260
+local L_OFFRE = 62 -- la jauge de l'offre des ventes (#109), prise sur la largeur du bouton
 local HAUT = 22
 
 local function lienObjet(id)
@@ -755,6 +756,7 @@ local function bulleObjet(self)
   GameTooltip:AddLine(" ")
   GameTooltip:AddLine(o.prixMax and ("Ordre de la séance : %d à acheter, jamais au-dessus de %s"):format(o.reste, lib.Argent(o.prixMax))
     or ("Ordre de la séance : %d à vendre, jamais sous %s"):format(o.reste, lib.Argent(o.plancher)), 1, 0.82, 0, true)
+  if not o.prixMax then ns.bulleOffre(o.id, GameTooltip) end
   GameTooltip:Show()
 end
 
@@ -788,9 +790,14 @@ local function nouvelleLigne()
   l.prix:SetPoint("LEFT", L_OBJET + L_QTE, 0, 0)
   l.prix:SetWidth(L_PRIX)
   l.prix:SetJustifyH("RIGHT")
+  l.offre = l:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  l.offre:SetPoint("LEFT", L_OBJET + L_QTE + L_PRIX + 4, 0)
+  l.offre:SetWidth(L_OFFRE)
+  l.offre:SetJustifyH("RIGHT")
+  l.offre:SetWordWrap(false)
   l.bouton = CreateFrame("Button", nil, l, "UIPanelButtonTemplate")
-  l.bouton:SetSize(L_BOUTON, HAUT - 2)
-  l.bouton:SetPoint("LEFT", L_OBJET + L_QTE + L_PRIX + 8, 0)
+  l.bouton:SetSize(L_BOUTON - L_OFFRE, HAUT - 2)
+  l.bouton:SetPoint("LEFT", L_OBJET + L_QTE + L_PRIX + L_OFFRE + 8, 0)
   l.bouton:SetScript("OnClick", function(self) cliquer(self:GetParent().ordre) end)
   l.bouton:SetScript("OnEnter", bulleBouton)
   l.bouton:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -798,7 +805,7 @@ local function nouvelleLigne()
   return l
 end
 
-local function nouveauTitre(texte, prix)
+local function nouveauTitre(texte, prix, offre)
   local t = CreateFrame("Frame", nil, f.contenu)
   t:SetHeight(HAUT)
   t.nom = t:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -809,6 +816,13 @@ local function nouveauTitre(texte, prix)
   t.prix:SetWidth(L_PRIX)
   t.prix:SetJustifyH("RIGHT")
   t.prix:SetText(prix)
+  if offre then
+    t.offre = t:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    t.offre:SetPoint("LEFT", L_OBJET + L_QTE + L_PRIX + 4, 0)
+    t.offre:SetWidth(L_OFFRE)
+    t.offre:SetJustifyH("RIGHT")
+    t.offre:SetText(offre)
+  end
   return t
 end
 
@@ -848,6 +862,7 @@ function rafraichir()
       l.nom:SetText(ns.nomObjet(o.id))
       l.qte:SetText(o.reste == o.qte and tostring(o.qte) or ("%d / %d"):format(o.reste, o.qte))
       l.prix:SetText(lib.ArgentCourt(o.prixMax or o.plancher))
+      l.offre:SetText(o.prixMax and "" or ns.jaugeOffre(o.id))
       local texte, d, suite = etatOrdre(o)
       l.bouton:SetText(texte)
       l.bouton:SetEnabled(d ~= nil and (not attente or suite))
@@ -1172,7 +1187,7 @@ local function construire()
   f.defile:SetScrollChild(f.contenu)
   f.defile:SetScript("OnSizeChanged", function(_, w) f.contenu:SetWidth(w) end)
   f.lignes = {}
-  f.titreV = nouveauTitre("Ventes", "Plancher")
+  f.titreV = nouveauTitre("Ventes", "Plancher", "Offre")
   f.titreA = nouveauTitre("Achats", "Prix max")
   f.vide = f.vueSeance:CreateFontString(nil, "OVERLAY", "GameFontDisable")
   f.vide:SetPoint("TOPLEFT", f.defile, 4, -8)
