@@ -424,6 +424,7 @@ do
   assert(C.lot(l4, { b = { u = true, sell = 0 }, regle = R, actuel = 80 }).plancher == 40)
   assert(C.lot(l5, { regle = R, actuel = 40, now = 1100 + 80 * H, niveau = 45 }).plancher == 20) -- remettre au niveau du jour
   assert(C.lot(l5, { regle = R, actuel = 40, now = 1100 + 10 * H, niveau = 45 }).genre == "garder")
+  assert(C.lot(l5, { b = { n72 = 45 }, regle = R, actuel = 40, now = 1100 + 80 * H }).plancher == 20) -- niveau 72 h pris au barème (n72)
   -- la place : 20 cases rendues par le gros lot, le petit reste gardé ; assez de place : rien
   local lp = { { reste = 400, vente = 0, id = 1 }, { reste = 30, vente = 0, id = 1 } }
   local g = { creux = true }
