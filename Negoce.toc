@@ -5,6 +5,7 @@
 ## Notes: Le négoce à l'hôtel des ventes : le Journal de tes opérations, le mode marchand à l'HV (onglets Vendre et Acheter tirés du barème partagé), des conseils de vente, la Surveillance des objets voulus (Alt + clic) et la lettre de ce qui est acheté pour un autre perso. Le barème arrive par l'exécutable negoce-donnees (lien dans les options). /negoce
 ## Version: @project-version@
 ## X-License: GPL-3.0-or-later
+## X-Curse-Project-ID: 1870875
 ## Dependencies: AzerothCommune
 ## OptionalDeps: Composants, Negoce_Donnees
 ## SavedVariables: NegoceDB
