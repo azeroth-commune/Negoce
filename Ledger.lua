@@ -348,7 +348,7 @@ local function knownStock()
   return st
 end
 
--- Les lots et le compte (Lot.lua, ADR 0006 de l'atelier) : l'arrêté enregistré, sinon le premier, puis le Journal, rejoués
+-- Les lots et le compte (Lot.lua, ADR 0006 de l'atelier de l'auteur) : l'arrêté enregistré, sinon le premier, puis le Journal, rejoués
 -- à chaque appel (rien de calculé n'est gardé). Rend lots, compte (voir Lot.lua).
 function ns.calculerLots() return ns.Lot.calculer(NegoceDB.arrete or ns.Lot.PREMIER, NegoceDB.ledger or {}) end
 

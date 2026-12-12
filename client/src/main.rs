@@ -28,7 +28,7 @@ const TOC: &str = "## Interface: 16001\n## Title: Négoce (données)\n\
 ## Notes: Le barème de Bourselourde, écrit toutes les 15 min par l'exécutable negoce-donnees. Lu par le Négoce au /reload.\n\
 Donnees.lua\n";
 
-/// Les noms longs de la question `bareme`, raccourcis comme dans Donnees.lua (tools/donnees_negoce.py de l'atelier).
+/// Les noms longs de la question `bareme`, raccourcis comme dans Donnees.lua (le script de l'atelier de l'auteur).
 const CLES: &[(&str, &str)] = &[("prix_max", "pm"), ("revente", "rv"), ("debit", "d"), ("debit_lo", "dlo"), ("debit_hi", "dhi"),
     ("tsm", "tsm"), ("drapeau", "dr"), ("plafond_debit", "pd"), ("famille", "fam"), ("unite", "u"), ("sell", "sell"),
     ("plafond", "pl"), ("etiage", "e"), ("crue", "c"), ("heure", "h"), ("afflux", "aff"), ("stock_7j", "q7"),

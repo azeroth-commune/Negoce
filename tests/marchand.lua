@@ -117,7 +117,14 @@ test("/negoce marchand : la fenêtre s'ouvre avec l'HV, à sa droite ; retapée,
     hv(true)
     assertTrue(visible(), "ouverte avec l'HV")
     assertEquals(math.floor(AuctionHouseFrame:GetRight() + 0.5), math.floor(NegoceMarchandFrame:GetLeft() + 0.5) - 4)
+    local arrete = NegoceDB.arrete
+    NegoceDB.arrete = nil -- un nouveau joueur : pas encore resynchronisé
+    FireEvent("BAG_UPDATE_DELAYED")
+    assertTrue(NegoceMarchandFrame.compte:GetText():find("Resynchronise d'abord", 1, true) ~= nil, "sans arrêté : resynchroniser")
+    NegoceDB.arrete = { mise = 10000, cote = 0, envoye = 0 }
+    FireEvent("BAG_UPDATE_DELAYED")
     assertTrue(NegoceMarchandFrame.compte:IsShown() and NegoceMarchandFrame.compte:GetText():find("Dispo", 1, true) ~= nil, "le compte de la mise")
+    NegoceDB.arrete = arrete
     hv(false)
     assertTrue(not visible(), "fermée avec l'HV")
     d = mode(false)
@@ -362,7 +369,7 @@ test("HV fermée puis rouverte : les prix sont là tout de suite, puis remplacé
 end)
 
 -- Plafond (#74) : prix posé = max(plancher, min(moins cher aligné, plafond)) ; plafond du barème, sinon de Donnees.lua
--- (l'atelier de Virgile seulement, #117), sinon 3 × plancher.
+-- (l'atelier de l'auteur seulement, #117), sinon 3 × plancher.
 test("plafond : aligné dessous, au plafond dessus, 3 × plancher sans données, jamais sous le plancher", function()
     local ok, err = pcall(function()
         preparer({ t = 0, plafond = { [A] = 200, [B_] = 400, [E] = 900, [G] = 50 }, bareme = { [E] = { pl = 250 } } })

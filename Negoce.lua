@@ -1,5 +1,5 @@
--- Négoce : exploration privée du négoce à l'hôtel des ventes, jamais publiée telle quelle. Consommateur des données
--- relevées comme n'importe quel add-on : les questions du socle Azeroth Commune (ADR 0005 de l'atelier : Depot, Objet,
+-- Négoce : le négoce à l'hôtel des ventes. Consommateur des données
+-- relevées comme n'importe quel add-on : les questions du socle Azeroth Commune (ADR 0005 de l'atelier de l'auteur : Depot, Objet,
 -- PrixAchat, BaseDesRecettes, Inventaire, MonPersonnage…), jamais les tables du socle ni d'AuctionDB (Negoce#1, #98). Ses
 -- outils et ses exports sont déclarés au socle (lib.Regrouper).
 --   Journal (Ledger.lua)        tes achats, ventes, mises en vente et retours, avec le bilan par objet
@@ -16,11 +16,11 @@ function ns.nomObjet(id) return lib.NomObjet(id) end
 
 ---------------------------------------------------------------------------------------------------
 function ns.onLoaded()
-  -- La séance (tools/negoce.py) lit le scan de l'HV et les inventaires du socle : on y souscrit à chaque chargement, même
+  -- La séance d'origine (l'atelier de l'auteur) lit le scan de l'HV et les inventaires du socle : on y souscrit à chaque chargement, même
   -- sans fabrication ni dépôt à chiffrer (sinon le socle cesse de scanner après 30 jours sans question).
   lib.EtatHV(); lib.Inventaire()
   -- Le barème (ADR 0007) : celui de l'add-on Negoce_Donnees (écrit par l'exécutable du dossier client/, Negoce#116) s'il est
-  -- chargé, sinon celui de Donnees.lua (tools/donnees_negoce.py de l'atelier de Virgile ; les copains ne l'ont pas).
+  -- chargé, sinon celui de Donnees.lua (écrit par l'atelier de l'auteur ; les autres joueurs ne l'ont pas).
   if NegoceDonnees_Bareme then
     NegoceDonnees = NegoceDonnees or {}
     NegoceDonnees.bareme = NegoceDonnees_Bareme
@@ -81,7 +81,23 @@ function ns.reglagesCle(page, ancre)
     self:ClearFocus()
   end)
   maj()
-  return t
+  -- D'où vient le barème : le jeu n'ouvre pas de lien, l'adresse est à copier (sélectionnée au clic ; lecture seule).
+  local u = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  u:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -12)
+  u:SetText("Le barème arrive par l'exécutable negoce-donnees :")
+  local url = "github.com/azeroth-commune/Negoce/releases"
+  local l = CreateFrame("EditBox", "NegoceLienExecutable", page, "InputBoxTemplate")
+  l:SetSize(340, 20)
+  l:SetPoint("LEFT", u, "RIGHT", 12, 0)
+  l:SetAutoFocus(false)
+  l:SetText(url)
+  l:SetScript("OnShow", function(self) self:SetCursorPosition(0) end) -- le début de l'adresse, pas sa fin
+  l:SetScript("OnEditFocusLost", function(self) self:SetCursorPosition(0) end)
+  l:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+  l:SetScript("OnTextChanged", function(self, parJoueur) if parJoueur then self:SetText(url) self:HighlightText() end end)
+  l:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  l:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  return u
 end
 
 local f = CreateFrame("Frame")

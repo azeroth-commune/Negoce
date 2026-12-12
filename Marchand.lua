@@ -24,9 +24,9 @@ local function perso(creer)
   return NegoceDB.marchand[g]
 end
 local function actif() local p = perso() return p and p.actif or false end
--- Le barème (ADR 0007 : Negoce_Donnees, sinon Donnees.lua de l'atelier) et sa règle ; {} sans barème.
+-- Le barème (ADR 0007 : Negoce_Donnees, sinon Donnees.lua de l'atelier de l'auteur) et sa règle ; {} sans barème.
 local function bareme() local b = NegoceDonnees and NegoceDonnees.bareme return b or {}, b and b.regle end
--- Une donnée de Donnees.lua (écrit par l'atelier de Virgile seulement : les copains ne l'ont pas), ou nil.
+-- Une donnée de Donnees.lua (écrit par l'atelier de l'auteur seulement : les autres joueurs ne l'ont pas), ou nil.
 local function donnee(cle, id) local t = NegoceDonnees and NegoceDonnees[cle] return t and t[id] end
 -- Ce qui reste à acheter d'un ordre (Negoce#102) : sa quantité moins les achats confirmés de cet objet pour sa séance, lus au
 -- Journal (un /reload ne perd rien, un clic dont l'achat ne passe pas ne compte pas) ; ceux que
@@ -1040,9 +1040,10 @@ function rafraichir()
   f.vide:SetShown(#liste == 0)
 end
 ns.rafraichirMarchand = rafraichir
--- Le compte de la mise (Lot.lua), en bas des onglets Vendre et Acheter : le même que l'en-tête de `negoce.py lots`.
+-- Le compte de la mise (Lot.lua), en bas des onglets Vendre et Acheter : le même que celui de la séance d'origine.
 function ns.texteCompte(c)
   local a = lib.ArgentCourt
+  if not NegoceDB.arrete then return "|cffff4040Resynchronise d'abord (options du Négoce)|r" end
   if c.mise <= 0 then return "|cffff4040Mise à zéro|r · de côté " .. a(c.cote) end
   return ("Dispo %s%s|r · engagé %s · mise %s · de côté %s"):format(c.disponible <= 0 and "|cffff4040" or "|cffffffff",
     a(c.disponible), a(c.engage), a(c.mise), a(c.cote))
@@ -1385,10 +1386,10 @@ end
 -- Les écarts du perso connecté (Lot.ecarts, Negoce#115).
 function ns.ecarts() return ns.Lot.ecarts((ns.calculerLots()), possede(), UnitGUID("player")) end
 -- Resynchroniser (Negoce#115, glossaire) : l'arrêté neuf, sur le perso de négoce ; ce qu'il a compté au moins cher du dernier
--- scan net de la part de l'HV, comme un repris ; il devient des lots de reprise, revente celle du barème.
+-- scan net de la part de l'HV, comme un repris ; ce qui a un lot ouvert devient des lots de reprise, revente celle du barème.
 function ns.resynchroniser()
-  local _, c = ns.calculerLots()
-  NegoceDB.arrete = ns.Lot.resynchroniser(c, time(), GetMoney(), possede(), function(id)
+  local lots, c = ns.calculerLots()
+  NegoceDB.arrete = ns.Lot.resynchroniser(lots, c, time(), GetMoney(), possede(), function(id)
     local x = lib.Cours(id)
     return x and x.min and math.floor(x.min * 0.95)
   end, UnitGUID("player"), function(id) local l = (bareme())[id] return l and l.rv end)

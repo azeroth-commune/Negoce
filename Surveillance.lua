@@ -20,7 +20,7 @@ end
 -- là), { id, qte, pour = le perso connecté, projet = son nom }, sans retrait ni modification ; une ligne réunie, passée en
 -- Récolte ou d'un projet fini disparaît d'elle-même, et un achat pour soi la fait descendre quand Composants le compte au
 -- courrier. Le même objet Lua d'un appel à l'autre pour un même projet et un même objet (l'achat en attente le
--- reconnaît). La liste du moment va dans NegoceDB.surveillanceProjets = { { projet, id, qte }, … }, pour l'atelier.
+-- reconnaît). La liste du moment va dans NegoceDB.surveillanceProjets = { { projet, id, qte }, … }, pour l'atelier de l'auteur.
 -- Gardées entre deux appels : Composants.AAcheter refait l'arbre de chaque projet (~300 ms, mesuré le 02/12/2026 par le
 -- scénario negoce-chrono : un gel à chaque réponse de recherche de l'HV, qui redessine le mode marchand). Recalculées
 -- seulement quand ce qui reste à acheter peut avoir changé : sacs, courrier, un projet de Composants, ou après 60 s.

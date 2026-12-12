@@ -1,6 +1,6 @@
--- Négoce, le Lot et la mise (ADR 0006 de l'atelier ; glossaire : Lot, Repris, Arrêté, Mise, Mis de côté) : un seul calcul,
--- en Lua pur, sans aucune API du jeu. L'add-on le lit en jeu (fichier du TOC, avant le Journal) ; tools/negoce.py exécute
--- ce même fichier avec lua5.4 (dofile). Valide sous Lua 5.1 (le jeu, luajit) et 5.4 : ni //, ni goto, ni opérateurs binaires.
+-- Négoce, le Lot et la mise (ADR 0006 de l'atelier de l'auteur ; glossaire : Lot, Repris, Arrêté, Mise, Mis de côté) : un seul calcul,
+-- en Lua pur, sans aucune API du jeu. L'add-on le lit en jeu (fichier du TOC, avant le Journal) ; le script de séance de
+-- l'atelier de l'auteur exécute ce même fichier avec lua5.4 (dofile). Valide sous Lua 5.1 (le jeu, luajit) et 5.4 : ni //, ni goto, ni opérateurs binaires.
 --
 --   lots, compte, arrete = Lot.calculer(arrete, journal, options)
 -- arrete : l'état de la mise à un instant passé (NegoceDB.arrete, sinon Lot.PREMIER) ; journal : les opérations qui suivent,
@@ -31,19 +31,13 @@ local Lot = {}
 
 local ENVOI = 100000 -- seuil d'envoi du mis de côté au perso banque (10 po)
 -- ponytail: un lot soldé et une vente hors lot restent visibles 2 jours après la dernière opération (ce que lisent l'onglet
--- et `negoce.py lots`/`vendre`), puis le lot passe dans la mise. Un ordre expire 12 h après sa séance : un lot soldé depuis
+-- et la séance d'origine), puis le lot passe dans la mise. Un ordre expire 12 h après sa séance : un lot soldé depuis
 -- plus de 2 jours ne reçoit plus d'achat, c'est ce qui permet de l'oublier sans changer le résultat.
 local GARDE = 2 * 86400
 Lot.GARDE = GARDE
 
--- Le premier arrêté (Negoce#100) : 250 000 de départ ; le résultat figé des 26 lots d'avant Negoce#56 (achats sans revente,
--- tous soldés), calculé une fois par l'ancien calcul des lots de negoce.py le 05/12 (+ 104 153,93 à la mise, 107 057,93 de côté) ;
--- l'envoi manuel de 10 po de mise.json (les deux autres étaient les paiements des repris, rejoués ici, #103) ; les deux repris
--- de repris.jsonl du 04/12 (3 × 279947, 4 × 279952, au moins cher net de la part de l'HV), rejoués à leur place.
-Lot.PREMIER = { mise = 354154, cote = 107058, envoye = 100000, rejouer = {
-  { kind = "repris", t = 1796419701, id = 279947, qty = 3, money = 26482 },
-  { kind = "repris", t = 1796419702, id = 279952, qty = 4, money = 44832 },
-} }
+-- L'arrêté par défaut, tant que le joueur n'a pas resynchronisé (options du Négoce) : mise à zéro, rien de côté, aucun lot.
+Lot.PREMIER = { mise = 0, cote = 0, envoye = 0 }
 
 local function copie(t)
   if type(t) ~= "table" then return t end
@@ -214,24 +208,27 @@ end
 
 -- Resynchroniser (glossaire) : l'arrêté neuf à l'instant t ; la mise relevée : l'or du perso (argent), plus ce qu'il a
 -- (possede) au prix de valeur(id) (le moins cher du moment net de la part de l'HV, nil : 0), moins le mis de côté pas encore
--- envoyé (il est dans l'or), au cuivre inférieur ; mis de côté, envoyé et apports repris du compte. Ce qu'il a devient des
--- lots de reprise (un par objet qui a une valeur, du perso who, séance t) : coût = quantité × valeur, revente = revente(id)
--- (celle du barème) sinon la valeur ; engagés comme tout lot, l'or seul reste disponible (vu en jeu le 12/12).
-function Lot.resynchroniser(compte, t, argent, possede, valeur, who, revente)
+-- envoyé (il est dans l'or), au cuivre inférieur ; mis de côté, envoyé et apports repris du compte. Ce qu'il a d'un objet qui
+-- a un lot ouvert de who dans lots devient un lot de reprise (un par objet qui a une valeur, séance t) : coût = quantité ×
+-- valeur, revente = revente(id) (celle du barème) sinon la valeur ; engagés comme tout lot, l'or seul reste disponible (vu en
+-- jeu le 12/12). Le reste (jamais acheté pour le négoce : un plan gardé, la nourriture…) reste hors lot et hors mise (12/12).
+function Lot.resynchroniser(lots, compte, t, argent, possede, valeur, who, revente)
+  local ouverts = {}
+  for _, l in ipairs(lots) do if l.reste > 0 and l.who == who then ouverts[l.id] = true end end
   -- Le mis de côté pas encore envoyé est effacé (décidé le 12/12 : on repart de zéro, l'or présent est la mise libre).
-  local mise, lots = argent, {}
+  local mise, reprise = argent, {}
   for id, n in pairs(possede) do
-    local v = valeur(id)
+    local v = ouverts[id] and valeur(id)
     if v and v > 0 and n > 0 then
       local cout = math.floor(n * v)
       mise = mise + cout
-      lots[#lots + 1] = { cle = id .. ":" .. t, id = id, seance = t, who = who, achete = n, reste = n, cout = cout, depots = 0,
+      reprise[#reprise + 1] = { cle = id .. ":" .. t, id = id, seance = t, who = who, achete = n, reste = n, cout = cout, depots = 0,
         ventes = 0, vendu = 0, retours = 0, revente = revente and revente(id) or v, t0 = t }
     end
   end
-  table.sort(lots, function(a, b) return a.id < b.id end)
+  table.sort(reprise, function(a, b) return a.id < b.id end)
   return { mise = math.floor(mise), cote = compte.envoye, envoye = compte.envoye, apport = compte.apport, dernier = t, apres = t,
-    lots = lots, negoce = who }
+    lots = reprise, negoce = who }
 end
 
 if ns then ns.Lot = Lot end

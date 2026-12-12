@@ -1,7 +1,7 @@
 -- Vérification hors jeu (non chargée par le TOC) : luajit Negoce/check.lua, depuis le dossier qui contient les add-ons.
 -- Simule juste ce qu'il faut de l'API WoW ; le socle Azeroth Commune (dépôt voisin) est chargé avant, comme dans le jeu, par
 -- son adapter de test (AzerothCommune#128), qui pose les autres bouchons. Les données relevées : AC.remplir{ … }, en forme des
--- réponses des questions du socle (ADR 0005 de l'atelier) ; rien n'est écrit dans ses SavedVariables.
+-- réponses des questions du socle (ADR 0005 de l'atelier de l'auteur) ; rien n'est écrit dans ses SavedVariables.
 local noop = function() end
 C_Timer = { After = noop, NewTicker = noop }
 GetTime = function() return 100 end
@@ -74,8 +74,8 @@ assert(ns.etatCle() == "refusée par le serveur", ns.etatCle())
 NegoceDonnees, NegoceDonnees_Bareme, NegoceDonnees_Etat, NegoceDB.cleBareme = nil, nil, nil, nil
 print("Négoce : état de la clé du barème OK")
 
--- Lot.lua (Negoce#100, ADR 0006 de l'atelier) : une seule fonction, l'arrêté et le Journal en entrée, les lots et le compte
--- en sortie ; on ne teste que ce qu'elle rend. Les cas de l'ancien calcul des lots de negoce.py, transposés.
+-- Lot.lua (Negoce#100, ADR 0006 de l'atelier de l'auteur) : une seule fonction, l'arrêté et le Journal en entrée, les lots et le compte
+-- en sortie ; on ne teste que ce qu'elle rend. Les cas de l'ancien calcul des lots de la séance d'origine, transposés.
 load("Lot")
 local Lot = ns.Lot
 local DUR, FAE = "Player-1-0000D06A", "Player-1-0000FAE1" -- Durgan (le perso de négoce), Faelith
@@ -194,15 +194,15 @@ do -- deux séances, deux lots ; deux achats d'une même séance, un seul lot ; 
   assert(#lots == 2 and lots[1].revente == 100 and lots[2].revente == 150, "deux lots")
   lots = calcul({ op("achat_hv", 100, A, 5, -250, { revente = 100, seance = 90 }), op("achat_hv", 150, A, 4, -200, { revente = 100, seance = 90 }) })
   assert(#lots == 1 and lots[1].achete == 9 and lots[1].seance == 90, "une séance, un lot (#102)")
-  local _, c = Lot.calculer(nil, {})
-  assert(c.mise == Lot.PREMIER.mise and c.cote == Lot.PREMIER.cote and c.envoye == Lot.PREMIER.envoye, "le premier arrêté")
+  local l0, c = Lot.calculer(nil, {})
+  assert(#l0 == 0 and c.mise == 0 and c.cote == 0 and c.envoye == 0, "l'arrêté par défaut est vide")
 end
 do -- apport : du mis de côté à la mise, gardé dans l'arrêté ; négatif, l'inverse
-  local ap = { kind = "apport", t = 500, money = 500000 }
-  local _, c, arr = Lot.calculer(nil, { ap })
-  assert(c.mise == Lot.PREMIER.mise + 500000 and c.cote == Lot.PREMIER.cote - 500000 and c.apport == 500000, "apport de 50 po")
+  local ap, a0 = { kind = "apport", t = 500, money = 500000 }, { mise = 1000, cote = 600000, envoye = 0 }
+  local _, c, arr = Lot.calculer(a0, { ap })
+  assert(c.mise == a0.mise + 500000 and c.cote == a0.cote - 500000 and c.apport == 500000, "apport de 50 po")
   local _, c2 = Lot.calculer(arr, { { kind = "apport", t = 600, money = -100000 } })
-  assert(c2.mise == Lot.PREMIER.mise + 400000 and c2.apport == 400000 and c2.cote == Lot.PREMIER.cote - 400000, "retour de 10 po")
+  assert(c2.mise == a0.mise + 400000 and c2.apport == 400000 and c2.cote == a0.cote - 400000, "retour de 10 po")
 end
 do -- un lot soldé reste visible GARDE après la dernière opération, puis passe dans la mise ; de même le hors lot
   local loin = 3000 + Lot.GARDE + 1
@@ -240,8 +240,10 @@ do -- repris par courrier (#103) : 4 objets d'un lot de 10 envoyés à Faelith, 
   assert(#l1 == 0 and #l2 == 1 and l2[1].solde and l2[1].resultat == 450 and c2.mise == c1.mise, "l'historique garde le lot soldé")
   local _, _, a2 = Lot.calculer(DEPART, joindre(gagnant, loin), { tout = true })
   assert(#a2.lots == 0 and a2.tous == nil, "l'arrêté reste borné")
-  -- les deux repris du 04/12, dans le premier arrêté : leurs lots se ferment aussi en jeu
-  lots = Lot.calculer(nil, { op("achat_hv", 1795807037, 279947, 3, -33297, { revente = 1, seance = 1 }),
+  -- deux repris à rejouer d'un arrêté : leurs lots se ferment aussi en jeu
+  lots = Lot.calculer({ mise = 0, cote = 0, envoye = 0, rejouer = {
+    { kind = "repris", t = 1796419701, id = 279947, qty = 3, money = 26482 },
+    { kind = "repris", t = 1796419702, id = 279952, qty = 4, money = 44832 } } }, { op("achat_hv", 1795807037, 279947, 3, -33297, { revente = 1, seance = 1 }),
     op("achat_hv", 1795947809, 279952, 4, -46332, { revente = 1, seance = 2 }), op("vente_marchand", 1796419800, 1, 1, 1) })
   assert(#lots == 2 and lots[1].solde and lots[2].solde and lots[1].ventes == 26482 and lots[2].ventes == 44832, "279947 et 279952 fermés")
 end
@@ -297,27 +299,30 @@ do
   assert(#Lot.ecarts(lots, { [A] = 6, [B] = 4 }, DUR) == 0, "rien d'écart")
   -- 1 000 d'or, 6 A à 90 net, 1 B sans prix, 20 de l'objet 5 à 2 ; 600 de mis de côté pas encore envoyés : effacés (12/12).
   local prix = { [A] = 90, [5] = 2 }
-  local arr = Lot.resynchroniser(c, 500, 1000, { [A] = 6, [B] = 1, [5] = 20 }, function(id) return prix[id] end, DUR,
+  local arr = Lot.resynchroniser(lots, c, 500, 1000, { [A] = 6, [B] = 1, [5] = 20 }, function(id) return prix[id] end, DUR,
     function(id) return id == A and 120 or nil end)
-  assert(arr.mise == 1000 + 540 + 40 and arr.cote == 300 and arr.envoye == 300 and arr.apport == 50, "mise relevée")
+  assert(arr.mise == 1000 + 540 and arr.cote == 300 and arr.envoye == 300 and arr.apport == 50, "mise relevée")
   prix[5] = 1.9 * 0.95 -- le moins cher net de la part de l'HV : du cuivre pas entier
-  local a5 = Lot.resynchroniser(c, 500, 1000, { [5] = 3 }, function(id) return prix[id] end, DUR)
+  local a5 = Lot.resynchroniser({ { id = 5, reste = 1, who = DUR } }, c, 500, 1000, { [5] = 3 }, function(id) return prix[id] end, DUR)
   assert(a5.mise == 1000 + 5 and a5.lots[1].cout == 5, "au cuivre inférieur")
   prix[5] = 2
   -- Ce qu'on a devient des lots de reprise (vu en jeu le 12/12 : compté hors lot, la mise disponible était gonflée) :
-  -- un par objet qui a une valeur (B sans prix : rien), engagés ; seul l'or (moins le mis de côté non envoyé) est disponible.
+  -- un par objet qui a un lot ouvert et une valeur (B sans prix : rien), engagés ; seul l'or (moins le mis de côté non envoyé)
+  -- est disponible. L'objet 5, tenu sans lot ouvert (jamais acheté pour le négoce, vu en jeu le 12/12) : ni lot ni mise.
   local l2, c2 = Lot.calculer(arr, J)
-  assert(#l2 == 2 and l2[1].id == A and l2[1].reste == 6 and l2[1].cout == 540 and l2[1].revente == 120 and l2[1].who == DUR
-    and l2[2].id == 5 and l2[2].cout == 40 and l2[2].revente == 2, "les lots de reprise : coût au moins cher, revente du barème sinon ce prix")
-  assert(c2.mise == arr.mise and c2.engage == 540 + 40 and c2.disponible == 1000 and c2.cote == 300, "engagé = le stock, disponible = l'or, plus de mis de côté en attente")
+  assert(#l2 == 1 and l2[1].id == A and l2[1].reste == 6 and l2[1].cout == 540 and l2[1].revente == 120 and l2[1].who == DUR,
+    "les lots de reprise : coût au moins cher, revente du barème")
+  local a7 = Lot.resynchroniser({ { id = 5, reste = 1, who = DUR } }, c, 500, 1000, { [5] = 3 }, function(id) return prix[id] end, DUR)
+  assert(a7.lots[1].revente == 2, "sans revente au barème : ce prix")
+  assert(c2.mise == arr.mise and c2.engage == 540 and c2.disponible == 1000 and c2.cote == 300, "engagé = le stock, disponible = l'or, plus de mis de côté en attente")
   assert(#Lot.ecarts(l2, { [A] = 6, [B] = 1, [5] = 20 }, DUR) == 0, "plus d'écart : les lots disent ce qu'on a")
   local suite = joindre(J, { op("vente_hv", 600, A, 6, 660), achat(650, A, 5, -250, 650), op("vente_hv", 700, A, 5, 450) })
   l2, c2 = Lot.calculer(arr, suite)
-  assert(#l2 == 3 and l2[1].solde and l2[1].resultat == 120 and l2[3].solde and l2[3].resultat == 200
-    and c2.mise == arr.mise + 60 + 100 and c2.engage == 40, "vendu au-dessus de son coût, le lot de reprise fait monter la mise")
+  assert(#l2 == 2 and l2[1].solde and l2[1].resultat == 120 and l2[2].solde and l2[2].resultat == 200
+    and c2.mise == arr.mise + 60 + 100 and c2.engage == 0, "vendu au-dessus de son coût, le lot de reprise fait monter la mise")
   local _, _, plie = Lot.calculer(arr, { J[1], J[2] }) -- le Journal qui oublie ses vieilles opérations : l'arrêté reste
   l2 = Lot.calculer(plie, { J[3], J[4] })
-  assert(#l2 == 2 and plie.apres == 500 and plie.mise == arr.mise, "plié, l'arrêté neuf tient")
+  assert(#l2 == 1 and plie.apres == 500 and plie.mise == arr.mise, "plié, l'arrêté neuf tient")
 end
 print("Négoce : écarts et Resynchroniser OK")
 -- Ordres.lua (Negoce#113) : barème + scan + lots + mise + sacs → ordres d'achat classés ; on ne teste que ce qu'il rend.
@@ -382,7 +387,7 @@ do
   assert(ids(o) == "1:5,2:0" and o[1].prixMax == 80 and o[1].revente == 150 and o[1].pris == 35 and o[2].pris == 40, ids(o))
   print("Négoce : ordres d'achat du barème OK")
 end
--- Conseils.lua (Negoce#114) : les cas de check() de tools/negoce.py sur conseil(), vendre() et solder_pour_la_place(),
+-- Conseils.lua (Negoce#114) : les cas de check() de la séance d'origine sur conseil(), vendre() et solder_pour_la_place(),
 -- transposés (rate24 = 0,2 comme leur défaut ; débit haut dhi = 24 μ_hi par jour ; correctif cor / sens du barème).
 load("Conseils")
 do
@@ -390,7 +395,7 @@ do
   local H, R = 3600, { cut = 0.05, taux_24h = 0.2, f_front = 0.44 }
   local function lot(x) local l = { achete = 10, cout = 500, sac = 10, vente = 0, retours = 0, t0 = 1100, misePrix = 0, revente = 100 }
     for k, v in pairs(x or {}) do l[k] = v end return l end
-  -- conseil(l, revente, actuel, now, niveau, m) de negoce.py → C.lot(l, { b, actuel, now, niveau }) : le texte
+  -- conseil(l, revente, actuel, now, niveau, m) de la séance d'origine → C.lot(l, { b, actuel, now, niveau }) : le texte
   local function cs(l, actuel, now, niveau, b, place)
     return C.lot(l, { b = b or {}, regle = R, actuel = actuel, now = now, niveau = niveau, place = place }).texte end
   local function debut(s, p) return s:sub(1, #p) == p end
@@ -565,7 +570,7 @@ assert(#calls == 3 and calls[1] == 20 and calls[3] == 20, "3 piles de 20")
 assert(printed[#printed]:find("60 acheté") and printed[#printed]:find("sacs pleins"), printed[#printed])
 print("Négoce : achat en gros OK")
 
--- Mode marchand : le plafond de pose vient du barème (pl), sinon de Donnees.lua (l'atelier de Virgile seulement), sinon
+-- Mode marchand : le plafond de pose vient du barème (pl), sinon de Donnees.lua (l'atelier de l'auteur seulement), sinon
 -- du défaut ; sans NegoceDonnees du tout (un copain sans barème), rien ne casse (#117). Le reste passe par le simulateur.
 Enum.AuctionHouseSortOrder = Enum.AuctionHouseSortOrder or { Price = 0 }
 load("Marchand")
@@ -875,6 +880,7 @@ local function ordreAchat(id, q, pm, rv, depuis)
   AC.remplir{ cours = { [id] = { min = 1, qty = q, tiers = { { price = 1, qty = q } } } } }
   NegoceDB.marchand = NegoceDB.marchand or {}
   NegoceDB.marchand[MOI] = { actif = true, seance = time() - (depuis or 0) }
+  NegoceDB.arrete = NegoceDB.arrete or { mise = 10000000, cote = 0, envoye = 0 } -- une mise pour acheter (par défaut : 0)
 end
 local function lot(id)
   local r = {}
@@ -942,7 +948,7 @@ do
     { t = 100, who = MOI, kind = "achat_hv", id = LOT1, qty = 10, money = -500, revente = 100, seance = 1 },
     { t = 200, who = MOI, kind = "mise_hv", id = LOT1, qty = 10, money = -20 },
     { t = 300, who = MOI, kind = "vente_hv", id = LOT1, qty = 4, money = 400 },
-  }, nil
+  }, { mise = 10000, cote = 0, envoye = 0 }
   local l1, c1 = ns.calculerLots()
   NegoceDB.journalMax = 2
   ns.ledgerLog("vente_marchand", 9999, 1, 5)
@@ -954,6 +960,7 @@ do
   assert(txt:find("Dispo", 1, true) and txt:find("engagé", 1, true) and txt:find("de côté", 1, true), "le compte du mode marchand")
   assert(ns.texteCompte({ mise = -70, cote = 5, engage = 0, disponible = 0 }):find("Mise à zéro", 1, true), "mise à zéro")
   NegoceDB.ledger, NegoceDB.arrete, NegoceDB.journalMax = {}, nil, nil
+  assert(ns.texteCompte(select(2, ns.calculerLots())):find("Resynchronise d'abord", 1, true), "sans arrêté : resynchroniser")
 end
 print("Négoce : le Journal reporte dans l'arrêté ce qu'il oublie OK")
 
