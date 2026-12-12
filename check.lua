@@ -1,7 +1,7 @@
 -- Vérification hors jeu (non chargée par le TOC) : luajit Negoce/check.lua, depuis le dossier qui contient les add-ons.
 -- Simule juste ce qu'il faut de l'API WoW ; le socle Azeroth Commune (dépôt voisin) est chargé avant, comme dans le jeu, par
 -- son adapter de test (AzerothCommune#128), qui pose les autres bouchons. Les données relevées : AC.remplir{ … }, en forme des
--- réponses des questions du socle (ADR 0005 de l'atelier) ; rien n'est écrit dans ses SavedVariables.
+-- réponses des questions du socle (ADR 0005 de l'atelier de l'auteur) ; rien n'est écrit dans ses SavedVariables.
 local noop = function() end
 C_Timer = { After = noop, NewTicker = noop }
 GetTime = function() return 100 end
@@ -74,8 +74,8 @@ assert(ns.etatCle() == "refusée par le serveur", ns.etatCle())
 NegoceDonnees, NegoceDonnees_Bareme, NegoceDonnees_Etat, NegoceDB.cleBareme = nil, nil, nil, nil
 print("Négoce : état de la clé du barème OK")
 
--- Lot.lua (Negoce#100, ADR 0006 de l'atelier) : une seule fonction, l'arrêté et le Journal en entrée, les lots et le compte
--- en sortie ; on ne teste que ce qu'elle rend. Les cas de l'ancien calcul des lots de negoce.py, transposés.
+-- Lot.lua (Negoce#100, ADR 0006 de l'atelier de l'auteur) : une seule fonction, l'arrêté et le Journal en entrée, les lots et le compte
+-- en sortie ; on ne teste que ce qu'elle rend. Les cas de l'ancien calcul des lots de la séance d'origine, transposés.
 load("Lot")
 local Lot = ns.Lot
 local DUR, FAE = "Player-1-0000D06A", "Player-1-0000FAE1" -- Durgan (le perso de négoce), Faelith
@@ -387,7 +387,7 @@ do
   assert(ids(o) == "1:5,2:0" and o[1].prixMax == 80 and o[1].revente == 150 and o[1].pris == 35 and o[2].pris == 40, ids(o))
   print("Négoce : ordres d'achat du barème OK")
 end
--- Conseils.lua (Negoce#114) : les cas de check() de tools/negoce.py sur conseil(), vendre() et solder_pour_la_place(),
+-- Conseils.lua (Negoce#114) : les cas de check() de la séance d'origine sur conseil(), vendre() et solder_pour_la_place(),
 -- transposés (rate24 = 0,2 comme leur défaut ; débit haut dhi = 24 μ_hi par jour ; correctif cor / sens du barème).
 load("Conseils")
 do
@@ -395,7 +395,7 @@ do
   local H, R = 3600, { cut = 0.05, taux_24h = 0.2, f_front = 0.44 }
   local function lot(x) local l = { achete = 10, cout = 500, sac = 10, vente = 0, retours = 0, t0 = 1100, misePrix = 0, revente = 100 }
     for k, v in pairs(x or {}) do l[k] = v end return l end
-  -- conseil(l, revente, actuel, now, niveau, m) de negoce.py → C.lot(l, { b, actuel, now, niveau }) : le texte
+  -- conseil(l, revente, actuel, now, niveau, m) de la séance d'origine → C.lot(l, { b, actuel, now, niveau }) : le texte
   local function cs(l, actuel, now, niveau, b, place)
     return C.lot(l, { b = b or {}, regle = R, actuel = actuel, now = now, niveau = niveau, place = place }).texte end
   local function debut(s, p) return s:sub(1, #p) == p end
@@ -570,7 +570,7 @@ assert(#calls == 3 and calls[1] == 20 and calls[3] == 20, "3 piles de 20")
 assert(printed[#printed]:find("60 acheté") and printed[#printed]:find("sacs pleins"), printed[#printed])
 print("Négoce : achat en gros OK")
 
--- Mode marchand : le plafond de pose vient du barème (pl), sinon de Donnees.lua (l'atelier de Virgile seulement), sinon
+-- Mode marchand : le plafond de pose vient du barème (pl), sinon de Donnees.lua (l'atelier de l'auteur seulement), sinon
 -- du défaut ; sans NegoceDonnees du tout (un copain sans barème), rien ne casse (#117). Le reste passe par le simulateur.
 Enum.AuctionHouseSortOrder = Enum.AuctionHouseSortOrder or { Price = 0 }
 load("Marchand")

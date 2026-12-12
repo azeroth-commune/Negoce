@@ -1,5 +1,5 @@
--- Négoce : exploration privée du négoce à l'hôtel des ventes, jamais publiée telle quelle. Consommateur des données
--- relevées comme n'importe quel add-on : les questions du socle Azeroth Commune (ADR 0005 de l'atelier : Depot, Objet,
+-- Négoce : le négoce à l'hôtel des ventes. Consommateur des données
+-- relevées comme n'importe quel add-on : les questions du socle Azeroth Commune (ADR 0005 de l'atelier de l'auteur : Depot, Objet,
 -- PrixAchat, BaseDesRecettes, Inventaire, MonPersonnage…), jamais les tables du socle ni d'AuctionDB (Negoce#1, #98). Ses
 -- outils et ses exports sont déclarés au socle (lib.Regrouper).
 --   Journal (Ledger.lua)        tes achats, ventes, mises en vente et retours, avec le bilan par objet
@@ -16,11 +16,11 @@ function ns.nomObjet(id) return lib.NomObjet(id) end
 
 ---------------------------------------------------------------------------------------------------
 function ns.onLoaded()
-  -- La séance (tools/negoce.py) lit le scan de l'HV et les inventaires du socle : on y souscrit à chaque chargement, même
+  -- La séance d'origine (l'atelier de l'auteur) lit le scan de l'HV et les inventaires du socle : on y souscrit à chaque chargement, même
   -- sans fabrication ni dépôt à chiffrer (sinon le socle cesse de scanner après 30 jours sans question).
   lib.EtatHV(); lib.Inventaire()
   -- Le barème (ADR 0007) : celui de l'add-on Negoce_Donnees (écrit par l'exécutable du dossier client/, Negoce#116) s'il est
-  -- chargé, sinon celui de Donnees.lua (tools/donnees_negoce.py de l'atelier de Virgile ; les copains ne l'ont pas).
+  -- chargé, sinon celui de Donnees.lua (écrit par l'atelier de l'auteur ; les autres joueurs ne l'ont pas).
   if NegoceDonnees_Bareme then
     NegoceDonnees = NegoceDonnees or {}
     NegoceDonnees.bareme = NegoceDonnees_Bareme

@@ -24,9 +24,9 @@ local function perso(creer)
   return NegoceDB.marchand[g]
 end
 local function actif() local p = perso() return p and p.actif or false end
--- Le barème (ADR 0007 : Negoce_Donnees, sinon Donnees.lua de l'atelier) et sa règle ; {} sans barème.
+-- Le barème (ADR 0007 : Negoce_Donnees, sinon Donnees.lua de l'atelier de l'auteur) et sa règle ; {} sans barème.
 local function bareme() local b = NegoceDonnees and NegoceDonnees.bareme return b or {}, b and b.regle end
--- Une donnée de Donnees.lua (écrit par l'atelier de Virgile seulement : les copains ne l'ont pas), ou nil.
+-- Une donnée de Donnees.lua (écrit par l'atelier de l'auteur seulement : les autres joueurs ne l'ont pas), ou nil.
 local function donnee(cle, id) local t = NegoceDonnees and NegoceDonnees[cle] return t and t[id] end
 -- Ce qui reste à acheter d'un ordre (Negoce#102) : sa quantité moins les achats confirmés de cet objet pour sa séance, lus au
 -- Journal (un /reload ne perd rien, un clic dont l'achat ne passe pas ne compte pas) ; ceux que
@@ -1040,7 +1040,7 @@ function rafraichir()
   f.vide:SetShown(#liste == 0)
 end
 ns.rafraichirMarchand = rafraichir
--- Le compte de la mise (Lot.lua), en bas des onglets Vendre et Acheter : le même que l'en-tête de `negoce.py lots`.
+-- Le compte de la mise (Lot.lua), en bas des onglets Vendre et Acheter : le même que celui de la séance d'origine.
 function ns.texteCompte(c)
   local a = lib.ArgentCourt
   if not NegoceDB.arrete then return "|cffff4040Resynchronise d'abord (options du Négoce)|r" end

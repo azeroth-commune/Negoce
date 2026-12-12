@@ -1,7 +1,7 @@
--- Négoce, les ordres d'achat de la séance (Negoce#113, ADR 0007 de l'atelier ; glossaire : Barème, Ordre, Prix max, Famille,
+-- Négoce, les ordres d'achat de la séance (Negoce#113, ADR 0007 de l'atelier de l'auteur ; glossaire : Barème, Ordre, Prix max, Famille,
 -- Place, Rendement de la place, Afflux d'offre) : en Lua pur, sans aucune API du jeu, comme Lot.lua. Le barème (Donnees.lua,
 -- publié par Bourselourde) dit ce que vaut chaque marchandise pour tout le monde ; ici s'applique ce qui est personnel : la
--- mise, les lots, les sacs. La règle est la seconde moitié de candidat() de tools/negoce.py, puis priorite(), rendement(),
+-- mise, les lots, les sacs. La règle est la seconde moitié de candidat() de la séance d'origine, puis priorite(), rendement(),
 -- budget_place(), ranger(), plafond_familles() et le total ≤ mise disponible de retenir(), mais en réduisant au lieu de refuser.
 --
 --   ordres, refus = Ordres.calculer(e)
@@ -21,7 +21,7 @@
 local _, ns = ...
 local Ordres = {}
 
--- Constantes de tools/negoce.py (en tête) : part max de la mise par objet, plafond par objet, gain mini d'un ordre, part
+-- Constantes de la séance d'origine : part max de la mise par objet, plafond par objet, gain mini d'un ordre, part
 -- max de la mise par famille (lots compris), part du front, ordres montrés au plus.
 local PART, PLAFOND_OBJET, GAIN_MIN, FAMILLE, F_FRONT, TOP = 0.20, 200000, 2000, 0.40, 0.44, 25
 Ordres.GAIN_MIN = GAIN_MIN

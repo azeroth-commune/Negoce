@@ -45,7 +45,7 @@ test("Lien de l'exécutable : sous la clé, lecture seule", function()
     assertEquals("github.com/azeroth-commune/Negoce/releases", l:GetText())
 end)
 
--- Un copain n'a pas Donnees.lua (écrit par l'atelier de Virgile seulement) : le barème de Negoce_Donnees seul suffit (#117).
+-- Un autre joueur n'a pas Donnees.lua (écrit par l'atelier de l'auteur seulement) : le barème de Negoce_Donnees seul suffit (#117).
 -- Le chargement est rejoué ici sans NegoceDonnees ; avec le bouchon de Negoce_Donnees dans les racines, c'est aussi le vrai.
 test("sans Donnees.lua, seulement Negoce_Donnees : l'onglet Acheter se remplit, aucune erreur (#117)", function()
     local donnees, bareme, arrete, g = NegoceDonnees, NegoceDonnees_Bareme, NegoceDB.arrete, UnitGUID("player")

@@ -1,6 +1,6 @@
--- Négoce, le Lot et la mise (ADR 0006 de l'atelier ; glossaire : Lot, Repris, Arrêté, Mise, Mis de côté) : un seul calcul,
--- en Lua pur, sans aucune API du jeu. L'add-on le lit en jeu (fichier du TOC, avant le Journal) ; tools/negoce.py exécute
--- ce même fichier avec lua5.4 (dofile). Valide sous Lua 5.1 (le jeu, luajit) et 5.4 : ni //, ni goto, ni opérateurs binaires.
+-- Négoce, le Lot et la mise (ADR 0006 de l'atelier de l'auteur ; glossaire : Lot, Repris, Arrêté, Mise, Mis de côté) : un seul calcul,
+-- en Lua pur, sans aucune API du jeu. L'add-on le lit en jeu (fichier du TOC, avant le Journal) ; le script de séance de
+-- l'atelier de l'auteur exécute ce même fichier avec lua5.4 (dofile). Valide sous Lua 5.1 (le jeu, luajit) et 5.4 : ni //, ni goto, ni opérateurs binaires.
 --
 --   lots, compte, arrete = Lot.calculer(arrete, journal, options)
 -- arrete : l'état de la mise à un instant passé (NegoceDB.arrete, sinon Lot.PREMIER) ; journal : les opérations qui suivent,
@@ -31,7 +31,7 @@ local Lot = {}
 
 local ENVOI = 100000 -- seuil d'envoi du mis de côté au perso banque (10 po)
 -- ponytail: un lot soldé et une vente hors lot restent visibles 2 jours après la dernière opération (ce que lisent l'onglet
--- et `negoce.py lots`/`vendre`), puis le lot passe dans la mise. Un ordre expire 12 h après sa séance : un lot soldé depuis
+-- et la séance d'origine), puis le lot passe dans la mise. Un ordre expire 12 h après sa séance : un lot soldé depuis
 -- plus de 2 jours ne reçoit plus d'achat, c'est ce qui permet de l'oublier sans changer le résultat.
 local GARDE = 2 * 86400
 Lot.GARDE = GARDE

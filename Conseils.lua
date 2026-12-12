@@ -1,6 +1,6 @@
 -- Négoce, les conseils de vente (Negoce#114 ; glossaire : Lot, Solder, Plancher, Correctif, Étiage / Crue, Débit, Place) :
 -- en Lua pur, sans aucune API du jeu, comme Ordres.lua. Port de conseil(), vendre() (ce qu'on a hors lot, perso de
--- négoce), solder_pour_la_place(), prix_pose(), quand_poser() et plancher_vente() de tools/negoce.py.
+-- négoce), solder_pour_la_place(), prix_pose(), quand_poser() et plancher_vente() du script de séance d'origine (l'atelier de l'auteur).
 --
 --   c = Conseils.lot(l, e)       l = { achete, cout, sac, vente, retours, t0, misePrix, revente }
 --   c = Conseils.horsLot(h, e)   h = { tient (dans les sacs), enVente (nos annonces) }
@@ -13,14 +13,14 @@
 local _, ns = ...
 local Conseils = {}
 
--- Constantes de tools/negoce.py (en tête) : retours avant de solder par nature, lot trop vieux, garde des 72 h, marge du
+-- Constantes de la séance d'origine : retours avant de solder par nature, lot trop vieux, garde des 72 h, marge du
 -- hors lot sur le marchand, gain mini d'une vente hors lot, cases à retrouver pour la place, outils de métier jamais vendus.
 local SOLDER = { marchandise = 3, unite = 1 }
 local VIEUX, GARDE, MARGE, VAUT, CIBLE_PLACE = 4 * 86400, 72 * 3600, 0.15, 100, 16
 local OUTILS = { [2901] = true, [5956] = true, [7005] = true, [6219] = true, [6256] = true, [4471] = true }
 Conseils.OUTILS, Conseils.CIBLE_PLACE = OUTILS, CIBLE_PLACE
 
--- Les montants, comme po() de negoce.py ; l'add-on le remplace par celui du socle.
+-- Les montants, comme po() de la séance d'origine ; l'add-on le remplace par celui du socle.
 function Conseils.po(c)
   c = math.floor(c + 0.5)
   local s = (c >= 10000 and math.floor(c / 10000) .. " po " or "") .. (c >= 100 and math.floor(c / 100) % 100 .. " pa " or "")
@@ -126,7 +126,7 @@ function Conseils.horsLot(h, e)
   local q = math.min(h.tient, jour - (h.enVente or 0))
   local plancher = plancherVente(sell, r24, cut, MARGE) or math.floor(actuel / 2)
   if q <= 0 then return { genre = "enVente", q = 0, plancher = plancher, texte = ("en vente : %d, une journée de débit ; la suite à la prochaine séance"):format(h.enVente) } end
-  -- plafond : celui du barème ; sans lui 3 × le prix (negoce.py : 3 × max(habituel, prix), l'habituel n'est pas en jeu)
+  -- plafond : celui du barème ; sans lui 3 × le prix (la séance d'origine : 3 × max(habituel, prix), l'habituel n'est pas en jeu)
   return { genre = "vendre", q = q, plancher = plancher, plafond = b.pl or 3 * prix,
     texte = ("mettre en vente %d à %s, 24 h (%s de plus qu'au marchand ; %s)"):format(q, po(prix), po(math.floor(q * (net - sell))),
       Conseils.quandPoser(b, e.offre, e.now)) }

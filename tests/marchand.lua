@@ -369,7 +369,7 @@ test("HV fermée puis rouverte : les prix sont là tout de suite, puis remplacé
 end)
 
 -- Plafond (#74) : prix posé = max(plancher, min(moins cher aligné, plafond)) ; plafond du barème, sinon de Donnees.lua
--- (l'atelier de Virgile seulement, #117), sinon 3 × plancher.
+-- (l'atelier de l'auteur seulement, #117), sinon 3 × plancher.
 test("plafond : aligné dessous, au plafond dessus, 3 × plancher sans données, jamais sous le plancher", function()
     local ok, err = pcall(function()
         preparer({ t = 0, plafond = { [A] = 200, [B_] = 400, [E] = 900, [G] = 50 }, bareme = { [E] = { pl = 250 } } })
