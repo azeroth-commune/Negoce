@@ -81,7 +81,23 @@ function ns.reglagesCle(page, ancre)
     self:ClearFocus()
   end)
   maj()
-  return t
+  -- D'où vient le barème : le jeu n'ouvre pas de lien, l'adresse est à copier (sélectionnée au clic ; lecture seule).
+  local u = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  u:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -12)
+  u:SetText("Le barème arrive par l'exécutable negoce-donnees :")
+  local url = "github.com/azeroth-commune/Negoce/releases"
+  local l = CreateFrame("EditBox", "NegoceLienExecutable", page, "InputBoxTemplate")
+  l:SetSize(340, 20)
+  l:SetPoint("LEFT", u, "RIGHT", 12, 0)
+  l:SetAutoFocus(false)
+  l:SetText(url)
+  l:SetScript("OnShow", function(self) self:SetCursorPosition(0) end) -- le début de l'adresse, pas sa fin
+  l:SetScript("OnEditFocusLost", function(self) self:SetCursorPosition(0) end)
+  l:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+  l:SetScript("OnTextChanged", function(self, parJoueur) if parJoueur then self:SetText(url) self:HighlightText() end end)
+  l:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  l:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  return u
 end
 
 local f = CreateFrame("Frame")

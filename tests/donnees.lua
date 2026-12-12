@@ -36,6 +36,15 @@ test("Clé du barème : saisie gardée pour le compte, masquée, l'état à côt
     NegoceDB.cleBareme, NegoceDonnees_Etat = avant, etat
 end)
 
+-- Sous la clé, l'adresse de l'exécutable, à copier : une frappe la remet telle quelle (Negoce#118).
+test("Lien de l'exécutable : sous la clé, lecture seule", function()
+    local l = NegoceLienExecutable
+    assertNotNil(l, "champ sur la page Négoce des options")
+    assertEquals("github.com/azeroth-commune/Negoce/releases", l:GetText())
+    l:GetScript("OnTextChanged")(l, true)
+    assertEquals("github.com/azeroth-commune/Negoce/releases", l:GetText())
+end)
+
 -- Un copain n'a pas Donnees.lua (écrit par l'atelier de Virgile seulement) : le barème de Negoce_Donnees seul suffit (#117).
 -- Le chargement est rejoué ici sans NegoceDonnees ; avec le bouchon de Negoce_Donnees dans les racines, c'est aussi le vrai.
 test("sans Donnees.lua, seulement Negoce_Donnees : l'onglet Acheter se remplit, aucune erreur (#117)", function()
