@@ -60,6 +60,19 @@ NegoceDonnees, NegoceDonnees_Bareme = nil, nil
 ns.onLoaded()
 assert(NegoceDonnees == nil, "sans aucune donnée : rien d'inventé")
 print("Négoce : barème de Negoce_Donnees OK")
+-- L'état de la clé du barème (Negoce#122) : absente, refusée (marqueur écrit par l'exécutable), sinon l'âge du barème.
+time = os.time
+NegoceDB.cleBareme = nil
+assert(ns.etatCle() == "absente", ns.etatCle())
+NegoceDB.cleBareme = ("ab"):rep(32)
+assert(ns.etatCle() == "pas encore de barème", ns.etatCle())
+NegoceDonnees_Bareme = { t = time() - 25 * 60 }
+ns.onLoaded()
+assert(ns.etatCle() == "barème de 25 min", ns.etatCle())
+NegoceDonnees_Etat = { refus = true, t = time() }
+assert(ns.etatCle() == "refusée par le serveur", ns.etatCle())
+NegoceDonnees, NegoceDonnees_Bareme, NegoceDonnees_Etat, NegoceDB.cleBareme = nil, nil, nil, nil
+print("Négoce : état de la clé du barème OK")
 
 -- Lot.lua (Negoce#100, ADR 0006 de l'atelier) : une seule fonction, l'arrêté et le Journal en entrée, les lots et le compte
 -- en sortie ; on ne teste que ce qu'elle rend. Les cas de l'ancien calcul des lots de negoce.py, transposés.
