@@ -286,6 +286,68 @@ do
   assert(#l2 == 0 and plie.apres == 500 and plie.mise == arr.mise, "plié, l'arrêté neuf tient")
 end
 print("Négoce : écarts et Resynchroniser OK")
+-- Ordres.lua (Negoce#113) : barème + scan + lots + mise + sacs → ordres d'achat classés ; on ne teste que ce qu'il rend.
+load("Ordres")
+do
+  local O = ns.Ordres
+  local REGLE = { cut = 0.05, depot_perdu = 0.25, taux_24h = 0.6 }
+  -- Un objet du barème : prix max 100, revente 200, 100 par jour, plafond de débit 40.
+  local function ligne(x) local l = { pm = 100, rv = 200, d = 100, pd = 40, fam = "Trade Goods/7/0", sell = 0 }
+    for k, v in pairs(x or {}) do l[k] = v end return l end
+  local function entree(bareme, scan, x)
+    bareme.regle = REGLE
+    local e = { bareme = bareme, scan = scan, lots = {}, seance = 500, mise = 1000000, disponible = 1000000 }
+    for k, v in pairs(x or {}) do e[k] = v end
+    return e
+  end
+  local function paliers(...) local t, a = {}, { ... }
+    for i = 1, #a, 2 do t[#t + 1] = { price = a[i], qty = a[i + 1] } end
+    return { min = t[1].price, qty = 0, tiers = t } end
+  local function ids(o) local t = {} for i, x in ipairs(o) do t[i] = x.id .. ":" .. x.qte end return table.concat(t, ",") end
+
+  -- Paliers sous le prix max, bornés par le plafond de débit ; au-dessus du prix max : rien.
+  local o, refus = O.calculer(entree({ [1] = ligne(), [2] = ligne(), [3] = ligne({ pm = false }) },
+    { [1] = paliers(60, 30, 90, 30, 120, 50), [2] = paliers(101, 10), [3] = paliers(1, 10) }))
+  assert(ids(o) == "1:40" and o[1].cout == 30 * 60 + 10 * 90 and o[1].prixMax == 100 and o[1].revente == 200, ids(o))
+  assert(o[1].gain == math.floor(40 * 190 - 2700) and refus[2] == "pas sous le prix max" and refus[3] == nil, "gain, prix max, sans pm")
+  -- 20 % de la mise par objet ; le gain mini ; l'afflux.
+  o, refus = O.calculer(entree({ [1] = ligne(), [2] = ligne({ rv = 100 }), [3] = ligne({ aff = 50 }) },
+    { [1] = paliers(50, 40), [2] = paliers(50, 40), [3] = { min = 50, qty = 60, tiers = { { price = 50, qty = 40 } } } }, { mise = 10000 }))
+  assert(ids(o) == "1:40", ids(o))
+  o = O.calculer(entree({ [1] = ligne() }, { [1] = paliers(50, 40) }, { mise = 5000, disponible = 5000 }))
+  assert(ids(o) == "1:20", "20 % de 5000 = 1000, à 50 : 20 ; " .. ids(o))
+  assert(refus[2] == "gain trop petit" and refus[3] == "afflux", tostring(refus[2]) .. " " .. tostring(refus[3]))
+  -- Classement par priorité : la marge, pénalisée par le stock au-dessus de l'habituel.
+  o = O.calculer(entree({ [1] = ligne(), [2] = ligne({ rv = 400 }), [3] = ligne({ rv = 400, q7 = 10 }) },
+    { [1] = paliers(50, 40), [2] = paliers(50, 40), [3] = { min = 50, qty = 40, tiers = { { price = 50, qty = 40 } } } }))
+  assert(ids(o) == "2:40,1:40,3:40", "marge, puis stock ×4 ; " .. ids(o))
+  -- Famille : 40 % de la mise, lots en cours compris (ce qu'ils n'ont pas rendu) ; total ≤ mise disponible.
+  local lots = { { id = 9, seance = 1, reste = 5, achete = 5, cout = 3000, depots = 0, ventes = 0 } }
+  o = O.calculer(entree({ [1] = ligne({ rv = 400 }), [2] = ligne({ rv = 300 }), [9] = ligne({ pm = false }) },
+    { [1] = paliers(50, 40), [2] = paliers(50, 40) }, { mise = 20000, disponible = 17000, lots = lots }))
+  -- famille : 8000 − 3000 du lot = 5000 au prix max (100) : 40 pour le 1er, 10 pour le 2e
+  assert(ids(o) == "1:40,2:10" and o[2].reduit and o[2].cout == 500, "famille, lots compris ; " .. ids(o))
+  o = O.calculer(entree({ [1] = ligne({ rv = 400 }), [2] = ligne({ rv = 300, fam = "Reagent/0/0" }) },
+    { [1] = paliers(50, 40), [2] = paliers(50, 40) }, { mise = 20000, disponible = 6000 }))
+  assert(ids(o) == "1:40,2:20", "total au prix max ≤ disponible ; " .. ids(o))
+  -- Place : les premiers ne tiennent pas → rendement de la place (gain par case et par jour), le débordant réduit, le reste
+  -- sans place (proposé quand même, après) ; un tiers de nos annonces revient.
+  local pile = function(id) return id == 1 and 20 or 1 end
+  o = O.calculer(entree({ [1] = ligne(), [2] = ligne({ rv = 1000 }), [3] = ligne({ rv = 1000 }) },
+    { [1] = paliers(50, 40), [2] = paliers(50, 5), [3] = paliers(50, 5) }, { pile = pile, libres = 8, enVente = { [1] = 60 } }))
+  -- place = 8 − ceil(3 / 3) = 7 ; rendement : 1 = 5600 / 2 cases, 2 et 3 = 4500 / 5 cases → 1 (2 cases), 2 (5), 3 sans place
+  assert(ids(o) == "1:40,2:5,3:5" and o[3].sansPlace and not o[2].sansPlace, ids(o))
+  o = O.calculer(entree({ [1] = ligne(), [2] = ligne({ rv = 1000 }) }, { [1] = paliers(50, 40), [2] = paliers(50, 5) },
+    { pile = pile, libres = 5 }))
+  assert(ids(o) == "1:40,2:3" and o[2].reduit, "le débordant réduit à ses cases ; " .. ids(o))
+  -- La séance : son lot fige prix max et revente, ce qu'il a acheté (ou ce que le jeu a confirmé) s'ôte ; tout acheté : au bout, à 0.
+  lots = { { id = 1, seance = 500, reste = 30, achete = 30, cout = 1500, depots = 0, ventes = 0, prixMax = 80, revente = 150 },
+    { id = 2, seance = 500, reste = 40, achete = 40, cout = 2000, depots = 0, ventes = 0, prixMax = 100, revente = 200 } }
+  o = O.calculer(entree({ [1] = ligne({ rv = 999 }), [2] = ligne() }, { [1] = paliers(70, 40, 90, 40), [2] = paliers(50, 40) },
+    { lots = lots, comptes = { [1] = 35 } }))
+  assert(ids(o) == "1:5,2:0" and o[1].prixMax == 80 and o[1].revente == 150 and o[1].pris == 35 and o[2].pris == 40, ids(o))
+  print("Négoce : ordres d'achat du barème OK")
+end
 
 -- Journal : bilan par objet (achat chez le marchand, mise en vente, vente lue dans le courrier).
 C_Container, C_AuctionHouse = C_Container or {}, C_AuctionHouse or {}
@@ -705,14 +767,24 @@ achatSocle(3001, 2, nil) -- devis manqué par le socle : rien ici, la facture l'
 assert(#achats(3001) == 0, "rappel sans prix : rien")
 print("Négoce : achats HV au rappel du socle OK")
 
--- Lots en cours (#56, calculés par Lot.lua depuis #100) : un achat confirmé pour un ordre collé encore valable porte sa
--- revente ; les achats d'un même ordre forment un lot ; les ventes de l'objet qui suivent le consomment, le plus ancien d'abord.
+-- Lots en cours (#56, calculés par Lot.lua depuis #100) : un achat confirmé pour un ordre d'achat de la séance porte sa
+-- revente et son prix max ; les achats d'un même ordre forment un lot ; les ventes de l'objet qui suivent le consomment, le
+-- plus ancien d'abord.
 local LOT1, LOT2 = 7001, 7002
--- depuis : l'âge de la séance de la ligne (S=), en secondes.
+-- Les ordres d'achat viennent du barème et du scan (Ordres.lua, Negoce#113) : collerAchats(« A=id:qté:prix max:revente,… »)
+-- pose un barème et un scan dont le calcul rend ces ordres (le scan à 1 pc, autant que la quantité), et une séance commencée
+-- il y a « depuis » secondes.
 local function collerAchats(ligne, depuis)
+  local s = ns.lireLigneMarchand(ligne:gsub("^NEGOCE2 ", "NEGOCE2 S=1 ", 1))
+  local cours = {}
+  NegoceDonnees = { bareme = { t = time(), regle = {} } }
+  for _, o in ipairs(s.A) do
+    NegoceDonnees.bareme[o.id] = { pm = o.prixMax, rv = o.revente, pd = o.qte, d = o.qte }
+    cours[o.id] = { min = 1, qty = o.qte, tiers = { { price = 1, qty = o.qte } } }
+  end
+  AC.remplir{ cours = cours }
   NegoceDB.marchand = NegoceDB.marchand or {}
-  local s = ns.lireLigneMarchand(ligne:gsub("^NEGOCE2 ", "NEGOCE2 S=" .. (time() - (depuis or 0)) .. " ", 1))
-  NegoceDB.marchand[MOI] = { actif = true, achats = s.A, seance = s.S }
+  NegoceDB.marchand[MOI] = { actif = true, seance = time() - (depuis or 0) }
 end
 local function lot(id)
   local r = {}
@@ -726,20 +798,22 @@ collerAchats(("NEGOCE2 A=%d:40:90:130"):format(LOT1))
 achatSocle(LOT1, 25, 2000)
 local l = lot(LOT1)
 assert(#l == 1 and l[1].achete == 25 and l[1].reste == 25 and l[1].revente == 130 and l[1].paye == 80 and l[1].t0, "premier achat : un lot")
+assert(l[1].prixMax == 90, "le prix max de l'ordre, figé dans le lot")
 achatSocle(LOT1, 10, 900)
 l = lot(LOT1)
 assert(#l == 1 and l[1].achete == 35 and l[1].reste == 35 and math.abs(l[1].paye - 2900 / 35) < 1e-9, "même ordre : même lot, grossi")
 achatSocle(LOT2, 5, 500)
 assert(#lot(LOT2) == 0, "objet sans ordre : pas de lot")
--- La même ligne recollée (même séance) : le même lot (#102) ; ce qui reste à acheter se lit au Journal.
+-- Le barème change pendant la séance (un /reload) : le lot garde le prix max et la revente du premier achat (#113).
 local seance1 = NegoceDB.marchand[MOI].seance
-NegoceDB.marchand[MOI] = { actif = true, achats = ns.lireLigneMarchand(("NEGOCE2 S=%d A=%d:40:90:130"):format(seance1, LOT1)).A, seance = seance1 }
+NegoceDonnees.bareme[LOT1].pm, NegoceDonnees.bareme[LOT1].rv = 120, 170
 achatSocle(LOT1, 2, 180)
 l = lot(LOT1)
-assert(#l == 1 and l[1].achete == 37, "recollée : un seul lot")
+assert(#l == 1 and l[1].achete == 37 and l[1].revente == 130 and l[1].prixMax == 90, "même séance : un seul lot, figé")
+assert(ns.ordreAchat(LOT1) == 130 and select(4, ns.ordreAchat(LOT1)) == 90, "l'ordre reprend le prix max et la revente du lot")
 for _, e in ipairs(NegoceDB.ledger) do if e.id == LOT1 and e.kind == "achat_hv" then assert(e.seance == seance1 and not e.colle, "l'achat porte la séance") end end
 -- Deuxième séance, une autre revente : un deuxième lot du même objet.
-collerAchats(("NEGOCE2 A=%d:10:95:150"):format(LOT1), 60)
+collerAchats(("NEGOCE2 A=%d:20:95:150"):format(LOT1), 60)
 achatSocle(LOT1, 10, 950)
 l = lot(LOT1)
 assert(#l == 2 and l[1].revente == 130 and l[2].revente == 150 and l[2].reste == 10, "deux lots, deux reventes")
@@ -751,10 +825,6 @@ l = lot(LOT1)
 assert(#l == 1 and l[1].revente == 150 and l[1].reste == 7, "tout vendu : fermé ; une vente au marchand consomme aussi")
 vente("vente_hv", LOT1, 20)
 assert(#lot(LOT1) == 0, "plus rien : aucun lot")
--- Ordre expiré (12 h) : l'achat n'est plus d'aucun lot.
-collerAchats(("NEGOCE2 A=%d:10:90:130"):format(LOT2), 13 * 3600)
-achatSocle(LOT2, 5, 450)
-assert(#lot(LOT2) == 0, "ordre expiré : pas de lot")
 -- La séance remplace le plancher d'un lot (#58) : un V= sur son objet, avec sa quantité, partagée du plus ancien au plus récent.
 local LOT3 = 7003
 collerAchats(("NEGOCE2 A=%d:20:90:130"):format(LOT3))
@@ -781,7 +851,7 @@ NegoceDB.owned = { [UnitGUID("player")] = { t = 0, q = { [LOT3] = 25 } } }
 l = aVendre(LOT3)
 assert(l[1].reste == 0 and l[1].enVente == 20 and l[2].reste == 15 and l[2].enVente == 5, "en vente : pas reproposé")
 NegoceDB.owned = nil
-NegoceDB.marchand[MOI] = nil
+NegoceDB.marchand[MOI], NegoceDonnees = nil, nil
 print("Négoce : lots en cours OK")
 
 -- Le Journal oublie ses plus vieilles opérations en les reportant d'abord dans l'arrêté (#101) : mêmes lots, même compte.
