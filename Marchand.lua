@@ -3,6 +3,8 @@
 -- Ailleurs, la même fenêtre ne montre que l'onglet Surveillance (Surveillance.lua), présent aussi sur le perso de négoce.
 -- La séance (tools/negoce.py) imprime la ligne du mode marchand, à sections : « NEGOCE2 V=id:quantité:plancher,… » (vendre),
 -- « NEGOCE2 S=séance A=… » (achats : encore lus, ignorés depuis Negoce#113 ; la bascule les retire, #117).
+-- Les ordres de vente (Negoce#114) : le conseil de chaque lot en cours et de ce que le perso a hors lot (Conseils.lua) ;
+-- une section V= encore collée garde la main sur l'objet qu'elle porte.
 -- Les ordres d'achat (Negoce#113) sont tirés en jeu du barème (Donnees.lua) et du scan du socle par Ordres.lua ; la séance
 -- commence à l'ouverture de l'HV par le perso de négoce quand la précédente a plus de 4 h (son identifiant : l'heure de
 -- début). Le prix max, la revente et la séance de l'ordre sont ceux du lot qu'il fait naître : notés sur chaque achat au Journal.
@@ -140,9 +142,34 @@ function achats()
   cache = t
   return t
 end
+-- Les conseils de vente (Negoce#114, Conseils.lua) : barème, moins cher du moment (la dernière recherche, sinon le scan du
+-- socle), offre du scan, heure et place → genre, plancher de la pose, phrase. Un lot sans section V= collée prend le
+-- plancher de son conseil (la revente, ou le marchand pour solder) ; garder, au marchand, à juger : pas de pose.
+local sacs -- plus bas
+ns.Conseils.po = lib.Argent
+local function bareme() local b = NegoceDonnees and NegoceDonnees.bareme return b or {}, b and b.regle end
+local function moinsCher(id) local m = marche[id] if m and m.bas then return m.bas end local c = lib.Cours(id) return c and c.min end
+local function offreDe(id) local c = lib.Cours(id) return c and c.qty end
+local MUET = { garder = "garder", marchand = "au marchand", juger = "à juger" }
+local function muet(o) local c = o.conseil return c and not o.ordreV and MUET[c.genre] end
+local function conseiller(t)
+  local b, regle = bareme()
+  local now, cs, ls = time(), {}, {}
+  local function un(o, place)
+    return ns.Conseils.lot({ achete = o.achete, cout = o.cout, sac = o.sac, vente = o.enVente, retours = o.retours, t0 = o.t0,
+      misePrix = o.misePrix, revente = o.revente }, { b = b[o.id], regle = regle, actuel = moinsCher(o.id), now = now,
+      offre = offreDe(o.id), place = place })
+  end
+  for k, o in ipairs(t) do cs[k], ls[k] = un(o), { id = o.id, reste = o.lotReste, vente = o.enVente } end
+  for k in pairs(ns.Conseils.pourLaPlace(ls, cs, libres(), pile)) do cs[k] = un(t[k], true) end
+  for k, o in ipairs(t) do
+    o.conseil = cs[k]
+    if not o.ordreV then o.plancher = cs[k].plancher or o.revente end
+  end
+end
 local lotsVus = {}
 local function lots()
-  local t, vus, parV, mis, aPoser = {}, {}, {}, {}, {}
+  local t, vus, parV, mis, aPoser, auSac = {}, {}, {}, {}, {}, {}
   for _, o in ipairs(ordres()) do parV[o.id] = parV[o.id] or { o = o, reste = o.reste } end
   for _, l in ipairs(lotsOuverts()) do
     local k = l.cle
@@ -153,6 +180,10 @@ local function lots()
     o.enVente = math.min(mis[l.id], l.reste)
     mis[l.id] = mis[l.id] - o.enVente
     o.plancher, o.reste, o.qte, o.lotReste, o.seance, o.ordreV = l.revente, l.reste - o.enVente, l.reste, l.reste, nil, nil
+    o.retours, o.misePrix = l.retours, l.misePrix
+    auSac[l.id] = auSac[l.id] or sacs(l.id) -- les sacs se partagent entre les lots de l'objet, le plus ancien d'abord
+    o.sac = math.min(o.reste, auSac[l.id])
+    auSac[l.id] = auSac[l.id] - o.sac
     local v = parV[l.id]
     if v then
       o.plancher, o.seance, o.ordreV = v.o.plancher, v.o.plancher, v.o
@@ -168,15 +199,41 @@ local function lots()
     lotsVus[k], vus[k], t[#t + 1] = o, true, o
   end
   for k in pairs(lotsVus) do if not vus[k] then lotsVus[k] = nil end end
+  conseiller(t)
   return t
 end
 ns.lotsAVendre = lots
 -- Les ordres de vente montrés à l'onglet Séance : ceux dont l'objet n'a pas de lot en cours (les autres remplacent le
--- plancher du lot, dans l'onglet Lots en cours).
+-- plancher du lot, dans l'onglet Lots en cours), puis ce que le perso a hors lot dans ses sacs, avec son conseil (vendre()
+-- de negoce.py : les objets du barème, sauf les outils de métier et ceux d'une section V= encore collée). Sans moins cher
+-- connu : pas encore de conseil, l'objet est recherché.
+local horsVus = {}
 local function ordresSeance()
-  local enLot, t = {}, {}
+  local enLot, t, n = {}, {}, {}
   for _, l in ipairs(lotsOuverts()) do enLot[l.id] = true end
-  for _, o in ipairs(ordres()) do if not enLot[o.id] then t[#t + 1] = o end end
+  for _, o in ipairs(ordres()) do if not enLot[o.id] then t[#t + 1] = o end; enLot[o.id] = true end
+  local b, regle = bareme()
+  for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do
+    for slot = 1, C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag) or 0 do
+      local it = C_Container.GetContainerItemInfo(bag, slot)
+      local id = it and it.itemID
+      if id and b[id] and not enLot[id] and not ns.Conseils.OUTILS[id] then n[id] = (n[id] or 0) + (it.stackCount or 1) end
+    end
+  end
+  local ids = {}
+  for id in pairs(n) do ids[#ids + 1] = id end
+  table.sort(ids)
+  for _, id in ipairs(ids) do
+    local actuel = moinsCher(id)
+    local c = actuel and ns.Conseils.horsLot({ tient = n[id], enVente = enVente(id) },
+      { b = b[id], regle = regle, actuel = actuel, now = time(), offre = offreDe(id) })
+    if c or not actuel then
+      local o = horsVus[id] or { id = id }
+      o.conseil, o.qte, o.reste = c, c and c.q or n[id], c and c.q or n[id]
+      o.plancher, o.plafond = c and c.plancher or b[id].sell or 1, c and c.plafond
+      horsVus[id], t[#t + 1] = o, o
+    end
+  end
   return t
 end
 -- Ce qui est à vendre : les ordres de vente de la séance puis les lots.
@@ -238,7 +295,7 @@ local rafraichir -- plus bas
 local veiller -- plus bas
 
 -- Combien d'exemplaires dans les sacs, et où en prendre un (pas un objet verrouillé : celui d'une pose en cours).
-local function sacs(id)
+function sacs(id)
   local n, loc = 0, nil
   for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do -- sac de composants (5) compris
     for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
@@ -738,9 +795,11 @@ local function auCourrier(id)
   return o and o.courrier or 0
 end
 local function etatLot(o)
+  if muet(o) then return GRIS:format(muet(o)) end
   local texte, d = etat(o)
   if d and texte ~= CONFIRMER then
-    return d.marchandise and ("Poser %d"):format(d.q) or ("Poser 1 / %d"):format(o.reste), d
+    local verbe = o.conseil and o.conseil.genre == "solder" and not o.ordreV and "Solder" or "Poser"
+    return d.marchandise and ("%s %d"):format(verbe, d.q) or ("%s 1 / %d"):format(verbe, o.reste), d
   end
   if d then return texte, d end
   if texte == FAIT and o.lotReste and o.lotReste > (o.enVente or 0) and not o.ordreV then
@@ -903,7 +962,11 @@ local function acheter(o)
   rafraichir()
 end
 
-local function etatOrdre(o) if o.prixMax then return etatAchat(o) end return etat(o) end
+local function etatOrdre(o)
+  if o.prixMax then return etatAchat(o) end
+  if muet(o) then return GRIS:format(muet(o)) end
+  return etat(o)
+end
 local function cliquer(o) if o.prixMax then acheter(o) else poser(o) end end
 
 local function bulleAchat(self, o)
@@ -959,6 +1022,7 @@ local function bulleObjet(self)
   GameTooltip:AddLine(" ")
   GameTooltip:AddLine(o.prixMax and ("Ordre de la séance : %d à acheter, jamais au-dessus de %s"):format(o.reste, lib.Argent(o.prixMax))
     or ("Ordre de la séance : %d à vendre, jamais sous %s"):format(o.reste, lib.Argent(o.plancher)), 1, 0.82, 0, true)
+  if o.conseil then GameTooltip:AddLine(o.conseil.texte, 1, 1, 1, true) end
   if o.prixMax and o.revente then -- ordre du barème (Ordres.lua) : ce que le lot gardera, et pourquoi la quantité
     GameTooltip:AddLine(("Revente %s%s (figés au premier achat)."):format(lib.Argent(o.revente),
       o.reste > 0 and (", gain estimé " .. lib.Argent(o.gain)) or ""), 1, 1, 1, true)
@@ -1121,7 +1185,7 @@ end
 -- À l'ouverture : la Séance s'il y reste quelque chose à jouer (un achat valable, une vente pas encore posée), sinon les lots.
 local function ongletUtile()
   for _, o in ipairs(achats()) do if aAcheter(o.id) then return SEANCE end end
-  for _, o in ipairs(ordresSeance()) do if o.reste > 0 then return SEANCE end end
+  for _, o in ipairs(ordresSeance()) do if o.reste > 0 and not muet(o) then return SEANCE end end
   return LOTS
 end
 
@@ -1212,6 +1276,7 @@ local function bulleLot(o, tip)
   tip:AddLine(" ")
   tip:AddLine(("Lot : %d à vendre sur %d achetés à %s, jamais sous %s (la revente)."):format(o.lotReste, o.achete,
     lib.Argent(math.floor(o.paye + 0.5)), lib.Argent(o.revente)), 1, 0.82, 0, true)
+  if o.conseil then tip:AddLine("Conseil : " .. o.conseil.texte, 1, 1, 1, true) end
   local _, d = etatLot(o)
   if d then
     tip:AddLine(("Clic : pose %d à %s (24 h)%s."):format(d.q, lib.Argent(d.prix),

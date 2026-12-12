@@ -372,6 +372,81 @@ do
   assert(ids(o) == "1:5,2:0" and o[1].prixMax == 80 and o[1].revente == 150 and o[1].pris == 35 and o[2].pris == 40, ids(o))
   print("Négoce : ordres d'achat du barème OK")
 end
+-- Conseils.lua (Negoce#114) : les cas de check() de tools/negoce.py sur conseil(), vendre() et solder_pour_la_place(),
+-- transposés (rate24 = 0,2 comme leur défaut ; débit haut dhi = 24 μ_hi par jour ; correctif cor / sens du barème).
+load("Conseils")
+do
+  local C = ns.Conseils
+  local H, R = 3600, { cut = 0.05, taux_24h = 0.2, f_front = 0.44 }
+  local function lot(x) local l = { achete = 10, cout = 500, sac = 10, vente = 0, retours = 0, t0 = 1100, misePrix = 0, revente = 100 }
+    for k, v in pairs(x or {}) do l[k] = v end return l end
+  -- conseil(l, revente, actuel, now, niveau, m) de negoce.py → C.lot(l, { b, actuel, now, niveau }) : le texte
+  local function cs(l, actuel, now, niveau, b, place)
+    return C.lot(l, { b = b or {}, regle = R, actuel = actuel, now = now, niveau = niveau, place = place }).texte end
+  local function debut(s, p) return s:sub(1, #p) == p end
+  local l5, l4, l3 = lot(), lot({ retours = 2 }), lot({ sac = 0, vente = 4, misePrix = 100 })
+  assert(debut(cs(l4, 80), "mettre en vente à la revente"), cs(l4, 80))
+  -- quand poser : l'offre entre étiage et crue ; sans étiage, la fenêtre de vente
+  local eti = { e = 100, c = 400, h = 9 }
+  assert(debut(C.quandPoser(eti, 90, 1e9), "maintenant : l'offre (90) est sous son étiage"))
+  assert(debut(C.quandPoser(eti, 150, 1e9), "maintenant : l'offre (150) est près de son étiage"))
+  assert(debut(C.quandPoser(eti, 350, 1e9), "pas maintenant") and C.quandPoser(eti, 350, 1e9):find("vers 9h", 1, true))
+  assert(debut(C.quandPoser(eti, 250, 1e9), "quand l'offre baisse"))
+  assert(C.quandPoser({}, 250, 1e9) == "aux heures de vente, 12-16h" and C.quandPoser(eti, nil, 1e9) == "aux heures de vente, 12-16h")
+  assert(cs(l4, 80, nil, nil, { u = true, sell = 1 }) == "solder 10 à 79 pc (revenu 2 fois)", cs(l4, 80, nil, nil, { u = true, sell = 1 }))
+  assert(debut(cs(l3, 90), "en vente, passé derrière") and cs(l3, 110) == "en vente, rien à faire")
+  assert(debut(cs(l5, 120), "vendre 10 à 1 pa 20 pc (24 h") and debut(cs(l5, 40), "garder, cours sous"))
+  -- sous le prix d'achat (50) : pas de coupe avant 72 h ; ensuite seulement si le niveau 72 h est passé dessous
+  assert(debut(cs(l5, 40, 1100 + 10 * H, 45), "garder : sous ton prix d'achat, mais acheté il y a 10 h"))
+  assert(debut(cs(l5, 40, 1100 + 80 * H, 45), "remettre au niveau du jour : vendre 10 à 40 pc"))
+  -- un correctif depuis l'achat : la garde des 72 h tombe, selon son sens (grill du 12/12)
+  assert(debut(cs(l5, 40, 1100 + 10 * H, 45, { cor = 1100 + H, sens = "baisse" }), "solder 10 à 40 pc : correctif du"))
+  assert(debut(cs(l5, 40, 1100 + 10 * H, 45, { cor = 1100 + H, sens = "hausse" }), "garder : correctif du"))
+  assert(debut(cs(l5, 40, 1100 + 10 * H, 45, { cor = 1000, sens = "baisse" }), "garder : sous ton prix d'achat"))
+  assert(debut(cs(l5, 40, 1100 + 80 * H, 55), "garder : le niveau 72 h reste au-dessus"))
+  assert(debut(cs(l5, 70), "mettre en vente à la revente 1 pa"), cs(l5, 70)) -- entre prix d'achat et revente
+  assert(debut(cs(l5, 70, 1100 + 5 * 86400), "solder 10 à 70 pc : lot de 5 jours"))
+  -- test de rythme au débit haut (6 par jour, 44 % pour nous) : après 72 h, 10 en stock = 3,8 jours → solder ; avant, non ;
+  -- 24 par jour : on attend ; sans débit connu, on garde ; rien n'a quitté le front : 99 jours
+  local mg = { sell = 1, dhi = 6 }
+  assert(debut(cs(l5, 70, 1100 + 80 * H, 60, mg), "solder 10 à 70 pc : 3.8 jours"), cs(l5, 70, 1100 + 80 * H, 60, mg))
+  assert(debut(cs(l5, 70, 1100 + 10 * H, 60, mg), "mettre en vente à la revente"))
+  assert(debut(cs(l5, 70, 1100 + 80 * H, 60, { sell = 1, dhi = 24 }), "mettre en vente"))
+  assert(debut(cs(l5, 70, 1100 + 80 * H, 60, { sell = 1 }), "mettre en vente"))
+  assert(debut(cs(l5, 70, 1100 + 80 * H, 60, { sell = 1, dhi = 0 }), "solder 10 à 70 pc : 99.0 jours"))
+  -- plancher du marchand : 70 × 0,95 − 0,2 × 70 = 52,5 < 70 → au marchand
+  assert(debut(cs(l5, 70, 1100 + 10 * H, 60, { sell = 70, dhi = 6 }), "au marchand"))
+  -- le plancher de la pose (ordre_lot) : la revente pour vendre ; solder : le marchand après part et dépôt, sans lui la
+  -- moitié du moins cher ; garder : rien à poser
+  assert(C.lot(l5, { regle = R, actuel = 130 }).plancher == 100)
+  local s = C.lot(l4, { b = { u = true, sell = 1 }, regle = R, actuel = 80 })
+  assert(s.genre == "solder" and s.plancher == 2 and s.q == 10, s.plancher) -- (1 + 0,2) / 0,95 = 1,26 → 2 pc
+  assert(C.lot(l4, { b = { u = true, sell = 0 }, regle = R, actuel = 80 }).plancher == 40)
+  assert(C.lot(l5, { regle = R, actuel = 40, now = 1100 + 80 * H, niveau = 45 }).plancher == 20) -- remettre au niveau du jour
+  assert(C.lot(l5, { regle = R, actuel = 40, now = 1100 + 10 * H, niveau = 45 }).genre == "garder")
+  -- la place : 20 cases rendues par le gros lot, le petit reste gardé ; assez de place : rien
+  local lp = { { reste = 400, vente = 0, id = 1 }, { reste = 30, vente = 0, id = 1 } }
+  local g = { creux = true }
+  local pl = C.pourLaPlace(lp, { g, g }, 3, function() return 20 end)
+  assert(pl[1] and not pl[2], "le plus encombrant")
+  assert(next(C.pourLaPlace(lp, { g, g }, C.CIBLE_PLACE, function() return 20 end)) == nil)
+  local lg = lot({ cout = 1000, t0 = 1000 })
+  assert(debut(cs(lg, 80, 1000 + 3600, nil, nil), "garder : sous ton prix d'achat"))
+  assert(debut(cs(lg, 80, 1000 + 3600, nil, nil, true), "solder 10 à 80 pc : pour la place"))
+  -- hors lot (vendre(), perso de négoce : tout s'écoule) : marchand 10, débit 100 par jour ; net 130 × 0,95 − 2 = 121,5
+  local function hl(tient, actuel, b, enV) return C.horsLot({ tient = tient, enVente = enV or 0 }, { b = b, regle = R, actuel = actuel }) end
+  local b = { sell = 10, d = 100 }
+  local v = hl(50, 130, b)
+  assert(v.genre == "vendre" and v.q == 50 and v.plancher == 15, v.plancher) -- (1,15 × 10 + 2) / 0,95 = 14,2 → 15
+  assert(hl(150, 130, b).q == 100 and hl(150, 130, b, 30).q == 70, "une journée de débit, nos annonces comprises")
+  assert(hl(50, 130, b, 100).genre == "enVente")
+  assert(hl(50, 130, { sell = 110, d = 100 }).genre == "marchand", "le marchand paie mieux")
+  assert(hl(50, 14, b).genre == "marchand", "sous le plancher")
+  assert(hl(50, 130, { sell = 10, d = 0.4 }).genre == "marchand", "marché trop mince")
+  assert(hl(1, 104, b).genre == "marchand", "ne vaut pas la peine : 1 × 86 pc < 1 pa")
+  assert(hl(50, 130, { sell = 0, d = 100 }).plancher == 65 and hl(50, 130, { sell = 0, d = 0 }) == nil, "sans prix marchand")
+  print("Négoce : conseils de vente OK")
+end
 
 -- Journal : bilan par objet (achat chez le marchand, mise en vente, vente lue dans le courrier).
 C_Container, C_AuctionHouse = C_Container or {}, C_AuctionHouse or {}
