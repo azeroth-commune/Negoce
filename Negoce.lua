@@ -38,6 +38,11 @@ function ns.onLoaded()
   local l = NegoceDB.ledger or {}
   for i = #l, 1, -1 do
     if l[i].kind == "vente_hv" and l[i].mail and (l[i].money or 0) == 0 then table.remove(l, i) end
+  end  -- Une fois (13/12, Negoce#142) : les lots de reprise de la bascule au prix réellement payé (Lot.reparerCouts).
+  if NegoceDB.arrete and NegoceDB.bascule and not NegoceDB.coutsRepares then
+    local r = ns.Lot.reparerCouts(NegoceDB.arrete, l)
+    NegoceDB.coutsRepares = time()
+    print(("Négoce : %d lot(s) de la bascule remis au prix réellement payé ; mise %s."):format(r, lib.Argent(math.floor(NegoceDB.arrete.mise))))
   end
 end
 
