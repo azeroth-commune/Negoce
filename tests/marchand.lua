@@ -263,19 +263,62 @@ test("achat : l'objet se comporte comme un objet du jeu, le bouton est grisé", 
     lever()
 end)
 
-test("l'âge du barème sur l'onglet Acheter, rouge au-delà de 2 h (#113)", function()
+test("en-tête : l'âge du barème, Recharger au-delà d'une heure ; le scan de l'HV ; le voile pendant la synchro (13/12)", function()
     mode(true)
     hv(true)
     achats("2771:7:90:1800")
-    local onglet = NegoceMarchandFrame.Tabs[2]
-    assertEquals("Acheter 0 min", onglet:GetText())
-    NegoceDonnees.bareme.t = time() - 3 * 3600
-    FireEvent("BAG_UPDATE_DELAYED")
-    assertEquals("Acheter |cffff4040" .. "3 h|r", onglet:GetText(), "plus de 2 h : rouge")
+    local f = NegoceMarchandFrame
+    f.majEntete()
+    assertEquals("Acheter", f.Tabs[2]:GetText(), "plus d'âge sur l'onglet")
+    assertEquals("Barème 0 min", f.boutonBareme:GetText())
+    assertTrue(not f.boutonBareme:IsEnabled())
+    NegoceDonnees.bareme.t = time() - 2 * 3600
+    f.majEntete()
+    assertEquals("Recharger · barème 2 h", f.boutonBareme:GetText())
+    assertTrue(f.boutonBareme:IsEnabled())
     NegoceDonnees.bareme = nil
     FireEvent("BAG_UPDATE_DELAYED")
     assertEquals(0, #lignes(), "sans barème : pas d'ordre d'achat")
-    assertTrue(onglet:GetText():find("sans barème", 1, true) ~= nil, onglet:GetText())
+    f.majEntete()
+    assertTrue(f.boutonBareme:GetText():find("Sans barème", 1, true) ~= nil, f.boutonBareme:GetText())
+    -- le scan : son état sur le bouton ; le voile pendant la synchro, et les recherches attendent
+    local etat = { prochain = 754 }
+    bouchon(AzerothCommune, "EtatHV", function() return etat end)
+    local demandes = 0
+    bouchon(AzerothCommune, "ScannerHV", function() demandes = demandes + 1; return true end)
+    f.majEntete()
+    assertEquals("Scan dans 12:34", f.boutonScan:GetText())
+    assertTrue(not f.boutonScan:IsEnabled() and not f.voile:IsShown())
+    etat = { prochain = 0 }
+    f.majEntete()
+    assertEquals("Scanner l'HV", f.boutonScan:GetText())
+    f.boutonScan:Click()
+    assertEquals(1, demandes)
+    etat = { synchro = "demande", demandeDepuis = 40, prochain = 900 }
+    f.majEntete()
+    assertEquals("1/2 Demande… 40 s", f.boutonScan:GetText())
+    assertTrue(not f.voile:IsShown(), "pendant la demande (jusqu'à 3 min) : pas de voile")
+    etat = { synchro = "arrivee", recu = 12000, prochain = 900 }
+    f.majEntete()
+    assertEquals("1/2 Arrivée 12000", f.boutonScan:GetText())
+    assertTrue(f.voile:IsShown(), "le voile")
+    assertTrue(f.voile.detail:GetText():find("12000 reçues", 1, true) ~= nil, f.voile.detail:GetText())
+    local envoyees = 0
+    bouchon(C_AuctionHouse, "SendSearchQuery", function() envoyees = envoyees + 1 end)
+    bouchon(C_AuctionHouse, "SearchForItemKeys", function() envoyees = envoyees + 1 end)
+    NegoceDB.surveillance = { { id = 2589, qte = 1, pour = UnitGUID("player"), ajout = time() } }
+    hv(false); hv(true) -- rouverte en pleine synchro : tout est en file, rien ne part
+    FireEvent("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+    assertEquals(0, envoyees, "pas de recherche pendant la synchro")
+    NegoceDB.surveillance = nil
+    etat = { synchro = "lecture", lecture = 0.4, prochain = 900 }
+    f.majEntete()
+    assertEquals("2/2 Lecture 40 %", f.boutonScan:GetText())
+    etat = { prochain = 899, aEcrire = true }
+    f.majEntete()
+    assertTrue(not f.voile:IsShown(), "fini : plus de voile")
+    assertEquals("Recharger · 14:59", f.boutonScan:GetText())
+    assertTrue(f.boutonScan:IsEnabled())
     hv(false)
     mode(false)
     lever()

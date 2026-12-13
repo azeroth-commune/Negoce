@@ -64,7 +64,8 @@ test("sans Donnees.lua, seulement Negoce_Donnees : l'onglet Acheter se remplit, 
         f.Tabs[2]:Click()
         for _, l in ipairs(f.lignes) do if l:IsShown() and l.id == 2589 then vu = true end end
         assertTrue(vu, "l'ordre d'achat du barème")
-        assertEquals("Acheter 0 min", f.Tabs[2]:GetText())
+        f.majEntete()
+        assertEquals("Barème 0 min", f.boutonBareme:GetText())
     end)
     FireEvent("AUCTION_HOUSE_CLOSED")
     NegoceDonnees, NegoceDonnees_Bareme, NegoceDB.arrete, NegoceDB.marchand[g] = donnees, bareme, arrete, avant
