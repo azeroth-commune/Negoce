@@ -198,6 +198,12 @@ test("Journal : le relevé de mes annonces inscrit les ventes (#155)", function(
         liste = { annonce(10, 74) } -- la liste du jeu en retard la montre encore : elle n'y revient pas
         FireEvent("OWNED_AUCTIONS_UPDATED")
         assertEquals(nil, NegoceDB.owned[moi].a[10], "une annulée ne revient pas au relevé")
+        -- annulée avant le /reload (au Journal seulement) : la liste du jeu qui la montre encore ne la remet pas
+        NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time() - 60, who = moi, kind = "retour_hv", id = 2589, qty = 3, money = 0,
+            annonce = 77, cause = "annule" }
+        liste = { annonce(77, 3) }
+        FireEvent("OWNED_AUCTIONS_UPDATED")
+        assertEquals(nil, NegoceDB.owned[moi].a[77], "annulée au Journal : hors du relevé")
         liste = {}
         FireEvent("OWNED_AUCTIONS_UPDATED")
         assertEquals(3, #ventes(), "annulée : pas une vente")
