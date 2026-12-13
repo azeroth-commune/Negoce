@@ -2,7 +2,7 @@
 -- le gain des sessions de 17 h à 17 h (Lot.sessions : la marche du bilan, le stock au cours de la coupure tiré du barème,
 -- c17 ; maintenant, au moins cher du scan) ; dessous, la courbe de la mise, du disponible et du mis de côté sur 7 jours. Tout
 -- est rejoué par Lot.rejouer sur l'arrêté et le Journal (le jeu fait foi), à l'ouverture de l'onglet seulement. Construit et
--- rafraîchi par Marchand.lua (troisième onglet).
+-- rafraîchi par Marchand.lua (quatrième onglet).
 local _, ns = ...
 local lib = AzerothCommune
 local Bilan = {}

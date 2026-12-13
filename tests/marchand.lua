@@ -64,7 +64,7 @@ local function surOnglet(i)
     if f and f:IsShown() and f.onglet ~= i and f.Tabs[i]:IsShown() then f.Tabs[i]:Click() end
 end
 local function lignes()
-    surOnglet(2)
+    surOnglet(1)
     local t = {}
     for _, l in ipairs(NegoceMarchandFrame.lignes) do if l:IsShown() and not l.ordre.soi then t[#t + 1] = l end end
     return t
@@ -78,7 +78,7 @@ end
 
 -- Onglet Vendre (#57, #129) : les lots relus du Journal et le hors lot, un tableau trié, un bouton par ligne.
 local function lotsAffiches()
-    surOnglet(1)
+    surOnglet(2)
     local t = {}
     for _, r in ipairs(NegoceMarchandFrame.vendre.rows) do if r:IsShown() then t[#t + 1] = r end end
     table.sort(t, function(a, b) return a:GetTop() > b:GetTop() end)
@@ -110,8 +110,8 @@ test("sans mode marchand, l'HV ouvre la fenêtre sur la Surveillance seule (#83)
     assertTrue(AuctionHouseFrame:IsShown(), "l'HV du jeu est ouverte")
     assertTrue(visible(), "la fenêtre, pour la Surveillance")
     local f = NegoceMarchandFrame
-    assertTrue(not f.Tabs[1]:IsShown(), "pas Vendre")
-    assertTrue(f.Tabs[2]:IsShown() and not f.Tabs[3]:IsShown(), "Acheter seul (#138), pas de Bilan (#142)")
+    assertTrue(not f.Tabs[2]:IsShown(), "pas Vendre")
+    assertTrue(f.Tabs[1]:IsShown() and not f.Tabs[3]:IsShown() and not f.Tabs[4]:IsShown(), "Acheter seul (#138), ni Annonces (#172) ni Bilan (#142)")
     assertTrue(f.vueAcheter:IsShown() and not f.vueVendre:IsShown())
     assertTrue(not f.intertitre:IsShown() and not f.vide:IsShown(), "ni intertitre ni « pas d'ordre » : la Surveillance seule")
     assertTrue(not f.compte:IsShown(), "pas le compte de la séance")
@@ -138,11 +138,11 @@ test("/negoce marchand : la fenêtre s'ouvre avec l'HV, à sa droite ; retapée,
     d = mode(false)
     assertTrue(d:find("désactivé", 1, true) ~= nil, d)
     hv(true)
-    assertTrue(not NegoceMarchandFrame.Tabs[1]:IsShown(), "plus que la Surveillance")
+    assertTrue(not NegoceMarchandFrame.Tabs[2]:IsShown(), "plus que la Surveillance")
     mode(true) -- HV ouverte : les onglets du marchand apparaissent tout de suite
-    assertTrue(NegoceMarchandFrame.Tabs[1]:IsShown(), "le mode activé HV ouverte montre les lots")
+    assertTrue(NegoceMarchandFrame.Tabs[2]:IsShown(), "le mode activé HV ouverte montre les lots")
     mode(false)
-    assertTrue(not NegoceMarchandFrame.Tabs[1]:IsShown(), "le mode retiré HV ouverte les cache")
+    assertTrue(not NegoceMarchandFrame.Tabs[2]:IsShown(), "le mode retiré HV ouverte les cache")
     assertTrue(NegoceMarchandFrame.vueAcheter:IsShown(), "et revient à Acheter, la Surveillance seule")
     hv(false)
 end)
@@ -156,8 +156,8 @@ test("onglet Bilan (#142) : la courbe de la mise, du disponible et du mis de cô
         { kind = "vente_hv", t = t - 86400, id = 2589, qty = 10, money = 28500, who = moi, unit = 3000 } })
     hv(true)
     local f = NegoceMarchandFrame
-    assertTrue(f.Tabs[3]:IsShown(), "l'onglet Bilan sur le perso de négoce")
-    f.Tabs[3]:Click()
+    assertTrue(f.Tabs[4]:IsShown(), "l'onglet Bilan sur le perso de négoce")
+    f.Tabs[4]:Click()
     assertTrue(f.vueBilan:IsShown() and not f.vueVendre:IsShown() and not f.vueAcheter:IsShown(), "la vue Bilan seule")
     local pts = f.vueBilan.points
     assertTrue(#pts >= 20 and #pts <= 26, "un point toutes les 3 h depuis l'arrêté : " .. #pts)
@@ -194,7 +194,7 @@ test("onglet Bilan : sans coupure de 17 h depuis la resynchronisation, la sessio
     bouchon(NegoceDB, "ledger", { { kind = "vente_hv", t = t - 30, id = 2589, qty = 10, money = 28500, who = moi, unit = 3000 } })
     hv(true)
     local f = NegoceMarchandFrame
-    f.Tabs[3]:Click()
+    f.Tabs[4]:Click()
     local ss = f.vueBilan.sessions
     assertEquals(#ss, 1)
     assertEquals(ss[1].debut, t - 60)
@@ -215,7 +215,7 @@ test("la case des options règle le même mode", function()
     assertTrue(not NegoceCaseMarchand:GetChecked())
     NegoceCaseMarchand:Click()
     hv(true)
-    assertTrue(visible() and NegoceMarchandFrame.Tabs[1]:IsShown(), "case cochée : le mode marchand à l'HV")
+    assertTrue(visible() and NegoceMarchandFrame.Tabs[2]:IsShown(), "case cochée : le mode marchand à l'HV")
     hv(false)
     mode(false)
     assertTrue(not NegoceCaseMarchand:GetChecked(), "/negoce marchand décoche la case")
@@ -291,7 +291,7 @@ test("en-tête : l'âge du barème, Recharger au-delà d'une heure ; le scan de 
     achats("2771:7:90:1800")
     local f = NegoceMarchandFrame
     f.majEntete()
-    assertEquals("Acheter", f.Tabs[2]:GetText(), "plus d'âge sur l'onglet")
+    assertEquals("Acheter", f.Tabs[1]:GetText(), "plus d'âge sur l'onglet")
     assertEquals("Barème 0 min", f.boutonBareme:GetText())
     assertTrue(not f.boutonBareme:IsEnabled())
     NegoceDonnees.bareme.t = time() - 2 * 3600
@@ -582,9 +582,45 @@ test("clic : un seul PostCommodity (quantité, prix, 24 h), puis en vente et au 
         pret()
         assertEquals(A, requetes[#requetes], "l'objet recherché à nouveau")
         reponseMarchandise(A, { { 120, 6, true }, { 120, 50 } })
-        assertEquals(gris("en vente : 6"), texte(A))
-        clic(A)
+        assertEquals(nil, rangee(A), "tout en vente : le lot quitte Vendre, ses annonces sont dans Annonces (#172)")
         assertEquals(1, #poses, "tout en vente : plus rien à poser")
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
+test("onglet Annonces (#172) : une ligne par annonce du relevé, le pied En vente ; Vendre garde ce qui est hors de l'HV", function()
+    local ok, err = pcall(function()
+        preparer()
+        local moi, f = UnitGUID("player"), NegoceMarchandFrame
+        -- A tout posé (6 sur 6), B_ posé en partie (3 posés, 1 vendu : 2 en vente sur 5)
+        NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time() - 60, who = moi, kind = "mise_hv", id = B_, qty = 3, money = -36,
+            unit = 300, terme = time() + 630, annonce = 502 }
+        NegoceDB.owned = { [moi] = { t = time(), q = { [A] = 6, [B_] = 2 }, a = {
+            [501] = { q = 6, id = A, unit = 120, terme = time() + 5 * 3600 + 60 },
+            [502] = { q = 2, id = B_, unit = 300, terme = time() + 630 } } } }
+        FireEvent("BAG_UPDATE_DELAYED")
+        assertEquals(nil, rangee(A), "tout posé : plus dans Vendre")
+        assertEquals("3/5", rangee(B_).cells[2]:GetText(), "posé en partie : le reste hors de l'HV")
+        assertEquals("Annonces", f.Tabs[3]:GetText())
+        assertTrue(f.Tabs[3]:IsShown(), "l'onglet sur le perso de négoce")
+        f.Tabs[3]:Click()
+        assertTrue(f.vueAnnonces:IsShown() and not f.vueVendre:IsShown())
+        local r = {}
+        for _, x in ipairs(f.annonces.rows) do if x:IsShown() then r[#r + 1] = x end end
+        table.sort(r, function(a, b) return a:GetTop() > b:GetTop() end)
+        assertEquals(2, #r, "une ligne par annonce")
+        assertEquals(B_, r[1].item.id, "la plus proche de l'échéance d'abord")
+        assertEquals("2/3", r[1].cells[2]:GetText(), "restante / posée (mise_hv du Journal)")
+        assertEquals(AzerothCommune.ArgentCourt(300), r[1].cells[3]:GetText())
+        assertEquals("10 min", r[1].cells[4]:GetText())
+        assertEquals("6", r[2].cells[2]:GetText(), "sans mise_hv au Journal : posée = restante")
+        assertEquals("5 h", r[2].cells[4]:GetText())
+        assertEquals("En vente : 2 annonces · 8 unités · net " .. AzerothCommune.ArgentCourt(6 * 114 + 2 * 285), f.enVente:GetText())
+        assertTrue(not f.annoncesVide:IsShown())
+        NegoceDB.owned = nil
+        FireEvent("BAG_UPDATE_DELAYED")
+        assertTrue(f.annoncesVide:IsShown(), "sans relevé : aucune annonce")
     end)
     finir()
     assertTrue(ok, tostring(err))
@@ -1085,7 +1121,7 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
             { t = time() - 900, who = moi, kind = "achat_hv", id = C, qty = 3, money = -900, revente = 500, seance = 3 },
             { t = time() - 60, who = moi, kind = "achat_hv", id = D, qty = 2, money = -100 }, -- sans ordre : pas un lot
         }
-        NegoceDB.owned = { [moi] = { t = time(), q = { [C] = 3 } } }
+        NegoceDB.owned = { [moi] = { t = time(), q = { [C] = 2 } } } -- C posé en partie : il reste pour le reste (#172)
         monde({ { A, 30 } }, { [A] = true })
         hv(true)
         local f = NegoceMarchandFrame
@@ -1150,7 +1186,8 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         assertEquals(200, r[2].item.revente)
         assertEquals("Poser 10", texteBouton(r[2]))
         assertEquals(C, r[3].item.id)
-        assertTrue(texteBouton(r[3]):find("en vente : 3", 1, true) ~= nil, texteBouton(r[3]))
+        assertEquals("1/3", r[3].cells[2]:GetText(), "posé en partie : le reste hors de l'HV")
+        assertEquals(gris("pas dans les sacs"), texteBouton(r[3]))
         r[3].cells[#r[3].cells]:Click()
         assertEquals(0, #poses, "rien à poser : le clic ne fait rien")
         r[1].cells[#r[1].cells]:Click()
@@ -1170,7 +1207,7 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         -- des ordres d'achat : l'HV s'ouvre quand même sur Vendre ; ils sont à l'onglet Acheter
         achats(("%d:2:900:1800"):format(C))
         assertTrue(f.vueVendre:IsShown() and not f.vueAcheter:IsShown(), "à l'ouverture : l'onglet Vendre")
-        f.Tabs[2]:Click()
+        f.Tabs[1]:Click()
         assertTrue(f.vueAcheter:IsShown() and not f.vueVendre:IsShown(), "l'onglet Acheter")
     end)
     NegoceDB.ledger, NegoceDB.owned = journal, nil
@@ -1397,7 +1434,7 @@ test("Vendre : une ligne hors lot a la jauge et le bouton comme un lot ; Acheter
         FireEvent("BAG_UPDATE_DELAYED")
         assertTrue(rangee(E).cells[8]:GetText():find("WHITE8x8", 1, true) ~= nil, "la jauge entre étiage et crue")
         -- Acheter : les deux ordres, pas la vente
-        f.Tabs[2]:Click()
+        f.Tabs[1]:Click()
         assertTrue(f.vueAcheter:IsShown() and not f.vueVendre:IsShown())
         assertEquals(2, #lignes())
         assertNil(ligne(E), "pas de vente à l'onglet Acheter")
@@ -1417,7 +1454,7 @@ end)
 -- Les lignes de la Surveillance dans l'onglet Acheter (#138) : { item = la ligne surveillée, cells = { [4] = quantité,
 -- [5] = seuil, [6] = bouton }, nom, clicDroit(), bulle() }.
 local function survAffichees()
-    surOnglet(2)
+    surOnglet(1)
     local t = {}
     for _, l in ipairs(NegoceMarchandFrame.lignes) do
         if l:IsShown() and l.ordre.soi then
@@ -1570,8 +1607,8 @@ test("Surveillance : sur le perso de négoce, dans l'onglet Acheter sous les ord
     mode(true)
     hv(true)
     local f = NegoceMarchandFrame
-    assertTrue(f.Tabs[1]:IsShown() and f.Tabs[2]:IsShown() and f.Tabs[3]:IsShown(), "Vendre, Acheter, Bilan (#142)")
-    f.Tabs[2]:Click()
+    assertTrue(f.Tabs[2]:IsShown() and f.Tabs[1]:IsShown() and f.Tabs[4]:IsShown(), "Acheter, Vendre, Bilan (#142)")
+    f.Tabs[1]:Click()
     assertTrue(f.vueAcheter:IsShown() and not f.vueVendre:IsShown())
     assertTrue(f.compte:IsShown() and f.intertitre:IsShown(), "le compte de la séance, l'intertitre de la Surveillance")
     hv(false)
@@ -1648,7 +1685,7 @@ test("achat pour soi, objet à l'unité : prix max = max(prix fixé, moins cher)
         local avant = C_AuctionHouse.PlaceBid -- avec le crochet du socle : l'achat confirmé passe par son rappel
         preparerAchat(("%d:5:900:1800"):format(C)) -- un ordre d'achat valable du même objet
         bouchon(C_AuctionHouse, "PlaceBid", function(id, montant) bids[#bids + 1] = { id, montant }; avant(id, montant) end)
-        NegoceMarchandFrame.Tabs[2]:Click()
+        NegoceMarchandFrame.Tabs[1]:Click()
         assertEquals(C, requetes[1])
         reponseObjet(C, { { 850, 1, false, 77 }, { 870, 1, false, 78 } })
         assertEquals("Acheter 1 à " .. P(850), survBouton(C):GetText(), "au-dessus du prix fixé : neutre, cliquable")
@@ -1671,9 +1708,9 @@ test("achat pour soi, objet à l'unité : prix max = max(prix fixé, moins cher)
         assertEquals(0, #NegoceDB.surveillance, "à 0, la ligne à la main est retirée")
         assertNil(survLigne(C))
         assertTrue(dernierAchat(C).soi)
-        NegoceMarchandFrame.Tabs[2]:Click()
-        assertEquals("5", ligne(C).qte:GetText(), "l'ordre d'achat n'a pas bougé")
         NegoceMarchandFrame.Tabs[1]:Click()
+        assertEquals("5", ligne(C).qte:GetText(), "l'ordre d'achat n'a pas bougé")
+        NegoceMarchandFrame.Tabs[2]:Click()
         assertEquals(0, #lotsAffiches(), "aucun lot")
     end)
     NegoceDB.ledger, NegoceDB.surveillance = journal, nil
@@ -1691,7 +1728,7 @@ test("achat pour soi, marchandise : seuil calculé, devis contrôlé contre q ×
         -- les crochets du socle (le devis retenu, l'achat compté), sans les appels du simulateur derrière eux
         bouchon(C_AuctionHouse, "StartCommoditiesPurchase", function(id, q) starts[#starts + 1] = { id, q }; pcall(start, id, q) end)
         NegoceDonnees.seuil = { [E] = 100 } -- la copie posée par achats(), rendue par lever()
-        NegoceMarchandFrame.Tabs[2]:Click()
+        NegoceMarchandFrame.Tabs[1]:Click()
         reponseMarchandise(E, COURS)
         -- prix max = max(100, 90) : 4 à 90 et 3 à 100, pas les miennes ni celles à 120 ; sous le seuil : vert
         assertEquals("|cff40ff40Acheter 7 à ≤ " .. P(100) .. "|r", survBouton(E):GetText())
@@ -1716,11 +1753,11 @@ test("achat pour soi, marchandise : seuil calculé, devis contrôlé contre q ×
         assertEquals(7, e.qty)
         assertTrue(e.soi, "marqué pour soi")
         assertNil(e.revente)
-        NegoceMarchandFrame.Tabs[2]:Click()
+        NegoceMarchandFrame.Tabs[1]:Click()
         assertEquals("10", ligne(E).qte:GetText(), "l'ordre d'achat n'a pas bougé")
         -- sans seuil : prix max = le moins cher du moment, neutre
         NegoceDonnees.seuil = nil
-        NegoceMarchandFrame.Tabs[2]:Click()
+        NegoceMarchandFrame.Tabs[1]:Click()
         pret()
         reponseMarchandise(E, { { 90, 4 }, { 120, 50 } })
         assertEquals("Acheter 3 à ≤ " .. P(90), survBouton(E):GetText())
