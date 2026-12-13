@@ -253,9 +253,11 @@ local function horsLot()
   end
   return t
 end
--- Ce qui est à vendre (onglet Vendre) : les lots, puis le hors lot.
+-- Ce qui est à vendre (onglet Vendre) : les lots, puis le hors lot. Un lot tout en vente n'y est plus (ses annonces sont
+-- dans l'onglet Annonces, Negoce#172) ; posé en partie, il reste pour le reste.
 local function aVendre()
-  local t = lots()
+  local t = {}
+  for _, o in ipairs(lots()) do if o.lotReste > o.enVente then t[#t + 1] = o end end
   for _, o in ipairs(horsLot()) do t[#t + 1] = o end
   return t
 end
@@ -778,8 +780,7 @@ local function etat(o)
   return "Poser", d -- le libellé est fait par etatLot
 end
 
--- L'état d'un lot sur son bouton : celui d'un ordre de vente ; rien dans les sacs mais des annonces à soi (relevées par le
--- Journal à l'onglet Ventes de l'HV) : « en vente : N ». Sans action possible, le texte est grisé (le tableau du socle ne
+-- L'état d'un lot sur son bouton : celui d'un ordre de vente (ses annonces sont dans l'onglet Annonces). Sans action possible, le texte est grisé (le tableau du socle ne
 -- grise pas ses boutons ; le clic ne fait alors rien).
 -- Avec une pose possible, le bouton dit seulement la quantité : le prix se lit déjà dans les colonnes (au moins cher, ou
 -- à la revente quand l'écart est rouge) et dans la bulle de la ligne (ui-addon : pas d'info redite sur le bouton).
@@ -801,12 +802,9 @@ local function etatLot(o)
   if texte == FAIT and o.lotReste and o.lotReste > (o.enVente or 0) then
     return GRIS:format(("attend : %d en vente"):format(enVente(o.id)))
   end
-  if texte == FAIT and (o.enVente or 0) > 0 then return GRIS:format(("en vente : %d"):format(o.enVente)) end
   if texte == "pas dans les sacs" then
-    local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")]
-    local courrier, n = auCourrier(o.id), vu and vu.q and vu.q[o.id] or 0
-    if courrier > 0 then texte = ("au courrier : %d"):format(math.min(courrier, o.qte or o.reste))
-    elseif n > 0 then texte = ("en vente : %d"):format(math.min(n, o.reste)) end
+    local courrier = auCourrier(o.id)
+    if courrier > 0 then texte = ("au courrier : %d"):format(math.min(courrier, o.qte or o.reste)) end
   end
   return GRIS:format(texte)
 end
@@ -1060,6 +1058,10 @@ local function chrono(nom, t0)
   c.n, c.ms, c.pire, c.dernier, NegoceChrono[nom] = c.n + 1, c.ms + d, math.max(c.pire, d), d, c
   return debugprofilestop()
 end
+-- Les onglets (Negoce#129, #138, #142, #172) : Acheter (seul hors perso de négoce, la Surveillance seule), Vendre, Annonces,
+-- Bilan (Bilan.lua). Le compte de la mise est celui de la séance : pas hors perso de négoce.
+local ACHETER, VENDRE, ANNONCES, BILAN = 1, 2, 3, 4
+local annonces, texteEnVente -- plus bas
 function rafraichir()
   cache = nil
   if not (f and f:IsShown()) then return end
@@ -1068,7 +1070,13 @@ function rafraichir()
   t0 = chrono("onglet", t0)
   -- Seul l'onglet affiché se recalcule (scénario negoce-chrono-3, 13/12 : Vendre coûtait 45 ms à chaque réponse de
   -- recherche, onglet Acheter ouvert) ; changer d'onglet rafraîchit.
-  local surVendre, surAcheter = f.onglet == 1, f.onglet == 2
+  local surVendre, surAcheter = f.onglet == VENDRE, f.onglet == ACHETER
+  if f.onglet == ANNONCES then
+    local a = annonces()
+    f.annonces:SetData(a)
+    f.annoncesVide:SetShown(#a == 0)
+    f.enVente:SetText(texteEnVente(a))
+  end
   if surVendre then
     local v = aVendre()
     t0 = chrono("vendre : lots et hors lot", t0)
@@ -1144,14 +1152,12 @@ function ns.texteCompte(c)
     a(c.disponible), a(c.engage), a(c.mise), a(c.cote))
 end
 
--- Les onglets (Negoce#129, #138, #142) : 1 = Vendre, 2 = Acheter (seul hors perso de négoce, la Surveillance seule),
--- 3 = Bilan (Bilan.lua). Le compte de la mise est celui de la séance : pas hors perso de négoce.
-local VENDRE, ACHETER, BILAN = 1, 2, 3
 local function onglet(i)
   f.onglet = i
   PanelTemplates_SetTab(f, i)
   f.vueVendre:SetShown(i == VENDRE)
   f.vueAcheter:SetShown(i == ACHETER)
+  f.vueAnnonces:SetShown(i == ANNONCES)
   f.vueBilan:SetShown(i == BILAN)
   f.compte:SetShown(actif())
   if i == BILAN then ns.Bilan.rafraichir(f.vueBilan) end
@@ -1178,9 +1184,9 @@ end
 local COLS_VENDRE = {
   { key = "objet", title = "Objet", w = 114, extensible = true, asc = true, get = function(o) return ns.nomObjet(o.id) end,
     icon = function(o) return C_Item.GetItemIconByID(o.id) or 134400 end },
-  { key = "reste", title = "Reste", w = 50, align = "RIGHT", get = function(o) return o.lotReste end,
+  { key = "reste", title = "Reste", w = 50, align = "RIGHT", get = function(o) return o.lotReste - (o.enVente or 0) end,
     fmt = function(v, o) return v == o.achete and tostring(v) or ("%d/%d"):format(v, o.achete) end,
-    tip = "Ce qui reste à vendre du lot, sur ce qui a été acheté." },
+    tip = "Ce qui reste du lot hors de l'HV (sacs, courrier), sur ce qui a été acheté ; ce qui est en vente est dans Annonces." },
   { key = "paye", title = "Payé", w = 62, align = "RIGHT", get = function(o) return o.paye end,
     fmt = function(v) return v and lib.ArgentCourt(math.floor(v + 0.5)) or "" end, tip = "Prix d'achat à l'unité (vide hors lot)." },
   { key = "revente", title = "Revente", w = 62, align = "RIGHT", get = function(o) return o.revente end,
@@ -1338,6 +1344,36 @@ local function duree(sec)
   sec = math.max(0, math.floor(sec))
   return sec < 3600 and math.floor(sec / 60) .. " min" or math.floor(sec / 3600) .. " h"
 end
+-- L'onglet Annonces (Negoce#172, PRD #171) : une ligne par annonce en cours du relevé de mes annonces (onglet Ventes de
+-- l'HV, Ledger.lua), lots et hors lot. La quantité posée : celle de la mise_hv de l'annonce au Journal, à défaut le reste.
+-- ponytail: le Journal parcouru en entier à chaque rafraîchissement de l'onglet (5 000 opérations au plus).
+function annonces()
+  local vu, posee, t = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")], {}, {}
+  for _, e in ipairs(NegoceDB.ledger or {}) do if e.kind == "mise_hv" and e.annonce then posee[e.annonce] = e.qty end end
+  for aid, a in pairs(vu and vu.a or {}) do
+    t[#t + 1] = { annonce = aid, id = a.id, q = a.q, posee = math.max(a.q, posee[aid] or 0), unit = a.unit, terme = a.terme }
+  end
+  return t
+end
+local function net(a) return a.q * math.floor((a.unit or 0) * 0.95) end
+-- Le pied : En vente = annonces, unités, net à mon prix (part de l'HV, 5 %, déduite).
+function texteEnVente(t)
+  local u, n = 0, 0
+  for _, a in ipairs(t) do u, n = u + a.q, n + net(a) end
+  return ("En vente : %d annonce%s · %d unité%s · net %s"):format(#t, #t > 1 and "s" or "", u, u > 1 and "s" or "",
+    lib.ArgentCourt(n))
+end
+local COLS_ANNONCES = {
+  { key = "objet", title = "Objet", w = 150, extensible = true, asc = true, get = function(a) return ns.nomObjet(a.id) end,
+    icon = function(a) return C_Item.GetItemIconByID(a.id) or 134400 end },
+  { key = "q", title = "Reste", w = 60, align = "RIGHT", get = function(a) return a.q end,
+    fmt = function(v, a) return v == a.posee and tostring(v) or ("%d/%d"):format(v, a.posee) end,
+    tip = "Ce qui reste en vente, sur ce qui a été posé." },
+  { key = "unit", title = "Mon prix", w = 70, align = "RIGHT", get = function(a) return a.unit end,
+    fmt = function(v) return v and lib.ArgentCourt(v) or "–" end, tip = "Mon prix à l'unité." },
+  { key = "terme", title = "Échéance", w = 60, align = "RIGHT", asc = true, get = function(a) return a.terme end,
+    fmt = function(v) return v and duree(v - time()) or "–" end, tip = "Le temps qui reste avant que l'annonce revienne au courrier." },
+}
 local function decompte(sec) return ("%d:%02d"):format(math.floor(sec / 60), sec % 60) end
 local synchroAvant
 local function majEntete()
@@ -1433,6 +1469,7 @@ local function construire()
   end
   f.vueVendre = vue()
   f.vueAcheter = vue()
+  f.vueAnnonces = vue()
   f.vueBilan = vue()
   ns.Bilan.construire(f.vueBilan)
   local largeur
@@ -1460,6 +1497,18 @@ local function construire()
   f.vendreVide:SetPoint("RIGHT", -30, 0)
   f.vendreVide:SetJustifyH("LEFT")
   f.vendreVide:SetText("Rien à vendre : ni lot en cours, ni objet du barème dans les sacs.")
+  f.annonces = lib.Tableau(f.vueAnnonces, COLS_ANNONCES, { store = NegoceDB.sort, name = "marchand_annonces", sort = "terme",
+    desc = false, bottom = 56, rowH = 22, tooltip = function(a, tip) tip:SetItemByID(a.id) end,
+    onClick = function(a) HandleModifiedItemClick(lienObjet(a.id)) end })
+  f.annoncesVide = f.vueAnnonces:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  f.annoncesVide:SetPoint("TOPLEFT", 18, -66)
+  f.annoncesVide:SetPoint("RIGHT", -30, 0)
+  f.annoncesVide:SetJustifyH("LEFT")
+  f.annoncesVide:SetText("Aucune annonce en cours (relevé de l'onglet Ventes de l'HV).")
+  f.enVente = f.vueAnnonces:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  f.enVente:SetPoint("BOTTOMLEFT", 18, 38)
+  f.enVente:SetPoint("RIGHT", -30, 0)
+  f.enVente:SetJustifyH("LEFT")
   local function entete(texte, x, w, align)
     local t = f.vueAcheter:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     t:SetPoint("TOPLEFT", 14 + x, -36)
@@ -1495,15 +1544,15 @@ local function construire()
   f.survEnvoi:SetPoint("RIGHT", -30, 0)
   f.survEnvoi:SetJustifyH("LEFT")
   f.Tabs = {}
-  for i, texte in ipairs({ "Vendre", "Acheter", "Bilan" }) do
+  for i, texte in ipairs({ "Acheter", "Vendre", "Annonces", "Bilan" }) do
     local t = CreateFrame("Button", nil, f, "PanelTabButtonTemplate")
     t:SetID(i)
     t:SetText(texte)
     t:SetScript("OnClick", function() onglet(i); rafraichir() end)
+    if i == 1 then t:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2) else t:SetPoint("TOPLEFT", f.Tabs[i - 1], "TOPRIGHT", 3, 0) end
     f.Tabs[i] = t
   end
-  f.Tabs[1]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2)
-  PanelTemplates_SetNumTabs(f, 3)
+  PanelTemplates_SetNumTabs(f, 4)
   f.compte = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   f.compte:SetPoint("LEFT", f, "BOTTOMLEFT", 12, 21)
   f.compte:SetPoint("RIGHT", -50, 0)
@@ -1514,7 +1563,7 @@ local function construire()
   f:SetScript("OnShow", function() rafraichir(); majEntete() end)
 end
 
--- Montrée à l'HV, sur tous les persos, collée à droite du cadre de l'HV : les deux onglets sur le perso de négoce,
+-- Montrée à l'HV, sur tous les persos, collée à droite du cadre de l'HV : les quatre onglets sur le perso de négoce,
 -- Acheter seul (la Surveillance seule) ailleurs.
 local function placer()
   if not hvOuverte then
@@ -1527,11 +1576,7 @@ local function placer()
     f:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPRIGHT", 4, 0)
   end
   local marchand = actif()
-  f.Tabs[1]:SetShown(marchand)
-  f.Tabs[3]:SetShown(marchand)
-  f.Tabs[2]:ClearAllPoints()
-  if marchand then f.Tabs[2]:SetPoint("TOPLEFT", f.Tabs[1], "TOPRIGHT", 3, 0)
-  else f.Tabs[2]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2) end
+  for i = 2, 4 do f.Tabs[i]:SetShown(marchand) end
   if f.SetTitle then f:SetTitle(marchand and "Mode marchand" or "Négoce") end
   if not f:IsShown() then onglet(marchand and VENDRE or ACHETER); f:Show(); rechercher()
   else
