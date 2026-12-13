@@ -5,7 +5,7 @@
 --   Journal (Ledger.lua)        tes achats, ventes, mises en vente et retours, avec le bilan par objet
 --   Achat en lot (BulkBuy.lua)  Alt + clic sur un article du marchand
 --   Mode marchand (Marchand.lua) sur le perso de négoce : les ordres de la séance (achats, ventes), dans une fenêtre à l'HV
---   Surveillance (Surveillance.lua) Alt + clic sur un objet : les objets voulus pour soi, onglet à l'HV sur tous les persos
+--   Surveillance (Surveillance.lua) Alt + clic sur un objet : les objets voulus pour soi, dans l'onglet Acheter à l'HV, sur tous les persos
 -- Données propres (NegoceDB) : le journal, les tris des tableaux, le mode marchand de chaque perso.
 local _, ns = ...
 -- Poser une question au socle y souscrit (ADR 0005) : plus de liste de types à déclarer ici.

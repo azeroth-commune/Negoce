@@ -1,7 +1,7 @@
 -- Négoce, mode marchand (CONTEXT.md) : sur le perso de négoce seulement, à l'HV, les ordres de la séance (onglet Vendre :
 -- les lots puis le hors lot, un seul tableau ; onglet Acheter : les ordres du barème, Negoce#129) dans une fenêtre du socle
 -- collée à droite de l'HV, ouverte et fermée avec elle.
--- Ailleurs, la même fenêtre ne montre que l'onglet Surveillance (Surveillance.lua), présent aussi sur le perso de négoce.
+-- Ailleurs, la même fenêtre ne montre que l'onglet Acheter, réduit à la Surveillance (Surveillance.lua), qui suit aussi les ordres sur le perso de négoce.
 -- Les ordres de vente (Negoce#114) : le conseil de chaque lot en cours et de ce que le perso a hors lot (Conseils.lua).
 -- Les ordres d'achat (Negoce#113) sont tirés en jeu du barème (Donnees.lua) et du scan du socle par Ordres.lua ; la séance
 -- commence à l'ouverture de l'HV par le perso de négoce quand la précédente a plus de 4 h (son identifiant : l'heure de
@@ -952,8 +952,11 @@ end
 local function bulleBouton(self) bulleAchat(self, self:GetParent().ordre) end
 
 ---------------------------------------------------------------------------------------------------
--- La fenêtre, onglet Acheter : une ligne par ordre d'achat (objet, quantité, prix max, son bouton).
+-- La fenêtre, onglet Acheter (Negoce#138) : une ligne par ordre d'achat, puis la réserve, puis, sous un intertitre, la
+-- Surveillance (achats pour soi) ; mêmes colonnes (objet, quantité, prix max ou seuil, son bouton). Hors perso de négoce :
+-- la Surveillance seule.
 local L_OBJET, L_QTE, L_PRIX, L_BOUTON = 170, 40, 80, 260
+local ordreSoi, etatSurveillance, menuSurveillance, bulleSurveillance, seuil -- plus bas, la Surveillance
 local HAUT = 22
 
 local function lienObjet(id)
@@ -964,6 +967,7 @@ end
 local function bulleObjet(self)
   local o = self:GetParent().ordre
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  if o.soi then bulleSurveillance(o.ligne, GameTooltip); return GameTooltip:Show() end
   GameTooltip:SetItemByID(o.id)
   GameTooltip:AddLine(" ")
   GameTooltip:AddLine(("Ordre de la séance : %d à acheter, jamais au-dessus de %s"):format(o.reste, lib.Argent(o.prixMax)), 1, 0.82, 0, true)
@@ -990,7 +994,11 @@ local function nouvelleLigne()
   l.objet:SetPoint("LEFT")
   l.objet:SetSize(L_OBJET, HAUT)
   l.objet:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  l.objet:SetScript("OnClick", function(self) HandleModifiedItemClick(lienObjet(self:GetParent().ordre.id)) end)
+  l.objet:SetScript("OnClick", function(self, bouton)
+    local o = self:GetParent().ordre
+    if HandleModifiedItemClick(lienObjet(o.id)) then return end
+    if bouton == "RightButton" and o.soi and not o.ligne.projet then menuSurveillance(o.ligne) end
+  end)
   l.objet:SetScript("OnEnter", bulleObjet)
   l.objet:SetScript("OnLeave", function() GameTooltip:Hide() end)
   l.objet:SetHighlightTexture("Interface\\Buttons\\WHITE8x8")
@@ -1033,41 +1041,57 @@ function rafraichir()
   local v = aVendre()
   f.vendre:SetData(v)
   f.vendreVide:SetShown(#v == 0)
-  local surv = {}
-  for i, l in ipairs(ns.surveillance()) do surv[i] = l end -- une copie : le tableau trie la liste qu'il reçoit
-  for _, l in ipairs(ns.lignesProjets()) do surv[#surv + 1] = l end -- relues de Composants à chaque fois
-  f.surv:SetData(surv)
-  f.survVide:SetShown(#surv == 0)
   f.survEnvoi:SetText(ns.texteAEnvoyer() or "")
   local compte = select(2, ns.calculerLots())
   f.compte:SetText(ns.texteCompte(compte))
-  f.vide:SetText(compte.disponible <= 0 and "Pas d'ordre : la mise disponible est à zéro (tout est engagé ou mis de côté)."
-    or "Pas d'ordre : rien sous le prix max du barème en ce moment.")
+  local marchand = actif()
   local liste = {}
-  for i, o in ipairs(achats()) do liste[i] = o end
-  for _, o in ipairs(enReserve) do liste[#liste + 1] = o end -- grisée, sans achat (Negoce#137)
+  if marchand then
+    for i, o in ipairs(achats()) do liste[i] = o end
+    for _, o in ipairs(enReserve) do liste[#liste + 1] = o end -- grisée, sans achat (Negoce#137)
+  end
+  f.vide:SetText(not marchand and "" or compte.disponible <= 0 and
+    "Pas d'ordre : la mise disponible est à zéro (tout est engagé ou mis de côté)."
+    or "Pas d'ordre : rien sous le prix max du barème en ce moment.")
+  f.vide:SetShown(marchand and #liste == 0)
+  -- La Surveillance, sous l'intertitre (une ligne vide de place pour lui, ou celle du « pas d'ordre »).
+  local nOrdres, surv = #liste, {}
+  for _, l in ipairs(ns.surveillance()) do surv[#surv + 1] = l end
+  for _, l in ipairs(ns.lignesProjets()) do surv[#surv + 1] = l end -- relues de Composants à chaque fois
+  table.sort(surv, function(a, b) return ns.nomObjet(a.id) < ns.nomObjet(b.id) end)
+  local saut = marchand and 1 + (nOrdres == 0 and 1 or 0) or 0 -- lignes de place avant la Surveillance
+  f.intertitre:ClearAllPoints()
+  f.intertitre:SetPoint("TOPLEFT", 4, -(nOrdres + saut - 1) * HAUT - 4)
+  f.intertitre:SetShown(marchand)
+  f.survVide:ClearAllPoints()
+  f.survVide:SetPoint("TOPLEFT", 4, -(nOrdres + saut) * HAUT - 4)
+  f.survVide:SetPoint("RIGHT", f.contenu)
+  f.survVide:SetShown(#surv == 0)
+  for _, l in ipairs(surv) do liste[#liste + 1] = ordreSoi(l) end
   for k, o in ipairs(liste) do
     local l = f.lignes[k] or nouvelleLigne()
     f.lignes[k] = l
     l.ordre, l.id = o, o.id
     l:ClearAllPoints()
-    l:SetPoint("TOPLEFT", 0, -(k - 1) * HAUT)
+    l:SetPoint("TOPLEFT", 0, -(k - 1 + (k > nOrdres and saut or 0)) * HAUT)
     l:SetPoint("RIGHT", f.contenu)
     l.fond:SetColorTexture(1, 1, 1, k % 2 == 0 and 0.04 or 0)
     l.icone:SetTexture(C_Item.GetItemIconByID(o.id) or 134400)
-    l.nom:SetText(ns.nomObjet(o.id))
+    local pour = o.soi and o.ligne.pour ~= UnitGUID("player") and lib.Personnage(o.ligne.pour)
+    l.nom:SetText(ns.nomObjet(o.id) .. (pour and (" |cff9d9d9d→ %s|r"):format(pour.nom or "?") or ""))
     l.qte:SetText(o.reste == o.qte and tostring(o.qte) or ("%d / %d"):format(o.reste, o.qte))
-    l.prix:SetText(lib.ArgentCourt(o.prixMax))
+    local p = o.soi and seuil(o.ligne) or not o.soi and o.prixMax
+    l.prix:SetText(p and lib.ArgentCourt(p) or "–")
     local texte, d, suite = etatAchat(o)
     if o.reserve then texte, d = GRIS:format("en réserve"), nil end
+    if o.soi then texte = etatSurveillance(o.ligne) end
     l.nom:SetTextColor(o.reserve and 0.6 or 1, o.reserve and 0.6 or 1, o.reserve and 0.6 or 1)
     l.bouton:SetText(texte)
     l.bouton:SetEnabled(d ~= nil and (not attente or suite))
     l:Show()
   end
   for j = #liste + 1, #f.lignes do f.lignes[j]:Hide() end
-  f.contenu:SetHeight(math.max(1, #liste * HAUT))
-  f.vide:SetShown(#liste == 0)
+  f.contenu:SetHeight(math.max(1, (#liste + saut + (#surv == 0 and 1 or 0)) * HAUT))
 end
 ns.rafraichirMarchand = rafraichir
 -- Le compte de la mise (Lot.lua), en bas des onglets Vendre et Acheter : le même que celui de la séance d'origine.
@@ -1079,16 +1103,15 @@ function ns.texteCompte(c)
     a(c.disponible), a(c.engage), a(c.mise), a(c.cote))
 end
 
--- Les onglets (Negoce#83, #129) : 1 = Vendre, 2 = Acheter, 3 = Surveillance (le seul hors perso de négoce).
--- Le compte de la mise est celui de la séance : pas sur la Surveillance.
-local VENDRE, ACHETER, SURV = 1, 2, 3
+-- Les onglets (Negoce#129, #138) : 1 = Vendre, 2 = Acheter (seul hors perso de négoce, la Surveillance seule).
+-- Le compte de la mise est celui de la séance : pas hors perso de négoce.
+local VENDRE, ACHETER = 1, 2
 local function onglet(i)
   f.onglet = i
   PanelTemplates_SetTab(f, i)
   f.vueVendre:SetShown(i == VENDRE)
   f.vueAcheter:SetShown(i == ACHETER)
-  f.vueSurv:SetShown(i == SURV)
-  f.compte:SetShown(i ~= SURV)
+  f.compte:SetShown(actif())
 end
 
 -- Le tableau de l'onglet Vendre (Negoce#57, #129) : de quoi décider de vendre, trié par en-tête (écart décroissant par
@@ -1166,8 +1189,8 @@ local function bulleVente(o, tip)
   ns.courbeOffre(o.id, tip)
 end
 
--- L'onglet Surveillance (Negoce#83) : une ligne par objet surveillé, ses propres boutons, rien des lots ni des ordres.
--- Le bouton d'état fait l'achat pour soi (Negoce#84) ; Retirer : son bouton ; quantité, perso, prix fixé : clic droit.
+-- La Surveillance (Negoce#83, dans l'onglet Acheter depuis #138) : une ligne par objet surveillé, rien des lots ni des ordres.
+-- Le bouton d'état fait l'achat pour soi (Negoce#84) ; quantité, perso, prix fixé, Retirer : clic droit.
 -- Les lignes de projet (Negoce#87, Surveillance.lua) : ni Retirer ni clic droit, Composants les tient.
 local function nomPerso(guid) local p = lib.Personnage(guid) return p and p.nom or "?" end
 -- L'achat pour soi passe par le mécanisme des ordres d'achat, sous un « ordre » propre à la ligne (le même objet Lua d'une
@@ -1175,8 +1198,8 @@ local function nomPerso(guid) local p = lib.Personnage(guid) return p and p.nom 
 -- max(seuil effectif, moins cher du moment hors les miens), figé à la dernière réponse de l'HV (le devis est contrôlé
 -- contre lui) ; seuil effectif = le prix fixé, sinon le seuil calculé (Donnees.lua, Negoce#85), sinon aucun.
 local soi = setmetatable({}, { __mode = "k" })
-local function seuil(l) return l.prix or NegoceDonnees and NegoceDonnees.seuil and NegoceDonnees.seuil[l.id] end
-local function ordreSoi(l)
+function seuil(l) return l.prix or NegoceDonnees and NegoceDonnees.seuil and NegoceDonnees.seuil[l.id] end
+function ordreSoi(l)
   local o = soi[l] or { id = l.id, soi = true, ligne = l }
   soi[l], o.qte, o.reste = o, l.qte, l.qte
   local m = marche[l.id]
@@ -1191,7 +1214,7 @@ end
 -- grisé sans achat possible. Sans réponse de l'HV (loin d'elle, ou avant la recherche) : le dernier moins cher relevé par
 -- Bourselourde (NegoceDonnees.vu, Negoce#85), « vu à X il y a N min », vert sous le seuil.
 local VERT = "|cff40ff40%s|r"
-local function etatSurveillance(l)
+function etatSurveillance(l)
   local o = ordreSoi(l)
   local texte, d, suite = etatAchat(o)
   local s, vu = seuil(l), NegoceDonnees and NegoceDonnees.vu and NegoceDonnees.vu[l.id]
@@ -1230,7 +1253,7 @@ StaticPopupDialogs.NEGOCE_SURVEILLANCE = {
   end,
   EditBoxOnEscapePressed = function(box) box:GetParent():Hide() end,
 }
-local function menuSurveillance(l)
+function menuSurveillance(l)
   MenuUtil.CreateContextMenu(f, function(_, root)
     root:CreateTitle(ns.nomObjet(l.id))
     root:CreateButton(("Quantité (%d)..."):format(l.qte), function()
@@ -1245,20 +1268,10 @@ local function menuSurveillance(l)
       StaticPopup_Show("NEGOCE_SURVEILLANCE", "Prix fixé, en pièces d'or (vide : aucun) :", nil, { l = l, champ = "prix" })
     end)
     if l.prix then root:CreateButton("Sans prix fixé", function() l.prix = nil; rafraichir() end) end
+    root:CreateButton("Retirer", function() ns.retirerSurveillance(l) end)
   end)
 end
-local COLS_SURV = {
-  { key = "objet", title = "Objet", w = 160, extensible = true, asc = true, get = function(l) return ns.nomObjet(l.id) end,
-    icon = function(l) return C_Item.GetItemIconByID(l.id) or 134400 end },
-  { key = "pour", title = "Pour", w = 90, asc = true, get = function(l) return nomPerso(l.pour) end },
-  { key = "origine", title = "Origine", w = 84, asc = true, get = function(l) return l.projet or "à la main" end },
-  { key = "qte", title = "Qté", w = 34, align = "RIGHT", get = function(l) return l.qte end },
-  { key = "seuil", title = "Seuil", w = 62, align = "RIGHT", get = seuil, fmt = function(v) return v and lib.ArgentCourt(v) or "–" end,
-    tip = "Le prix fixé à la main (clic droit sur la ligne), sinon le premier quartile des plus bas sur 7 jours (Bourselourde) ; – : pas assez d'historique, toute annonce alerte." },
-  { key = "bouton", title = "", w = 170, button = etatSurveillance, click = function(l) acheter(ordreSoi(l)) end },
-  { key = "retirer", title = "", w = 64, button = function(l) return not l.projet and "Retirer" or nil end, click = function(l) ns.retirerSurveillance(l) end },
-}
-local function bulleSurveillance(l, tip)
+function bulleSurveillance(l, tip)
   tip:SetItemByID(l.id)
   tip:AddLine(" ")
   tip:AddLine(("Surveillé pour %s, %d voulu(s)%s."):format(nomPerso(l.pour), l.qte,
@@ -1268,7 +1281,7 @@ local function bulleSurveillance(l, tip)
   if raisons[o] then tip:AddLine(raisons[o], 1, 0.82, 0, true) end
   tip:AddLine("Achat pour soi : au Journal, jamais dans un lot.", 0.8, 0.8, 0.8)
   if l.projet then tip:AddLine(("Il manque au projet « %s » de Composants."):format(l.projet), 0.8, 0.8, 0.8, true)
-  else tip:AddLine("Clic droit : quantité, perso, prix fixé.", 0.8, 0.8, 0.8) end
+  else tip:AddLine("Clic droit : quantité, perso, prix fixé, retirer.", 0.8, 0.8, 0.8) end
 end
 
 local function construire()
@@ -1302,24 +1315,6 @@ local function construire()
   f.vendreVide:SetPoint("RIGHT", -30, 0)
   f.vendreVide:SetJustifyH("LEFT")
   f.vendreVide:SetText("Rien à vendre : ni lot en cours, ni objet du barème dans les sacs.")
-  f.vueSurv = CreateFrame("Frame", nil, f)
-  f.vueSurv:SetAllPoints()
-  f.surv, largeur = lib.Tableau(f.vueSurv, COLS_SURV, { store = NegoceDB.sort, name = "surveillance", sort = "objet",
-    bottom = 60, rowH = 22, tooltip = bulleSurveillance,
-    onClick = function(l, bouton)
-      if bouton == "RightButton" then if not l.projet then menuSurveillance(l) end else HandleModifiedItemClick(lienObjet(l.id)) end
-    end })
-  f:SetWidth(math.max(f:GetWidth(), largeur + 50))
-  f.survVide = f.vueSurv:CreateFontString(nil, "OVERLAY", "GameFontDisable")
-  f.survVide:SetPoint("TOPLEFT", 18, -66)
-  f.survVide:SetPoint("RIGHT", -30, 0)
-  f.survVide:SetJustifyH("LEFT")
-  f.survVide:SetText("Rien de surveillé : Alt + clic sur un objet (sacs, lien du chat, HV) pour l'ajouter.")
-  -- Les achats pour soi à envoyer à un autre perso (Courrier.lua, Negoce#88), sous le tableau, à part des lignes.
-  f.survEnvoi = f.vueSurv:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  f.survEnvoi:SetPoint("BOTTOMLEFT", 18, 12)
-  f.survEnvoi:SetPoint("RIGHT", -30, 0)
-  f.survEnvoi:SetJustifyH("LEFT")
   local function entete(texte, x, w, align)
     local t = f.vueAcheter:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     t:SetPoint("TOPLEFT", 14 + x, -36)
@@ -1330,10 +1325,10 @@ local function construire()
   end
   entete("Objet", 4, L_OBJET)
   entete("Qté", L_OBJET, L_QTE, "RIGHT")
-  entete("Prix max", L_OBJET + L_QTE, L_PRIX, "RIGHT")
+  entete("Prix", L_OBJET + L_QTE, L_PRIX, "RIGHT")
   f.defile = CreateFrame("ScrollFrame", nil, f.vueAcheter, "UIPanelScrollFrameTemplate")
   f.defile:SetPoint("TOPLEFT", 14, -54)
-  f.defile:SetPoint("BOTTOMRIGHT", -30, 40)
+  f.defile:SetPoint("BOTTOMRIGHT", -30, 56)
   f.contenu = CreateFrame("Frame", nil, f.defile)
   f.contenu:SetSize(1, 1)
   f.defile:SetScrollChild(f.contenu)
@@ -1344,8 +1339,18 @@ local function construire()
   f.vide:SetPoint("RIGHT", f.defile)
   f.vide:SetJustifyH("LEFT")
   f.vide:SetText("Pas d'ordre : rien sous le prix max du barème en ce moment.")
+  f.intertitre = f.contenu:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  f.intertitre:SetText("Pour soi (Surveillance)")
+  f.survVide = f.contenu:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  f.survVide:SetJustifyH("LEFT")
+  f.survVide:SetText("Rien de surveillé : Alt + clic sur un objet (sacs, lien du chat, HV) pour l'ajouter.")
+  -- Les achats pour soi à envoyer à un autre perso (Courrier.lua, Negoce#88), sous la liste.
+  f.survEnvoi = f.vueAcheter:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  f.survEnvoi:SetPoint("BOTTOMLEFT", 18, 38)
+  f.survEnvoi:SetPoint("RIGHT", -30, 0)
+  f.survEnvoi:SetJustifyH("LEFT")
   f.Tabs = {}
-  for i, texte in ipairs({ "Vendre", "Acheter", "Surveillance" }) do
+  for i, texte in ipairs({ "Vendre", "Acheter" }) do
     local t = CreateFrame("Button", nil, f, "PanelTabButtonTemplate")
     t:SetID(i)
     t:SetText(texte)
@@ -1362,7 +1367,7 @@ local function construire()
     f.Tabs[i] = t
   end
   f.Tabs[1]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2)
-  PanelTemplates_SetNumTabs(f, 3)
+  PanelTemplates_SetNumTabs(f, 2)
   f.compte = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   f.compte:SetPoint("LEFT", f, "BOTTOMLEFT", 12, 21)
   f.compte:SetPoint("RIGHT", -50, 0)
@@ -1372,8 +1377,8 @@ local function construire()
   f:SetScript("OnShow", rafraichir)
 end
 
--- Montrée à l'HV, sur tous les persos, collée à droite du cadre de l'HV : les trois onglets sur le perso de négoce, la
--- Surveillance seule ailleurs.
+-- Montrée à l'HV, sur tous les persos, collée à droite du cadre de l'HV : les deux onglets sur le perso de négoce,
+-- Acheter seul (la Surveillance seule) ailleurs.
 local function placer()
   if not hvOuverte then
     if f then f:Hide() end
@@ -1386,13 +1391,12 @@ local function placer()
   end
   local marchand = actif()
   f.Tabs[1]:SetShown(marchand)
-  f.Tabs[2]:SetShown(marchand)
-  f.Tabs[3]:ClearAllPoints()
-  if marchand then f.Tabs[3]:SetPoint("TOPLEFT", f.Tabs[2], "TOPRIGHT", 3, 0)
-  else f.Tabs[3]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2) end
+  f.Tabs[2]:ClearAllPoints()
+  if marchand then f.Tabs[2]:SetPoint("TOPLEFT", f.Tabs[1], "TOPRIGHT", 3, 0)
+  else f.Tabs[2]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2) end
   if f.SetTitle then f:SetTitle(marchand and "Mode marchand" or "Négoce") end
-  if not f:IsShown() then onglet(marchand and VENDRE or SURV); f:Show(); rechercher()
-  elseif not marchand then onglet(SURV) end
+  if not f:IsShown() then onglet(marchand and VENDRE or ACHETER); f:Show(); rechercher()
+  elseif not marchand then onglet(ACHETER) end
 end
 
 local case -- la case de la page Négoce des options, tenue à jour par /negoce marchand

@@ -66,7 +66,7 @@ function ns.surveiller(objet)
   if not id then return end
   if ns.surveille(id) then return print(("Négoce : %s est déjà surveillé."):format(ns.nomObjet(id))) end
   table.insert(ns.surveillance(), { id = id, qte = 1, pour = UnitGUID("player"), ajout = time() })
-  print(("Négoce : %s ajouté à la Surveillance (onglet Surveillance à l'HV)."):format(ns.nomObjet(id)))
+  print(("Négoce : %s ajouté à la Surveillance (onglet Acheter à l'HV)."):format(ns.nomObjet(id)))
   if ns.rafraichirMarchand then ns.rafraichirMarchand() end
   if ns.rechercher then ns.rechercher(id) end
 end

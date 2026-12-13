@@ -60,7 +60,7 @@ end
 -- Les lignes d'ordre montrées, dans l'ordre.
 local function lignes()
     local t = {}
-    for _, l in ipairs(NegoceMarchandFrame.lignes) do if l:IsShown() then t[#t + 1] = l end end
+    for _, l in ipairs(NegoceMarchandFrame.lignes) do if l:IsShown() and not l.ordre.soi then t[#t + 1] = l end end
     return t
 end
 local function bouton(id)
@@ -103,9 +103,10 @@ test("sans mode marchand, l'HV ouvre la fenêtre sur la Surveillance seule (#83)
     assertTrue(AuctionHouseFrame:IsShown(), "l'HV du jeu est ouverte")
     assertTrue(visible(), "la fenêtre, pour la Surveillance")
     local f = NegoceMarchandFrame
-    assertTrue(not f.Tabs[1]:IsShown() and not f.Tabs[2]:IsShown(), "ni Vendre ni Acheter")
-    assertTrue(f.Tabs[3]:IsShown(), "l'onglet Surveillance")
-    assertTrue(f.vueSurv:IsShown() and not f.vueVendre:IsShown() and not f.vueAcheter:IsShown())
+    assertTrue(not f.Tabs[1]:IsShown(), "pas Vendre")
+    assertTrue(f.Tabs[2]:IsShown() and f.Tabs[3] == nil, "Acheter seul (#138)")
+    assertTrue(f.vueAcheter:IsShown() and not f.vueVendre:IsShown())
+    assertTrue(not f.intertitre:IsShown() and not f.vide:IsShown(), "ni intertitre ni « pas d'ordre » : la Surveillance seule")
     assertTrue(not f.compte:IsShown(), "pas le compte de la séance")
     hv(false)
     assertTrue(not visible(), "fermée avec l'HV")
@@ -135,7 +136,7 @@ test("/negoce marchand : la fenêtre s'ouvre avec l'HV, à sa droite ; retapée,
     assertTrue(NegoceMarchandFrame.Tabs[1]:IsShown(), "le mode activé HV ouverte montre les lots")
     mode(false)
     assertTrue(not NegoceMarchandFrame.Tabs[1]:IsShown(), "le mode retiré HV ouverte les cache")
-    assertTrue(NegoceMarchandFrame.vueSurv:IsShown(), "et revient à la Surveillance")
+    assertTrue(NegoceMarchandFrame.vueAcheter:IsShown(), "et revient à Acheter, la Surveillance seule")
     hv(false)
 end)
 
@@ -1292,13 +1293,44 @@ end)
 
 ---------------------------------------------------------------------------------------------------
 -- La Surveillance (#83) : Alt+clic par le crochet du jeu, onglet sur tous les persos, lignes à la main.
+-- Les lignes de la Surveillance dans l'onglet Acheter (#138) : { item = la ligne surveillée, cells = { [4] = quantité,
+-- [5] = seuil, [6] = bouton }, nom, clicDroit(), bulle() }.
 local function survAffichees()
     local t = {}
-    for _, r in ipairs(NegoceMarchandFrame.surv.rows) do if r:IsShown() then t[#t + 1] = r end end
+    for _, l in ipairs(NegoceMarchandFrame.lignes) do
+        if l:IsShown() and l.ordre.soi then
+            t[#t + 1] = { item = l.ordre.ligne, cells = { [4] = l.qte, [5] = l.prix, [6] = l.bouton }, nom = l.nom, ligne = l,
+                GetTop = function() return l:GetTop() end,
+                clicDroit = function() l.objet:GetScript("OnClick")(l.objet, "RightButton") end,
+                bulle = function()
+                    l.objet:GetScript("OnEnter")(l.objet)
+                    local b = {}
+                    for i = 1, GameTooltip:NumLines() do b[#b + 1] = _G["GameTooltipTextLeft" .. i]:GetText() or "" end
+                    GameTooltip:Hide()
+                    return table.concat(b, "\n")
+                end }
+        end
+    end
     table.sort(t, function(a, b) return a:GetTop() > b:GetTop() end)
     return t
 end
 local function survLigne(id) for _, r in ipairs(survAffichees()) do if r.item.id == id then return r end end end
+-- Choisir une entrée du menu du clic droit d'une ligne (son générateur, joué sur une racine factice).
+local function menuChoisir(r, texte)
+    local gen
+    bouchon(MenuUtil, "CreateContextMenu", function(_, g) gen = g end)
+    r.clicDroit()
+    lever()
+    assertNotNil(gen, "un menu au clic droit")
+    local choix = {}
+    local racine = {}
+    function racine:CreateTitle() end
+    function racine:CreateButton(t, fn) choix[t] = fn; return racine end
+    function racine:CreateRadio() end
+    gen(nil, racine)
+    assertNotNil(choix[texte], texte)
+    choix[texte]()
+end
 local function lien(id) return ("|cffffffff|Hitem:%d::::::::::::::::|h[%d]|h|r"):format(id, id) end
 
 test("Surveillance : Alt+clic ajoute par le crochet, une fois ; rien sans Alt ni chez un marchand", function()
@@ -1344,7 +1376,7 @@ test("Surveillance : à l'HV hors perso de négoce, le moins cher sur le bouton,
         bouchon(C_Item, "GetItemMaxStackSizeByID", function() return 1 end)
         bouchon(_G, "GetMoney", function() return 1000000 end)
         hv(true)
-        assertTrue(NegoceMarchandFrame.vueSurv:IsShown(), "l'onglet Surveillance")
+        assertTrue(NegoceMarchandFrame.vueAcheter:IsShown(), "l'onglet Acheter, la Surveillance seule")
         assertEquals(C, requetes[1], "cherché par son id")
         assertEquals("|cff9d9d9dRecherche...|r", survLigne(C).cells[6]:GetText())
         reponseObjet(C, { { 870, 1, false, 77 }, { 950, 1 } })
@@ -1354,11 +1386,14 @@ test("Surveillance : à l'HV hors perso de négoce, le moins cher sur le bouton,
         reponseMarchandise(A, {})
         assertEquals("|cff9d9d9drien en vente|r", survLigne(A).cells[6]:GetText())
         local r = survLigne(C)
-        assertEquals("à la main", r.cells[3]:GetText())
         assertEquals("1", r.cells[4]:GetText())
-        assertEquals(AzerothCommune.Personnage().nom, r.cells[2]:GetText())
+        assertTrue(not r.nom:GetText():find("→", 1, true), "pour le perso connecté : pas de destinataire")
         -- le menu de la ligne (clic droit) s'ouvre ; ses saisies : quantité, prix fixé (po), vide = aucun
-        r:GetScript("OnMouseUp")(r, "RightButton")
+        local menus = 0
+        bouchon(MenuUtil, "CreateContextMenu", function() menus = menus + 1 end)
+        r.clicDroit()
+        lever()
+        assertEquals(1, menus, "le menu de la ligne")
         local l = r.item
         local function saisir(champ, texte)
             StaticPopup_Show("NEGOCE_SURVEILLANCE", "?", nil, { l = l, champ = champ })
@@ -1377,7 +1412,7 @@ test("Surveillance : à l'HV hors perso de négoce, le moins cher sur le bouton,
         saisir("prix", "")
         assertNil(l.prix)
         -- Retirer : la ligne part de la table du compte (NegoceDB, sauvegardée : elle survit au /reload)
-        survLigne(A).cells[7]:Click()
+        menuChoisir(survLigne(A), "Retirer")
         assertEquals(1, #NegoceDB.surveillance)
         assertEquals(C, NegoceDB.surveillance[1].id)
         assertNil(survLigne(A))
@@ -1409,16 +1444,14 @@ test("Surveillance : seuil effectif dans sa colonne ; avant la réponse de l'HV,
     assertTrue(ok, tostring(err))
 end)
 
-test("Surveillance : sur le perso de négoce, un onglet à part, sans le compte de la séance", function()
+test("Surveillance : sur le perso de négoce, dans l'onglet Acheter sous les ordres, sous un intertitre (#138)", function()
     mode(true)
     hv(true)
     local f = NegoceMarchandFrame
-    assertTrue(f.Tabs[1]:IsShown() and f.Tabs[2]:IsShown() and f.Tabs[3]:IsShown())
-    f.Tabs[3]:Click()
-    assertTrue(f.vueSurv:IsShown() and not f.vueVendre:IsShown() and not f.vueAcheter:IsShown())
-    assertTrue(not f.compte:IsShown())
+    assertTrue(f.Tabs[1]:IsShown() and f.Tabs[2]:IsShown() and f.Tabs[3] == nil, "deux onglets")
     f.Tabs[2]:Click()
-    assertTrue(f.compte:IsShown() and not f.vueSurv:IsShown())
+    assertTrue(f.vueAcheter:IsShown() and not f.vueVendre:IsShown())
+    assertTrue(f.compte:IsShown() and f.intertitre:IsShown(), "le compte de la séance, l'intertitre de la Surveillance")
     hv(false)
     mode(false)
 end)
@@ -1492,7 +1525,7 @@ test("achat pour soi, objet à l'unité : prix max = max(prix fixé, moins cher)
         local avant = C_AuctionHouse.PlaceBid -- avec le crochet du socle : l'achat confirmé passe par son rappel
         preparerAchat(("%d:5:900:1800"):format(C)) -- un ordre d'achat valable du même objet
         bouchon(C_AuctionHouse, "PlaceBid", function(id, montant) bids[#bids + 1] = { id, montant }; avant(id, montant) end)
-        NegoceMarchandFrame.Tabs[3]:Click()
+        NegoceMarchandFrame.Tabs[2]:Click()
         assertEquals(C, requetes[1])
         reponseObjet(C, { { 850, 1, false, 77 }, { 870, 1, false, 78 } })
         assertEquals("Acheter 1 à " .. P(850), survBouton(C):GetText(), "au-dessus du prix fixé : neutre, cliquable")
@@ -1535,7 +1568,7 @@ test("achat pour soi, marchandise : seuil calculé, devis contrôlé contre q ×
         -- les crochets du socle (le devis retenu, l'achat compté), sans les appels du simulateur derrière eux
         bouchon(C_AuctionHouse, "StartCommoditiesPurchase", function(id, q) starts[#starts + 1] = { id, q }; pcall(start, id, q) end)
         NegoceDonnees.seuil = { [E] = 100 } -- la copie posée par achats(), rendue par lever()
-        NegoceMarchandFrame.Tabs[3]:Click()
+        NegoceMarchandFrame.Tabs[2]:Click()
         reponseMarchandise(E, COURS)
         -- prix max = max(100, 90) : 4 à 90 et 3 à 100, pas les miennes ni celles à 120 ; sous le seuil : vert
         assertEquals("|cff40ff40Acheter 7 à ≤ " .. P(100) .. "|r", survBouton(E):GetText())
@@ -1564,7 +1597,7 @@ test("achat pour soi, marchandise : seuil calculé, devis contrôlé contre q ×
         assertEquals("10", ligne(E).qte:GetText(), "l'ordre d'achat n'a pas bougé")
         -- sans seuil : prix max = le moins cher du moment, neutre
         NegoceDonnees.seuil = nil
-        NegoceMarchandFrame.Tabs[3]:Click()
+        NegoceMarchandFrame.Tabs[2]:Click()
         pret()
         reponseMarchandise(E, { { 90, 4 }, { 120, 50 } })
         assertEquals("Acheter 3 à ≤ " .. P(90), survBouton(E):GetText())
@@ -1602,17 +1635,12 @@ test("lignes de projet : origine le projet, sans Retirer ni menu, l'achat ne la 
         assertEquals(3, #survAffichees(), "deux lignes de projet et la ligne à la main du même objet")
         local r = projet(C)
         assertNotNil(r, "la ligne de projet")
-        assertEquals("Épée de bronze", r.cells[3]:GetText(), "origine : le projet")
+        assertTrue(r.bulle():find("Épée de bronze", 1, true) ~= nil, "origine : le projet, dans la bulle")
         assertEquals("2", r.cells[4]:GetText())
-        assertEquals(AzerothCommune.Personnage().nom, r.cells[2]:GetText(), "pour le perso connecté")
-        assertTrue(not r.cells[7]:IsShown(), "pas de Retirer")
-        for _, x in ipairs(survAffichees()) do
-            if x.item.id == C and not x.item.projet then assertTrue(x.cells[7]:IsShown(), "la ligne à la main garde Retirer") end
-        end
         local menus = 0
         bouchon(MenuUtil, "CreateContextMenu", function() menus = menus + 1 end)
-        r:GetScript("OnMouseUp")(r, "RightButton")
-        assertEquals(0, menus, "pas de menu de modification")
+        r.clicDroit()
+        assertEquals(0, menus, "pas de menu : ni modification ni Retirer")
         local s = NegoceDB.surveillanceProjets
         assertEquals(2, #s, "la liste du moment, pour l'atelier")
         assertEquals("Épée de bronze", s[1].projet)

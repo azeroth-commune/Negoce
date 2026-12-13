@@ -73,7 +73,7 @@ _Avoid_: move, conseil
 Le perso, choisi par le joueur, qui tient la mise et les lots et fait toutes les ventes à l'HV (aujourd'hui Durgan) ; le Journal tourne sur tous les persos, le mode marchand seulement sur lui.
 
 **Mode marchand**:
-Ce que le Négoce montre seulement sur le perso de négoce : à l'HV, l'onglet Vendre (les lots en cours, puis ce qu'on a hors lot, mêmes colonnes) et l'onglet Acheter (les ordres d'achat du barème), un bouton par ligne qui la joue en un clic.
+Ce que le Négoce montre seulement sur le perso de négoce : à l'HV, l'onglet Vendre (les lots en cours, puis ce qu'on a hors lot, mêmes colonnes) et l'onglet Acheter (les ordres d'achat du barème, puis la réserve, puis la Surveillance), un bouton par ligne qui la joue en un clic. Hors perso de négoce, l'onglet Acheter ne montre que la Surveillance.
 _Avoid_: mode trader, mode acheteur
 
 **Plancher**:
@@ -91,6 +91,10 @@ _Avoid_: prix limite, prix d'achat
 **Barème**:
 Pour chaque marchandise, ce que le marché dit sur des jours et qui vaut pour tous les joueurs : prix max, revente visée, plafond, débit, étiage et crue, et les drapeaux (correctif, à l'unité, famille). Il bouge lentement et vieillit bien ; c'est le jeu qui le confronte au moins cher en vente, au moment même, pour reconnaître une affaire. Il ne sait rien d'un joueur : ni mise, ni lots, ni sacs.
 _Avoid_: candidats (une liste d'affaires est périmée avant d'arriver), règles
+
+**Réserve**:
+Les candidats suivants d'une séance, jusqu'à 5, que la mise (ou la famille, ou la place) ne couvre pas encore : montrés grisés sous les ordres, recherchés d'avance, jamais achetés. Ce qui est en vente se lit sur la recherche de la séance plutôt que sur le scan de l'ouverture : un ordre dont l'annonce est partie sort et libère la mise, et le premier de la réserve monte.
+_Avoid_: liste d'attente
 
 **Lot**:
 Les unités d'un objet achetées à l'HV pour l'ordre d'achat d'une séance : un objet et une séance font un lot, chaque achat confirmé en jeu le fait grossir, jusqu'à la quantité de l'ordre, et il garde la revente que l'ordre a fixée : jamais vendues au-dessous. Les données du jeu font foi : un clic dont l'achat ne passe pas n'en fait pas partie. Les ventes de cet objet qui suivent, à l'HV ou au marchand, le consomment (le plus ancien lot d'abord, jusqu'à sa quantité), comme ce qui en est repris ; tout parti, il est fermé. Son résultat : ce que rapportent ces ventes, moins l'achat et les dépôts. Seuls le résultat d'un lot et les apports font bouger la mise.
@@ -184,7 +188,7 @@ _Avoid_: réserve (le fond de roulement de Mécréant)
 ### La Surveillance
 
 **Surveillance**:
-Les objets que le joueur veut pour lui (équipement, composants), chacun pour un perso et en une quantité : ceux ajoutés à la main et ce qui reste à acheter pour les projets de Composants pas finis (leurs Besoins), chaque ligne disant d'où elle vient. Une seule pour le compte, visible à l'HV sur tous les persos ; rien à voir avec l'achat-revente.
+Les objets que le joueur veut pour lui (équipement, composants), chacun pour un perso et en une quantité : ceux ajoutés à la main et ce qui reste à acheter pour les projets de Composants pas finis (leurs Besoins), chaque ligne disant d'où elle vient (dans sa bulle). Une seule pour le compte, dans l'onglet Acheter à l'HV sur tous les persos, sous les ordres et la réserve du perso de négoce ; rien à voir avec l'achat-revente.
 _Avoid_: watchlist, sniper, liste de souhaits
 
 **Seuil**:
