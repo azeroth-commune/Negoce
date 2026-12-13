@@ -1043,6 +1043,25 @@ test("achat d'objet : « Objet introuvable » = annonce fantôme, écartée, le 
     assertTrue(ok, tostring(err))
 end)
 
+test("achat d'objet : sans réponse du jeu en 5 s, l'annonce est écartée et le bouton libéré (plus « Achat... » 60 s)", function()
+    local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
+        preparerAchat(("%d:1:900:4000"):format(C))
+        local plusTard
+        bouchon(C_Timer, "After", function(_, fn) plusTard = fn end)
+        reponseObjet(C, { { 450, 1, false, 4252 }, { 492, 1, false, 4253 } })
+        bouton(C):Click()
+        assertEquals(1, #bids)
+        plusTard() -- les 5 s
+        pret()
+        reponseObjet(C, { { 450, 1, false, 4252 }, { 492, 1, false, 4253 } })
+        assertEquals("Acheter 1 à " .. P(492) .. " (1 / 1)", bouton(C):GetText())
+        NegoceDB.fantomes = nil
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
 test("achat d'objet : HV fermée avant la réponse du jeu, l'achat est compté quand elle arrive", function()
     local ok, err = pcall(function()
         NegoceDonnees = nil -- rendu par finir()

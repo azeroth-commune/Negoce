@@ -954,6 +954,13 @@ local function abandonner(raison)
   rechercher(a.o.id, true)
   rafraichir()
 end
+-- Une annonce refusée (ou sans réponse) : retenue fantôme, plus comptée en vol, le bouton se libère, l'objet est relu.
+function ns.fantome(a, raison)
+  NegoceDB.fantomes = NegoceDB.fantomes or {}
+  for k, t in pairs(NegoceDB.fantomes) do if time() - t >= 86400 then NegoceDB.fantomes[k] = nil end end
+  NegoceDB.fantomes[a.auctionID], envoyes[a.auctionID] = time(), nil
+  abandonner(raison)
+end
 
 -- Le clic : un seul appel (règle « le joueur clique »). Objet à l'unité : PlaceBid, au prix d'achat immédiat.
 -- Marchandise, en deux clics comme le demande le jeu : StartCommoditiesPurchase, puis, au devis (COMMODITY_PRICE_UPDATED)
@@ -984,7 +991,7 @@ local function acheter(o)
     -- Annonce partie entre la recherche et le clic : le jeu ne répond rien, le bouton restait sur « Achat... ».
     -- Sans réponse en 5 s, il revient (une confirmation en retard est comptée quand même : envoyes).
     C_Timer.After(5, function()
-      if attente == a then abandonner("Pas de réponse du jeu : l'annonce est sans doute partie.") end
+      if attente == a then ns.fantome(a, "Pas de réponse du jeu : annonce écartée.") end
     end)
   end
   marche[o.id] = nil
@@ -1872,11 +1879,8 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
   elseif event == "UI_ERROR_MESSAGE" then
     -- « Objet introuvable. » après notre PlaceBid : une annonce fantôme ; retenue, le bouton se libère, l'objet est relu
     local a = attente
-    if a2 ~= ERR_ITEM_NOT_FOUND or not (a and a.auctionID) then return end
-    NegoceDB.fantomes = NegoceDB.fantomes or {}
-    for k, t in pairs(NegoceDB.fantomes) do if time() - t >= 86400 then NegoceDB.fantomes[k] = nil end end
-    NegoceDB.fantomes[a.auctionID], envoyes[a.auctionID] = time(), nil
-    return abandonner("Annonce fantôme (l'HV la montre mais ne la vend pas) : écartée.")
+    if not (a and a.auctionID) or (a1 ~= ERR_ITEM_NOT_FOUND and a2 ~= ERR_ITEM_NOT_FOUND) then return end
+    return ns.fantome(a, "Annonce fantôme (l'HV la montre mais ne la vend pas) : écartée.")
   elseif event == "COMMODITY_PRICE_UPDATED" then -- le devis : prix à l'unité, total
     local a = attente
     if not (a and a.marchandise and not a.confirme) then return end
