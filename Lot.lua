@@ -13,7 +13,7 @@
 --             annonces = { les annonces ouvertes, de la plus ancienne à la plus récente (Negoce#155) } }
 --   arrete  l'arrêté après ces opérations : Ledger.lua le passe sur les opérations qu'il va oublier et l'enregistre.
 --   Lot.rejouer, Lot.bilan, Lot.sessions : le compte à une suite d'instants, le bilan et le gain des sessions (onglet Bilan, Negoce#142).
---   Lot.ecarts et Lot.resynchroniser : les écarts et l'arrêté neuf de l'option Resynchroniser (Negoce#115, en fin de fichier).
+--   Lot.bascule : l'arrêté neuf de la bascule sur l'état réel (Negoce#159, en fin de fichier).
 --   Lot.releverAnnonces : les opérations que dit le relevé de mes annonces à l'HV (ventes, poses qu'on n'avait pas vues).
 -- L'annonce (glossaire, ADR 0008 de l'atelier, Negoce#155) : une mise_hv qui porte l'identifiant que le jeu lui donne (annonce)
 --   ouvre une annonce { annonce, id, who, reste, q0, unit, depot, t, terme, parts = { { cle du lot, n }, … }, hors } : ses unités
@@ -48,7 +48,7 @@ local ENVOI = 100000 -- seuil d'envoi du mis de côté au perso banque (10 po)
 local GARDE = 2 * 86400
 Lot.GARDE = GARDE
 
--- L'arrêté par défaut, tant que le joueur n'a pas resynchronisé (options du Négoce) : mise à zéro, rien de côté, aucun lot.
+-- L'arrêté par défaut, tant que la bascule n'a pas eu lieu (Lot.bascule) : mise à zéro, rien de côté, aucun lot.
 Lot.PREMIER = { mise = 0, cote = 0, envoye = 0 }
 
 local function copie(t)
@@ -398,29 +398,25 @@ function Lot.releverAnnonces(annonces, vues, maintenant, who, ignorees)
   return ops
 end
 
--- Les écarts (glossaire : Écart) : pour chaque objet des lots ouverts du perso who, ce qu'ils disent qu'il reste (lots) contre
--- ce qu'il a vraiment (possede : id → sacs + banque + courrier + annonces en cours) ; { { id, lots, a }, … }, par id.
--- ponytail: un objet sans lot ouvert n'est jamais un écart (ce qu'on a hors lot, récolte ou fabrication, est normal).
-function Lot.ecarts(lots, possede, who)
-  local reste, t = {}, {}
-  for _, l in ipairs(lots) do if l.reste > 0 and l.who == who then reste[l.id] = (reste[l.id] or 0) + l.reste end end
-  for id, n in pairs(reste) do
-    if (possede[id] or 0) ~= n then t[#t + 1] = { id = id, lots = n, a = possede[id] or 0 } end
-  end
-  table.sort(t, function(x, y) return x.id < y.id end)
-  return t
-end
-
--- Resynchroniser (glossaire) : l'arrêté neuf à l'instant t ; la mise relevée : l'or du perso (argent), plus ce qu'il a
--- (possede) au prix de valeur(id) (le moins cher du moment net de la part de l'HV, nil : 0), moins le mis de côté pas encore
--- envoyé (il est dans l'or), au cuivre inférieur ; mis de côté, envoyé et apports repris du compte. Ce qu'il a d'un objet qui
--- a un lot ouvert de who dans lots devient un lot de reprise (un par objet qui a une valeur, séance t) : coût = quantité ×
--- valeur, revente = revente(id) (celle du barème) sinon la valeur ; engagés comme tout lot, l'or seul reste disponible (vu en
--- jeu le 12/12). Le reste (jamais acheté pour le négoce : un plan gardé, la nourriture…) reste hors lot et hors mise (12/12).
-function Lot.resynchroniser(lots, compte, t, argent, possede, valeur, who, revente)
-  local ouverts = {}
+-- La bascule (glossaire : Resynchroniser ; Negoce#159, ADR 0008 de l'atelier) : l'arrêté neuf à l'instant t, pris une fois sur
+-- l'état réel du perso who. La mise relevée : son or (argent, lettres comprises) plus la valeur des lots de reprise, au cuivre
+-- inférieur ; le mis de côté pas encore envoyé est effacé (décidé le 12/12 : on repart de zéro), envoyé et apports repris du compte.
+--   enMain   { [id] = n } : ce qu'il a en main (sacs, banque, lettres), tous objets ; gardé tel quel dans l'arrêté comme stock de
+--            référence (stock[who], que Lot.calculer porte d'arrêté en arrêté sans y toucher : le constat de Negoce#157 partira de lui)
+--   annonces { [identifiant] = { id, q, terme } } : ses annonces au dernier relevé de l'HV ; une annonce dont le terme est passé
+--            n'est pas comptée (ses unités sont déjà en main, revenues, ou vendues)
+-- Ce qu'il a (en main + annonces en cours) d'un objet qui a un lot ouvert de who dans lots devient un lot de reprise (un par
+-- objet qui a une valeur, séance t) : coût = quantité × valeur(id) (le moins cher du moment net de la part de l'HV), revente =
+-- revente(id) (celle du barème) sinon la valeur ; engagés comme tout lot, l'or seul reste disponible (vu en jeu le 12/12). Le
+-- reste (jamais acheté pour le négoce : un plan gardé, la nourriture…) reste hors lot et hors mise. Les annonces en cours ne
+-- sont pas dans l'arrêté : le relevé suivant de l'HV les adopte (Lot.releverAnnonces) et les rattache aux lots de reprise.
+function Lot.bascule(lots, compte, t, argent, enMain, annonces, valeur, who, revente)
+  local ouverts, possede, stock = {}, {}, {}
   for _, l in ipairs(lots) do if l.reste > 0 and l.who == who then ouverts[l.id] = true end end
-  -- Le mis de côté pas encore envoyé est effacé (décidé le 12/12 : on repart de zéro, l'or présent est la mise libre).
+  for id, n in pairs(enMain) do possede[id], stock[id] = n, n end
+  for _, a in pairs(annonces or {}) do
+    if a.id and (a.terme or 0) > t then possede[a.id] = (possede[a.id] or 0) + (a.q or 0) end
+  end
   local mise, reprise = argent, {}
   for id, n in pairs(possede) do
     local v = ouverts[id] and valeur(id)
@@ -433,11 +429,11 @@ function Lot.resynchroniser(lots, compte, t, argent, possede, valeur, who, reven
   end
   table.sort(reprise, function(a, b) return a.id < b.id end)
   return { mise = math.floor(mise), cote = compte.envoye, envoye = compte.envoye, apport = compte.apport, dernier = t, apres = t,
-    lots = reprise, negoce = who }
+    lots = reprise, negoce = who, stock = { [who] = stock } }
 end
 
 -- L'or qui attend dans la boîte aux lettres (ventes de l'HV pas encore prises) : la somme des montants des lettres,
--- compté par Resynchroniser avec l'or du perso (12/12).
+-- compté par la bascule avec l'or du perso (12/12).
 function Lot.orDuCourrier(montants)
   local s = 0
   for _, m in ipairs(montants) do s = s + m end

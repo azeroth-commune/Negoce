@@ -196,9 +196,9 @@ local function scanOwned()
       vues[a.auctionID] = { q = n, id = id, unit = tonumber(a.buyoutAmount or a.bidAmount), terme = time() + (a.timeLeftSeconds or 0) }
     end
   end
-  -- Ce qui est vraiment en vente, par objet.
+  -- Ce qui est vraiment en vente, par objet (q), et le détail de chaque annonce (a : la bascule compte celles en cours, #159).
   NegoceDB.owned = NegoceDB.owned or {}
-  NegoceDB.owned[moi] = { t = time(), q = q }
+  NegoceDB.owned[moi] = { t = time(), q = q, a = vues }
   NegoceDB.ledger_sold = nil -- les lignes « vendu » déjà inscrites : plus tenues
   -- Une liste incomplète ferait prendre pour vendue une annonce pas encore chargée.
   if C_AuctionHouse.HasFullOwnedAuctionResults and not C_AuctionHouse.HasFullOwnedAuctionResults() then return end

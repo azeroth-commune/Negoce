@@ -1127,7 +1127,7 @@ ns.rafraichirMarchand = rafraichir
 -- Le compte de la mise (Lot.lua), en bas des onglets Vendre et Acheter : le même que celui de la séance d'origine.
 function ns.texteCompte(c)
   local a = lib.ArgentCourt
-  if not NegoceDB.arrete then return "|cffff4040Resynchronise d'abord (options du Négoce)|r" end
+  if not NegoceDB.arrete then return "|cffff4040Bascule à faire : ouvre la boîte aux lettres|r" end
   if c.mise <= 0 then return "|cffff4040Mise à zéro|r · de côté " .. a(c.cote) end
   return ("Dispo %s%s|r · engagé %s · mise %s · de côté %s"):format(c.disponible <= 0 and "|cffff4040" or "|cffffffff",
     a(c.disponible), a(c.engage), a(c.mise), a(c.cote))
@@ -1539,53 +1539,47 @@ function ns.basculerMarchand()
   placer()
 end
 
--- Ce que le perso connecté a vraiment, par objet : sacs, banque et courrier (lib.Inventaire), plus ses annonces en cours
--- (dernier relevé de l'onglet Ventes de l'HV, NegoceDB.owned).
-local function possede()
-  local q, vu = {}, NegoceDB.owned and NegoceDB.owned[UnitGUID("player")]
-  for id, o in pairs(lib.Inventaire()) do q[id] = o.sacs + o.banque + o.courrier end
-  for id, n in pairs(vu and vu.q or {}) do q[id] = (q[id] or 0) + n end
-  return q
-end
--- Les écarts du perso connecté (Lot.ecarts, Negoce#115).
-function ns.ecarts() return ns.Lot.ecarts((ns.calculerLots()), possede(), UnitGUID("player")) end
--- Resynchroniser (Negoce#115, glossaire) : l'arrêté neuf, sur le perso de négoce ; ce qu'il a compté au moins cher du dernier
--- scan net de la part de l'HV, comme un repris ; ce qui a un lot ouvert devient des lots de reprise, revente celle du barème.
--- Seulement boîte aux lettres ouverte : l'or relevé est celui des sacs plus celui de toutes les lettres (vu en jeu le 12/12 :
--- l'or des ventes de l'HV au courrier manquait à la mise).
+-- La bascule (Negoce#159, glossaire : Resynchroniser ; Lot.bascule) : l'arrêté neuf pris une fois, sans clic, sur ce que le perso
+-- de négoce a vraiment, à la boîte aux lettres ouverte (l'or des lettres compte, vu en jeu le 12/12) et après un relevé de l'HV
+-- (ses annonces, NegoceDB.owned). Ce qu'il a compté au moins cher du dernier scan net de la part de l'HV, comme un repris ;
+-- revente des lots de reprise : celle du barème. Ensuite le Journal se tient d'accord avec le jeu (ADR 0008 de l'atelier).
 local function boiteOuverte() return MailFrame and MailFrame:IsShown() and true or false end
 local function orCompte()
   local m = {}
   for i = 1, GetInboxNumItems() do m[i] = select(5, GetInboxHeaderInfo(i)) or 0 end
-  local courrier = ns.Lot.orDuCourrier(m)
-  return GetMoney() + courrier, courrier
+  return GetMoney() + ns.Lot.orDuCourrier(m)
 end
-function ns.resynchroniser()
-  if not boiteOuverte() then return print("Négoce : Resynchroniser se fait à la boîte aux lettres ouverte.") end
+local dit -- « passe à l'HV » : une fois par ouverture de la boîte
+function ns.basculer()
+  if NegoceDB.bascule or not (actif() and boiteOuverte()) then return end
+  local moi = UnitGUID("player")
+  local vu = NegoceDB.owned and NegoceDB.owned[moi]
+  if not (vu and vu.a) then -- pas de relevé de l'HV, ou un relevé d'avant qui n'a pas le détail des annonces
+    if not dit then dit = true; print("Négoce : passe à l'HV puis rouvre la boîte, pour la bascule.") end
+    return
+  end
+  local enMain = {}
+  for id, o in pairs(lib.Inventaire()) do
+    local n = o.sacs + o.banque + o.courrier
+    if n > 0 then enMain[id] = n end
+  end
   local lots, c = ns.calculerLots()
-  NegoceDB.arrete = ns.Lot.resynchroniser(lots, c, time(), (orCompte()), possede(), function(id)
+  NegoceDB.arrete = ns.Lot.bascule(lots, c, time(), orCompte(), enMain, vu.a, function(id)
     local x = lib.Cours(id)
     return x and x.min and math.floor(x.min * 0.95)
-  end, UnitGUID("player"), function(id) local l = (bareme())[id] return l and l.rv end)
-  print(("Négoce : resynchronisé, lots fermés ; mise relevée à %s, dont %d lot(s) de reprise."):format(
+  end, moi, function(id) local l = (bareme())[id] return l and l.rv end)
+  NegoceDB.bascule = time()
+  print(("Négoce : bascule faite sur ce que tu as vraiment ; mise relevée à %s, dont %d lot(s) de reprise."):format(
     lib.Argent(NegoceDB.arrete.mise), #NegoceDB.arrete.lots))
+  if ns.rafraichirMarchand then ns.rafraichirMarchand() end
 end
+-- Le courrier relevé d'abord (le socle, sur ce même évènement) : la bascule passe juste après.
+local boite = CreateFrame("Frame")
+boite:RegisterEvent("MAIL_INBOX_UPDATE")
+boite:SetScript("OnEvent", function() if not NegoceDB.bascule then C_Timer.After(0.5, ns.basculer) end end)
+if MailFrame then MailFrame:HookScript("OnHide", function() dit = nil end) end
 
--- Les réglages des options (champ reglages de lib.Regrouper, posés une fois à l'entrée en jeu) : la case du mode marchand, et
--- Resynchroniser, avec le nombre d'écarts sur le bouton (recompté à chaque affichage ; le détail dans sa bulle).
-local resync
-local function majResync()
-  if not actif() then resync:SetText("Resynchroniser : sur le perso de négoce"); return resync:Disable() end
-  if not boiteOuverte() then resync:SetText("Resynchroniser : à la boîte aux lettres"); return resync:Disable() end
-  local n = #ns.ecarts()
-  resync:SetText(("Resynchroniser (%d écart%s)"):format(n, n > 1 and "s" or ""))
-  resync:Enable()
-end
-StaticPopupDialogs.NEGOCE_RESYNCHRONISER = {
-  text = "Resynchroniser : les lots sont fermés, la mise est relevée (ton or, sacs et courrier : %s, plus ce que tu as au moins cher du moment) et ce que tu as devient des lots de reprise, engagés à ce prix.",
-  button1 = "Resynchroniser", button2 = CANCEL or "Annuler", timeout = 0, whileDead = true, hideOnEscape = true,
-  OnAccept = function() ns.resynchroniser(); majResync() end,
-}
+-- Le réglage des options (champ reglages de lib.Regrouper, posé une fois à l'entrée en jeu) : la case du mode marchand.
 function ns.reglagesMarchand(page, ancre)
   case = CreateFrame("CheckButton", "NegoceCaseMarchand", page, "UICheckButtonTemplate")
   case:SetSize(26, 26)
@@ -1596,34 +1590,8 @@ function ns.reglagesMarchand(page, ancre)
   case:SetChecked(actif())
   case:SetScript("OnClick", function(self)
     if (self:GetChecked() and true or false) ~= actif() then ns.basculerMarchand() end
-    majResync()
   end)
-  resync = CreateFrame("Button", "NegoceResynchroniser", page, "UIPanelButtonTemplate")
-  resync:SetSize(260, 24)
-  resync:SetPoint("TOPLEFT", case, "BOTTOMLEFT", 0, -10)
-  resync:SetScript("OnShow", majResync)
-  resync:SetScript("OnClick", function() StaticPopup_Show("NEGOCE_RESYNCHRONISER", lib.Argent((orCompte()))) end)
-  resync:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText("Écarts : ce que les lots disent qu'il reste / ce que tu as")
-    if actif() and boiteOuverte() then
-      local tout, courrier = orCompte()
-      GameTooltip:AddLine(("Or compté : %s (sacs %s + courrier %s)"):format(lib.Argent(tout), lib.Argent(tout - courrier),
-        lib.Argent(courrier)), 1, 1, 1)
-    end
-    for _, e in ipairs(actif() and ns.ecarts() or {}) do GameTooltip:AddLine(("%s : %d / %d"):format(ns.nomObjet(e.id), e.lots, e.a), 1, 1, 1) end
-    GameTooltip:Show()
-  end)
-  resync:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  majResync()
 end
--- Le bouton suit la boîte aux lettres (ouverte, fermée, lettres arrivées ou prises), s'il est affiché. Ouverte ou fermée :
--- par MailFrame lui-même (MAIL_SHOW / MAIL_CLOSED peuvent passer avant que la boîte change, le bouton restait périmé).
-local boite = CreateFrame("Frame")
-boite:RegisterEvent("MAIL_INBOX_UPDATE")
-boite:SetScript("OnEvent", function() if resync and resync:IsVisible() then majResync() end end)
-local function suivreBoite() if resync then majResync() end end
-if MailFrame then MailFrame:HookScript("OnShow", suivreBoite); MailFrame:HookScript("OnHide", suivreBoite) end
 
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED",

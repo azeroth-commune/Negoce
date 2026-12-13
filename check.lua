@@ -401,23 +401,22 @@ end
 print("Négoce : Lot.bilan et Lot.sessions OK")
 print("Négoce : arrêté, toute coupe = le Journal entier OK")
 
--- Écarts et Resynchroniser (#115) : les lots ouverts de Durgan contre ce qu'il a ; l'arrêté neuf ferme les lots, relève la
--- mise, et Lot.calculer repart de lui (le Journal d'avant ignoré, la suite comptée).
+-- La bascule (#159, d'abord Resynchroniser #115) : l'arrêté neuf ferme les lots, relève la mise, garde le stock de
+-- référence, et Lot.calculer repart de lui (le Journal d'avant ignoré, la suite comptée).
 do
   local J = { achat(100, A, 10, -500, 100), achat(200, B, 4, -400, 200), op("vente_hv", 300, A, 4, 400),
     achat(400, X, 2, -100, 400, { who = FAE }) }
   local lots, c = Lot.calculer({ mise = 10000, cote = 900, envoye = 300, apport = 50 }, J)
-  local e = Lot.ecarts(lots, { [A] = 6, [B] = 1, [5] = 20 }, DUR) -- A juste ; B : 4 dits, 1 vu ; 5 hors lot ; X : à Faelith
-  assert(#e == 1 and e[1].id == B and e[1].lots == 4 and e[1].a == 1, "un écart : B")
-  assert(#Lot.ecarts(lots, { [A] = 7, [B] = 4 }, DUR) == 1, "en avoir plus que les lots : un écart aussi")
-  assert(#Lot.ecarts(lots, { [A] = 6, [B] = 4 }, DUR) == 0, "rien d'écart")
-  -- 1 000 d'or, 6 A à 90 net, 1 B sans prix, 20 de l'objet 5 à 2 ; 600 de mis de côté pas encore envoyés : effacés (12/12).
+  -- 1 000 d'or ; en main : 4 A, 1 B sans prix, 20 de l'objet 5 à 2 ; en annonces : 2 A en cours, 3 A au terme passé (pas
+  -- comptés : déjà en main, revenus, ou vendus) ; 600 de mis de côté pas encore envoyés : effacés (12/12).
   local prix = { [A] = 90, [5] = 2 }
-  local arr = Lot.resynchroniser(lots, c, 500, 1000, { [A] = 6, [B] = 1, [5] = 20 }, function(id) return prix[id] end, DUR,
-    function(id) return id == A and 120 or nil end)
+  local main, ann = { [A] = 4, [B] = 1, [5] = 20 }, { [71] = { id = A, q = 2, terme = 900 }, [72] = { id = A, q = 3, terme = 499 } }
+  local arr = Lot.bascule(lots, c, 500, 1000, main, ann, function(id) return prix[id] end, DUR, function(id) return id == A and 120 or nil end)
   assert(arr.mise == 1000 + 540 and arr.cote == 300 and arr.envoye == 300 and arr.apport == 50, "mise relevée")
+  assert(arr.stock[DUR][A] == 4 and arr.stock[DUR][B] == 1 and arr.stock[DUR][5] == 20 and arr.stock[DUR] ~= main,
+    "le stock de référence : ce qu'il a en main, tous objets, sans les annonces")
   prix[5] = 1.9 * 0.95 -- le moins cher net de la part de l'HV : du cuivre pas entier
-  local a5 = Lot.resynchroniser({ { id = 5, reste = 1, who = DUR } }, c, 500, 1000, { [5] = 3 }, function(id) return prix[id] end, DUR)
+  local a5 = Lot.bascule({ { id = 5, reste = 1, who = DUR } }, c, 500, 1000, { [5] = 3 }, nil, function(id) return prix[id] end, DUR)
   assert(a5.mise == 1000 + 5 and a5.lots[1].cout == 5, "au cuivre inférieur")
   prix[5] = 2
   -- Ce qu'on a devient des lots de reprise (vu en jeu le 12/12 : compté hors lot, la mise disponible était gonflée) :
@@ -425,11 +424,23 @@ do
   -- est disponible. L'objet 5, tenu sans lot ouvert (jamais acheté pour le négoce, vu en jeu le 12/12) : ni lot ni mise.
   local l2, c2 = Lot.calculer(arr, J)
   assert(#l2 == 1 and l2[1].id == A and l2[1].reste == 6 and l2[1].cout == 540 and l2[1].revente == 120 and l2[1].who == DUR,
-    "les lots de reprise : coût au moins cher, revente du barème")
-  local a7 = Lot.resynchroniser({ { id = 5, reste = 1, who = DUR } }, c, 500, 1000, { [5] = 3 }, function(id) return prix[id] end, DUR)
+    "le lot de reprise : en main + annonces en cours, coût au moins cher, revente du barème")
+  local a7 = Lot.bascule({ { id = 5, reste = 1, who = DUR } }, c, 500, 1000, { [5] = 3 }, {}, function(id) return prix[id] end, DUR)
   assert(a7.lots[1].revente == 2, "sans revente au barème : ce prix")
   assert(c2.mise == arr.mise and c2.engage == 540 and c2.disponible == 1000 and c2.cote == 300, "engagé = le stock, disponible = l'or, plus de mis de côté en attente")
-  assert(#Lot.ecarts(l2, { [A] = 6, [B] = 1, [5] = 20 }, DUR) == 0, "plus d'écart : les lots disent ce qu'on a")
+  assert(#c2.annonces == 0, "les annonces en cours ne sont pas dans l'arrêté")
+  -- Le relevé suivant de l'HV adopte l'annonce en cours (#155) et la rattache au lot de reprise ; une baisse : une vente à ce lot.
+  local poses = Lot.releverAnnonces(c2.annonces, { [71] = { q = 2, id = A, unit = 150, terme = 900 } }, 600, DUR)
+  assert(#poses == 1 and poses[1].kind == "mise_hv" and poses[1].annonce == 71 and poses[1].qty == 2, "annonce adoptée au relevé")
+  poses[1].t = 600
+  local J2 = joindre(J, poses)
+  l2, c2 = Lot.calculer(arr, J2)
+  assert(#c2.annonces == 1 and c2.annonces[1].parts[1][1] == l2[1].cle and l2[1].enVente == 2, "rattachée au lot de reprise")
+  local ventes = Lot.releverAnnonces(c2.annonces, { [71] = { q = 1, id = A, unit = 150, terme = 900 } }, 700, DUR)
+  assert(#ventes == 1 and ventes[1].kind == "vente_hv" and ventes[1].qty == 1, "une baisse : une vente")
+  ventes[1].t = 700
+  l2 = Lot.calculer(arr, joindre(J2, ventes))
+  assert(l2[1].reste == 5 and l2[1].vendu == 1 and l2[1].enVente == 1, "vendue au lot de reprise")
   local suite = joindre(J, { op("vente_hv", 600, A, 6, 660), achat(650, A, 5, -250, 650), op("vente_hv", 700, A, 5, 450) })
   l2, c2 = Lot.calculer(arr, suite)
   assert(#l2 == 2 and l2[1].solde and l2[1].resultat == 120 and l2[2].solde and l2[2].resultat == 200
@@ -437,9 +448,13 @@ do
   local _, _, plie = Lot.calculer(arr, { J[1], J[2] }) -- le Journal qui oublie ses vieilles opérations : l'arrêté reste
   l2 = Lot.calculer(plie, { J[3], J[4] })
   assert(#l2 == 1 and plie.apres == 500 and plie.mise == arr.mise, "plié, l'arrêté neuf tient")
+  local _, _, plie2 = Lot.calculer(plie, suite) -- le stock de référence gardé d'arrêté en arrêté, sans y toucher
+  assert(plie.stock[DUR][A] == 4 and plie2.stock[DUR][A] == 4 and plie2.stock[DUR][5] == 20 and arr.stock[DUR][A] == 4,
+    "stock de référence gardé d'arrêté en arrêté")
+  assert(Lot.ecarts == nil and Lot.resynchroniser == nil, "Resynchroniser et les écarts retirés")
 end
 assert(Lot.orDuCourrier({}) == 0 and Lot.orDuCourrier({ 1200, 0, 350 }) == 1550, "l'or du courrier : la somme des lettres")
-print("Négoce : écarts et Resynchroniser OK")
+print("Négoce : bascule sur l'état réel OK")
 -- Ordres.lua (Negoce#113) : barème + scan + lots + mise + sacs → ordres d'achat classés ; on ne teste que ce qu'il rend.
 load("Ordres")
 do
@@ -1155,7 +1170,7 @@ do
   assert(txt:find("Dispo", 1, true) and txt:find("engagé", 1, true) and txt:find("de côté", 1, true), "le compte du mode marchand")
   assert(ns.texteCompte({ mise = -70, cote = 5, engage = 0, disponible = 0 }):find("Mise à zéro", 1, true), "mise à zéro")
   NegoceDB.ledger, NegoceDB.arrete, NegoceDB.journalMax = {}, nil, nil
-  assert(ns.texteCompte(select(2, ns.calculerLots())):find("Resynchronise d'abord", 1, true), "sans arrêté : resynchroniser")
+  assert(ns.texteCompte(select(2, ns.calculerLots())):find("Bascule à faire", 1, true), "sans arrêté : la bascule à faire")
 end
 print("Négoce : le Journal reporte dans l'arrêté ce qu'il oublie OK")
 
