@@ -1,6 +1,8 @@
--- Négoce, l'onglet Bilan du mode marchand (Negoce#142) : une petite partie du tableau de bord de l'atelier, en jeu. La courbe
--- de la mise, du disponible et du mis de côté sur 7 jours, rejouée par Lot.rejouer sur l'arrêté et le Journal (le jeu fait
--- foi) ; calculée à l'ouverture de l'onglet seulement. Construit et rafraîchi par Marchand.lua (troisième onglet).
+-- Négoce, l'onglet Bilan du mode marchand (Negoce#142) : une petite partie du tableau de bord de l'atelier, en jeu. En tête,
+-- le gain des sessions de 17 h à 17 h (Lot.sessions : la marche du bilan, le stock au cours de la coupure tiré du barème,
+-- c17 ; maintenant, au moins cher du scan) ; dessous, la courbe de la mise, du disponible et du mis de côté sur 7 jours. Tout
+-- est rejoué par Lot.rejouer sur l'arrêté et le Journal (le jeu fait foi), à l'ouverture de l'onglet seulement. Construit et
+-- rafraîchi par Marchand.lua (troisième onglet).
 local _, ns = ...
 local lib = AzerothCommune
 local Bilan = {}
@@ -13,6 +15,47 @@ local SERIES = { -- clé du compte, libellé, couleur
   { "cote", "Mis de côté", 0.45, 0.7, 1 },
 }
 
+local COUPURE, COUPURES = 17, 7 -- les mêmes que le barème (Bourselourde, cours_17h)
+
+-- Les COUPURES dernières coupures de 17 h à t ou avant (heure locale : le PC est à l'heure de Paris, comme le barème), de la
+-- plus ancienne à la plus récente.
+function Bilan.coupures(t)
+  local d = date("*t", t)
+  d.hour, d.min, d.sec = COUPURE, 0, 0
+  if time(d) > t then d.day = d.day - 1 end
+  local r = {}
+  for k = COUPURES - 1, 0, -1 do
+    local x = { year = d.year, month = d.month, day = d.day - k, hour = COUPURE, min = 0, sec = 0 }
+    r[#r + 1] = time(x)
+  end
+  return r
+end
+
+-- Le moins cher de id à l'instant t : maintenant, le scan ; à une coupure du barème, son c17 ; sinon nil (le prix payé).
+local function coursA(maintenant)
+  local b = NegoceDonnees and NegoceDonnees.bareme or {}
+  local rang = {}
+  if b.t then for k, c in ipairs(Bilan.coupures(b.t)) do rang[c] = k end end
+  return function(id, t)
+    if t == maintenant then local c = lib.Cours(id) return c and c.min end
+    local l, k = b[id], rang[t]
+    return l and l.c17 and k and l.c17[k] or nil
+  end
+end
+
+-- La phrase du gain : dernière session complète, moyenne des complètes, session en cours.
+function Bilan.phrase(sessions)
+  local a = lib.ArgentSigne
+  local n = #sessions - 1
+  if #sessions == 0 then return "Pas encore de coupure de 17 h depuis la dernière resynchronisation." end
+  local encours = "En cours depuis 17 h : " .. a(math.floor(sessions[#sessions].gain + 0.5)) .. "."
+  if n < 1 then return "Pas encore de session complète, de 17 h à 17 h. " .. encours end
+  local somme = 0
+  for i = 1, n do somme = somme + sessions[i].gain end
+  return ("Dernière session, de 17 h à 17 h : %s · moyenne %s sur %d. %s"):format(a(math.floor(sessions[n].gain + 0.5)),
+    a(math.floor(somme / n + 0.5)), n, encours)
+end
+
 -- Les points de la courbe : { { t, compte, lots }, … } depuis l'arrêté en vigueur, au plus 7 jours.
 function Bilan.points(maintenant)
   local instants = {}
@@ -22,8 +65,12 @@ function Bilan.points(maintenant)
 end
 
 function Bilan.construire(vue)
+  vue.phrase = vue:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  vue.phrase:SetPoint("TOPLEFT", 18, -38)
+  vue.phrase:SetPoint("RIGHT", -24, 0)
+  vue.phrase:SetJustifyH("LEFT")
   vue.graphe = CreateFrame("Frame", nil, vue)
-  vue.graphe:SetPoint("TOPLEFT", 70, -78)
+  vue.graphe:SetPoint("TOPLEFT", 70, -84)
   vue.graphe:SetPoint("BOTTOMRIGHT", -24, 64)
   local fond = vue.graphe:CreateTexture(nil, "BACKGROUND")
   fond:SetAllPoints()
@@ -69,6 +116,13 @@ end
 function Bilan.rafraichir(vue, maintenant)
   maintenant = maintenant or time()
   local pts = Bilan.points(maintenant)
+  local instants = {}
+  for _, c in ipairs(Bilan.coupures(maintenant)) do if c < maintenant then instants[#instants + 1] = c end end
+  instants[#instants + 1] = maintenant
+  local b = NegoceDonnees and NegoceDonnees.bareme
+  vue.sessions = ns.Lot.sessions(ns.Lot.rejouer(NegoceDB.arrete or ns.Lot.PREMIER, NegoceDB.ledger or {}, instants),
+    coursA(maintenant), b and b.regle and b.regle.cut)
+  vue.phrase:SetText(Bilan.phrase(vue.sessions))
   for _, l in ipairs(vue.lignes) do l:Hide() end
   for _, e in ipairs(vue.etiquettes) do e:Hide() end
   vue.points = pts

@@ -317,6 +317,23 @@ do
   end
 end
 print("Négoce : Lot.rejouer = Lot.calculer sur le Journal coupé OK")
+
+-- Lot.bilan et Lot.sessions (Negoce#142) : 10 achetés 500 (revente 100), vendus 6 à 570 net ; cours 80 à la 1re coupure,
+-- 120 (plafonné à la revente 100) à la 2e, inconnu à la 3e (le prix payé, 50).
+do
+  local J = { achat(1000, A, 10, -500, 1000), op("vente_hv", 2500, A, 6, 570) }
+  local pts = Lot.rejouer(DEPART, J, { 500, 1500, 3000, 4000 })
+  local cours = { [1500] = 80, [3000] = 120 }
+  local s = Lot.sessions(pts, function(_, t) return cours[t] end)
+  -- 500 : 10 000 ; 1500 : 10 000 − 500 + 10 × 80 × 0,95 = 10 260 ; 3000 : 10 000 − 500 + 570 + 4 × 100 × 0,95 = 10 450 ;
+  -- 4000 : 10 000 + 70 + 4 × 50 × 0,95 = 10 260
+  assert(#s == 3 and s[1].debut == 500 and s[1].fin == 1500, "trois sessions")
+  assert(proche(s[1].gain, 260) and proche(s[2].gain, 190) and proche(s[3].gain, -190), "gains " .. s[1].gain .. " " .. s[2].gain .. " " .. s[3].gain)
+  -- un lot soldé : son résultat est dans la mise (moitié de côté), plus de stock
+  local p2 = Lot.rejouer(DEPART, joindre(J, { op("vente_hv", 5000, A, 4, 380) }), { 6000 })
+  assert(proche(Lot.bilan(p2[1].compte, p2[1].lots, function() return 999 end), 10450), "soldé : 10 000 + 450")
+end
+print("Négoce : Lot.bilan et Lot.sessions OK")
 print("Négoce : arrêté, toute coupe = le Journal entier OK")
 
 -- Écarts et Resynchroniser (#115) : les lots ouverts de Durgan contre ce qu'il a ; l'arrêté neuf ferme les lots, relève la

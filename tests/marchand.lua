@@ -156,6 +156,13 @@ test("onglet Bilan (#142) : la courbe de la mise, du disponible et du mis de cô
     assertTrue(#pts >= 20 and #pts <= 26, "un point toutes les 3 h depuis l'arrêté : " .. #pts)
     assertEquals(pts[#pts].compte.mise, 104250) -- + la moitié du gain de 8 500
     assertTrue(not f.vueBilan.vide:IsShown() and f.vueBilan.lignes[1]:IsShown(), "les lignes tracées")
+    -- #144 : les sessions de 17 h à 17 h depuis l'arrêté (3 jours : 2 ou 3 complètes), puis celle en cours ; somme = le gain
+    -- depuis la première coupure (le stock au prix payé sans barème ni scan : 10 achetés à 20 pa, vendus 28 po 50 net)
+    local ss = f.vueBilan.sessions
+    assertTrue(#ss >= 3 and #ss <= 4, "sessions : " .. #ss)
+    assertEquals(ss[#ss].fin, f.vueBilan.points[#f.vueBilan.points].t)
+    local texte = f.vueBilan.phrase:GetText()
+    assertTrue(texte:find("Dernière session, de 17 h à 17 h", 1, true) ~= nil and texte:find("En cours depuis 17 h", 1, true) ~= nil, texte)
     hv(false)
     lever()
 end)
