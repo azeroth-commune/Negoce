@@ -661,9 +661,11 @@ end
 local function surReponse(id, m)
   m.t = GetTime()
   noterOffre(id, m)
-  for _, o in ipairs(aVendre()) do if o.id == id then marche[id] = m end end
-  -- tout objet du barème (Negoce#137) : un ordre sorti faute d'annonce sous son prix max peut revenir
-  if bareme()[id] or ns.voulu(id) then marche[id] = m end
+  -- tout objet du barème (Negoce#137) : un ordre sorti faute d'annonce sous son prix max peut revenir ; ce qu'on vend, des
+  -- lignes de Vendre déjà calculées (pas aVendre() : 26 ms à chaque réponse, scénario negoce-chrono-3 du 13/12)
+  local garder = bareme()[id] or ns.voulu(id)
+  for _, o in pairs(lotsVus) do if o.id == id then garder = true end end
+  if garder then marche[id] = m end
   if id == enCours then enCours = nil end
   rafraichir()
   pompe() -- la recherche suivante, sans attendre AUCTION_HOUSE_THROTTLED_SYSTEM_READY
@@ -1050,17 +1052,23 @@ function rafraichir()
     math.floor(age / 60) .. " min" or math.floor(age / 3600) .. " h") or "Acheter |cffff4040sans barème|r")
   if PanelTemplates_TabResize then PanelTemplates_TabResize(f.Tabs[2], 0) end
   t0 = chrono("onglet", t0)
-  local v = aVendre()
-  t0 = chrono("vendre : lots et hors lot", t0)
-  f.vendre:SetData(v)
-  t0 = chrono("vendre : tableau", t0)
-  f.vendreVide:SetShown(#v == 0)
+  -- Seul l'onglet affiché se recalcule (scénario negoce-chrono-3, 13/12 : Vendre coûtait 45 ms à chaque réponse de
+  -- recherche, onglet Acheter ouvert) ; changer d'onglet rafraîchit.
+  local surVendre, surAcheter = f.onglet == 1, f.onglet == 2
+  if surVendre then
+    local v = aVendre()
+    t0 = chrono("vendre : lots et hors lot", t0)
+    f.vendre:SetData(v)
+    t0 = chrono("vendre : tableau", t0)
+    f.vendreVide:SetShown(#v == 0)
+  end
   f.survEnvoi:SetText(ns.texteAEnvoyer() or "")
   local compte = select(2, ns.calculerLots())
   f.compte:SetText(ns.texteCompte(compte))
   t0 = chrono("compte", t0)
   local marchand = actif()
   local liste = {}
+  if not surAcheter then chrono("tout", debut) return end
   if marchand then
     for i, o in ipairs(achats()) do liste[i] = o end
     for _, o in ipairs(enReserve) do liste[#liste + 1] = o end -- grisée, sans achat (Negoce#137)
@@ -1421,8 +1429,10 @@ local function placer()
   else f.Tabs[2]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2) end
   if f.SetTitle then f:SetTitle(marchand and "Mode marchand" or "Négoce") end
   if not f:IsShown() then onglet(marchand and VENDRE or ACHETER); f:Show(); rechercher()
-  elseif not marchand then onglet(ACHETER)
-  elseif f.onglet == BILAN then onglet(BILAN) end
+  else
+    if not marchand then onglet(ACHETER) elseif f.onglet == BILAN then onglet(BILAN) end
+    rafraichir() -- seul l'onglet affiché est à jour
+  end
 end
 
 local case -- la case de la page Négoce des options, tenue à jour par /negoce marchand
