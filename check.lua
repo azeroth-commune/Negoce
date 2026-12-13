@@ -781,6 +781,16 @@ do
   assert(debut(cs(lg, 80, 1000 + 3600, nil, nil, true), "solder 10 à 80 pc : pour la place"))
   -- hors lot (vendre(), perso de négoce : tout s'écoule) : marchand 10, débit 100 par jour ; net 130 × 0,95 − 2 = 121,5
   local function hl(tient, actuel, b, enV) return C.horsLot({ tient = tient, enVente = enV or 0 }, { b = b, regle = R, actuel = actuel }) end
+  -- L'équipement (13/12) : au moins cher − 1 pc, jamais sous marchand + 15 % après part et dépôt ni sous la revente du
+  -- barème (Bourselourde#28) ; sinon au marchand.
+  local pmq = math.ceil((1.15 * 1000 + 0.2 * 1000) / 0.95 - 1e-9)
+  local hb = C.equipement({ tient = 2 }, { sell = 1000, regle = R, actuel = 5000 })
+  assert(hb.genre == "vendre" and hb.q == 2 and hb.plancher == pmq and hb.plafond == 15000, hb.texte)
+  assert(C.equipement({ tient = 1 }, { sell = 1000, regle = R, actuel = 1200 }).genre == "marchand", "l'HV ne rapporte pas assez")
+  assert(C.equipement({ tient = 1 }, { sell = 1000, regle = R }) == nil, "pas encore de moins cher : pas de conseil")
+  hb = C.equipement({ tient = 1 }, { b = { rv = 4000, pl = 9000 }, sell = 1000, regle = R, actuel = 3000 })
+  assert(hb.genre == "vendre" and hb.plancher == 4000 and hb.plafond == 9000, "jamais sous la revente du barème : " .. hb.texte)
+  assert(C.equipement({ tient = 1 }, { b = { rv = 1100 }, sell = 1000, regle = R, actuel = 3000 }).genre == "marchand", "revente sous le marchand")
   local b = { sell = 10, d = 100 }
   local v = hl(50, 130, b)
   assert(v.genre == "vendre" and v.q == 50 and v.plancher == 15, v.plancher) -- (1,15 × 10 + 2) / 0,95 = 14,2 → 15

@@ -225,28 +225,46 @@ ns.lotsAVendre = lots
 -- les outils de métier). Sans moins cher connu : pas encore de conseil, l'objet est recherché. Mêmes champs qu'un lot pour
 -- les colonnes (reste = ce qu'on tient, revente = le plancher) ; ni payé, ni âge, donc ni marge.
 local horsVus = {}
+-- L'équipement (armes, armures) non lié (13/12 : le matos reçu de Bélégar n'apparaissait pas) : vendu au moins cher du
+-- moment, jamais sous sa revente du barème (pour la vente seulement, Bourselourde#28) ni sous le marchand (Conseils.equipement).
+-- ponytail: armes et armures seulement ; d'autres objets hors barème (recettes, sacs) si le besoin se montre.
+local function equipementLibre(id, bag, slot)
+  local _, _, _, _, _, classe = C_Item.GetItemInfoInstant(id)
+  if classe ~= 2 and classe ~= 4 then return false end
+  return not (C_Item.IsBound and ItemLocation and C_Item.IsBound(ItemLocation:CreateFromBagAndSlot(bag, slot)))
+end
+local function prixMarchand(id) return select(11, C_Item.GetItemInfo(id)) or 0 end
 local function horsLot()
-  local enLot, t, n = {}, {}, {}
+  local enLot, t, n, hors = {}, {}, {}, {}
   for _, l in ipairs(lotsOuverts()) do enLot[l.id] = true end
   local b, regle = bareme()
   for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do
     for slot = 1, C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag) or 0 do
       local it = C_Container.GetContainerItemInfo(bag, slot)
       local id = it and it.itemID
-      if id and b[id] and not enLot[id] and not ns.Conseils.OUTILS[id] then n[id] = (n[id] or 0) + (it.stackCount or 1) end
+      if id and not enLot[id] and not ns.Conseils.OUTILS[id] then
+        if not it.isBound and equipementLibre(id, bag, slot) then
+          n[id], hors[id] = (n[id] or 0) + (it.stackCount or 1), true
+        elseif b[id] then n[id] = (n[id] or 0) + (it.stackCount or 1) end
+      end
     end
   end
   local ids = {}
   for id in pairs(n) do ids[#ids + 1] = id end
   table.sort(ids)
   for _, id in ipairs(ids) do
-    local actuel = moinsCher(id)
-    local c = actuel and ns.Conseils.horsLot({ tient = n[id], enVente = enVente(id) },
-      { b = b[id], regle = regle, actuel = actuel, now = time(), offre = offreDe(id) })
+    local actuel = hors[id] and marche[id] and marche[id].bas or not hors[id] and moinsCher(id)
+    local c
+    if hors[id] then
+      c = actuel and ns.Conseils.equipement({ tient = n[id] }, { b = b[id], sell = prixMarchand(id), regle = regle, actuel = actuel })
+    else
+      c = actuel and ns.Conseils.horsLot({ tient = n[id], enVente = enVente(id) },
+        { b = b[id], regle = regle, actuel = actuel, now = time(), offre = offreDe(id) })
+    end
     if c or not actuel then
       local o = horsVus[id] or { id = id }
       o.conseil, o.qte, o.reste = c, c and c.q or n[id], c and c.q or n[id]
-      o.plancher, o.plafond = c and c.plancher or b[id].sell or 1, c and c.plafond
+      o.plancher, o.plafond = c and c.plancher or b[id] and b[id].sell or prixMarchand(id) or 1, c and c.plafond
       o.lotReste, o.achete, o.revente = n[id], n[id], o.plancher
       horsVus[id], t[#t + 1] = o, o
     end
@@ -682,7 +700,7 @@ local function surReponse(id, m)
   noterOffre(id, m)
   -- tout objet du barème (Negoce#137) : un ordre sorti faute d'annonce sous son prix max peut revenir ; ce qu'on vend, des
   -- lignes de Vendre déjà calculées (pas aVendre() : 26 ms à chaque réponse, scénario negoce-chrono-3 du 13/12)
-  local garder = bareme()[id] or ns.voulu(id)
+  local garder = bareme()[id] or ns.voulu(id) or horsVus[id]
   for _, o in pairs(lotsVus) do if o.id == id then garder = true end end
   local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")] -- l'objet d'une de mes annonces (onglet Annonces, #173)
   for _, a in pairs(vu and vu.a or {}) do if a.id == id then garder = true end end
