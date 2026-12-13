@@ -381,6 +381,8 @@ local function monde(sac, marchandises, equipement)
     local function noter(mode) return function(cle) requetes[#requetes + 1] = cle.itemID; comment[cle.itemID], cles[cle.itemID] = mode, cle end end
     bouchon(C_AuctionHouse, "SendSearchQuery", noter("recherche"))
     bouchon(C_AuctionHouse, "SendSellSearchQuery", noter("vente"))
+    bouchon(C_AuctionHouse, "RefreshItemSearchResults", noter("rafraichi"))
+    bouchon(C_AuctionHouse, "RefreshCommoditySearchResults", function(id) noter("rafraichi")({ itemID = id }) end)
     liste = nil
     bouchon(C_AuctionHouse, "SearchForItemKeys", function(k) liste = {}; for _, c in ipairs(k) do liste[#liste + 1] = c.itemID end end)
     poses = {}
@@ -1029,14 +1031,16 @@ test("achat d'objet : « Objet introuvable » libère aussitôt le bouton, prix 
         NegoceDonnees = nil -- rendu par finir()
         assertType("string", ERR_ITEM_NOT_FOUND)
         preparerAchat(("%d:1:900:4000"):format(C))
-        reponseObjet(C, { { 870, 1, false, 77 } })
+        reponseObjet(C, { { 870, 1, false, 4242 } })
         bouton(C):Click()
         assertEquals(1, #bids)
         FireEvent("UI_ERROR_MESSAGE", 1, ERR_ITEM_NOT_FOUND)
         pret()
         assertEquals(C, requetes[#requetes], "recherché à nouveau")
-        reponseObjet(C, { { 880, 1, false, 78 } })
-        assertEquals("Acheter 1 à " .. P(880) .. " (1 / 1)", bouton(C):GetText(), "plus « Achat... » pendant 60 s")
+        assertEquals("rafraichi", comment[C], "demandé au serveur, pas la copie gardée par le client")
+        -- le client rend encore l'annonce morte (sa copie gardée) : elle n'est plus proposée
+        reponseObjet(C, { { 870, 1, false, 4242 }, { 880, 1, false, 78 } })
+        assertEquals("Acheter 1 à " .. P(880) .. " (1 / 1)", bouton(C):GetText(), "l'annonce morte écartée, plus « Achat... »")
         assertTrue(bouton(C):IsEnabled())
     end)
     finir()
