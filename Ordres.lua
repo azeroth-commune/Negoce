@@ -17,13 +17,15 @@
 --       enVente  { [id] = quantité } de nos annonces en cours (un tiers revient : retiré de la place),
 --       pile     function(id) → taille de pile (1 sans elle) }
 -- Rend les ordres classés { { id, qte (à acheter maintenant), pris (déjà acheté à la séance), prixMax, revente, cout, gain,
--- cases, fam, u, dr, sansPlace, reduit }, … } (ceux de la séance tout achetés au bout, qte = 0), et refus = { [id] = motif }.
+-- cases, fam, u, dr, sansPlace, reduit }, … } (ceux de la séance tout achetés au bout, qte = 0), refus = { [id] = motif },
+-- et la réserve (Negoce#137) : jusqu'à RESERVE candidats suivants, dans l'ordre, que la mise, la famille ou la place ne
+-- couvrent pas encore (même forme, reserve = true) ; ils montent quand un ordre tombe (plus rien sous son prix max).
 local _, ns = ...
 local Ordres = {}
 
 -- Constantes de la séance d'origine : part max de la mise par objet, plafond par objet, gain mini d'un ordre, part
 -- max de la mise par famille (lots compris), part du front, ordres montrés au plus.
-local PART, PLAFOND_OBJET, GAIN_MIN, FAMILLE, F_FRONT, TOP = 0.20, 200000, 2000, 0.40, 0.44, 25
+local PART, PLAFOND_OBJET, GAIN_MIN, FAMILLE, F_FRONT, TOP, RESERVE = 0.20, 200000, 2000, 0.40, 0.44, 25, 5
 Ordres.GAIN_MIN = GAIN_MIN
 
 -- La marge (gain / coût), pénalisée par un stock au-dessus de l'habituel et une longue couverture (rejeu du 04/12).
@@ -110,7 +112,7 @@ function Ordres.calculer(e)
   end
   -- Une famille n'engage pas plus de FAMILLE × la mise, lots en cours compris (ce qu'ils n'ont pas encore rendu) ; le total au
   -- prix max ne dépasse pas la mise disponible. L'ordre qui déborde est réduit, ceux d'après aussi.
-  local fam, total, ordres = {}, 0, {}
+  local fam, total, ordres, reserve = {}, 0, {}, {}
   for _, l in ipairs(e.lots or {}) do
     local f = b[l.id] and b[l.id].fam
     if f and l.reste > 0 then fam[f] = (fam[f] or 0) + math.max(0, l.cout + (l.depots or 0) - (l.ventes or 0)) end
@@ -120,15 +122,17 @@ function Ordres.calculer(e)
     if c.fam then libre = math.min(libre, FAMILLE * e.mise - (fam[c.fam] or 0)) end
     local q = math.min(c.qte, math.floor(libre / c.prixMax))
     if q < c.qte and q >= 1 then reduire(c, q) end
-    if q < 1 or (c.gain < GAIN_MIN and c.pris == 0) then refus[c.id] = "trop réduit (place, famille ou mise)"
-    elseif #ordres < TOP then
+    if q < 1 or (c.gain < GAIN_MIN and c.pris == 0) or #ordres >= TOP then
+      refus[c.id] = "trop réduit (place, famille ou mise)"
+      if #reserve < RESERVE then c.reserve, reserve[#reserve + 1] = true, c end
+    else
       ordres[#ordres + 1], total = c, total + c.prixMax * c.qte
       if c.fam then fam[c.fam] = (fam[c.fam] or 0) + c.prixMax * c.qte end
     end
   end
   trier(faits, function(o) return -o.id end)
   for _, o in ipairs(faits) do ordres[#ordres + 1] = o end
-  return ordres, refus
+  return ordres, refus, reserve
 end
 
 if ns then ns.Ordres = Ordres end

@@ -113,7 +113,26 @@ local function libres()
   end
   return n
 end
-local scan = setmetatable({}, { __index = function(_, id) return lib.Cours(id) end })
+-- Ce qui est en vente (Negoce#137) : la réponse de la recherche de la séance l'emporte sur le scan complet du socle (pris à
+-- l'ouverture de l'HV) : une annonce partie avant le clic libère la mise au candidat suivant. Le moins cher et les paliers
+-- de la réponse, hors nos annonces ; la quantité en vente du scan reste pour l'afflux et le stock (celle d'une marchandise
+-- n'est lue que sur les résultats chargés : une borne basse).
+local scan = setmetatable({}, { __index = function(_, id)
+  local c, m = lib.Cours(id), marche[id]
+  if not m then return c end
+  local tiers, qty = {}, 0
+  for _, x in ipairs(m.annonces) do
+    local q = m.marchandise and x.q - (x.miens or 0) or (not x.aMoi and x.q or 0)
+    if q > 0 then
+      local d = tiers[#tiers]
+      if d and d.price == x.prix then d.qty = d.qty + q else tiers[#tiers + 1] = { price = x.prix, qty = q } end
+      qty = qty + q
+    end
+  end
+  if not tiers[1] then return nil end
+  return { min = tiers[1].price, qty = c and c.qty or qty, tiers = tiers }
+end })
+local enReserve = {} -- la réserve du dernier calcul (Negoce#137), mêmes objets Lua d'une fois à l'autre
 function achats()
   if cache then return cache end
   local p, b = perso(), NegoceDonnees and NegoceDonnees.bareme
@@ -125,15 +144,19 @@ function achats()
   end
   local pre = p.seance .. ":"
   for k, q in pairs(comptes) do if k:sub(1, #pre) == pre then deja[tonumber(k:sub(#pre + 1))] = q end end
-  local t = {}
-  for i, x in ipairs((ns.Ordres.calculer{ bareme = b, scan = scan, lots = mes, seance = p.seance, comptes = deja,
-    mise = math.max(0, compte.mise), disponible = compte.disponible, libres = libres(), enVente = enV, pile = pile })) do
+  local t, ordres, _, reserve = {}, ns.Ordres.calculer{ bareme = b, scan = scan, lots = mes, seance = p.seance, comptes = deja,
+    mise = math.max(0, compte.mise), disponible = compte.disponible, libres = libres(), enVente = enV, pile = pile }
+  local function vu(x)
     local o = ordresVus[x.id] or {}
-    o.sansPlace, o.reduit = nil, nil
+    o.sansPlace, o.reduit, o.reserve = nil, nil, nil
     for k, v in pairs(x) do o[k] = v end
     o.reste, o.qte = x.qte, x.qte + x.pris
-    ordresVus[x.id], t[i] = o, o
+    ordresVus[x.id] = o
+    return o
   end
+  for i, x in ipairs(ordres) do t[i] = vu(x) end
+  enReserve = {}
+  for i, x in ipairs(reserve) do enReserve[i] = vu(x) end
   cache = t
   return t
 end
@@ -360,6 +383,7 @@ local function rechercher(id, devant)
     -- Les achats en tête de file (vu le 11/12 : 3 achats derrière 40 recherches de Surveillance et de projets, « Recherche... »
     -- pendant que les annonces bon marché partent), dans leur ordre.
     local a = achats()
+    for i = #enReserve, 1, -1 do rechercher(enReserve[i].id, true) end -- la réserve, prête à monter (Negoce#137)
     for i = #a, 1, -1 do if aAcheter(a[i].id) then rechercher(a[i].id, true) end end
     return
   end
@@ -638,8 +662,8 @@ local function surReponse(id, m)
   m.t = GetTime()
   noterOffre(id, m)
   for _, o in ipairs(aVendre()) do if o.id == id then marche[id] = m end end
-  for _, o in ipairs(achats()) do if o.id == id then marche[id] = m end end
-  if ns.voulu(id) then marche[id] = m end
+  -- tout objet du barème (Negoce#137) : un ordre sorti faute d'annonce sous son prix max peut revenir
+  if bareme()[id] or ns.voulu(id) then marche[id] = m end
   if id == enCours then enCours = nil end
   rafraichir()
   pompe() -- la recherche suivante, sans attendre AUCTION_HOUSE_THROTTLED_SYSTEM_READY
@@ -887,6 +911,7 @@ end
 -- Le reste baisse quand le jeu confirme l'achat (AUCTION_HOUSE_PURCHASE_COMPLETED, COMMODITY_PURCHASE_SUCCEEDED), puis
 -- l'objet est recherché aussitôt ; une erreur libère le bouton et relance la recherche.
 local function acheter(o)
+  if o.reserve then return end
   local _, d, suite = etatAchat(o)
   if not d or (attente and not suite) then return end
   if suite then -- le devis est là : confirmer, s'il vaut encore
@@ -946,6 +971,7 @@ local function bulleObjet(self)
     GameTooltip:AddLine(("Revente %s%s (figés au premier achat)."):format(lib.Argent(o.revente),
       o.reste > 0 and (", gain estimé " .. lib.Argent(o.gain)) or ""), 1, 1, 1, true)
     local notes = {}
+    if o.reserve then notes[#notes + 1] = "en réserve : la mise (ou la famille, ou la place) ne le couvre pas encore ; il monte si un ordre tombe" end
     if o.sansPlace then notes[#notes + 1] = "plus de place dans les sacs : attendrait au courrier" end
     if o.reduit then notes[#notes + 1] = "réduit (place, famille ou mise)" end
     if o.dr == "nd" then notes[#notes + 1] = "débit non démontré : une pile au plus" end
@@ -1017,7 +1043,9 @@ function rafraichir()
   f.compte:SetText(ns.texteCompte(compte))
   f.vide:SetText(compte.disponible <= 0 and "Pas d'ordre : la mise disponible est à zéro (tout est engagé ou mis de côté)."
     or "Pas d'ordre : rien sous le prix max du barème en ce moment.")
-  local liste = achats()
+  local liste = {}
+  for i, o in ipairs(achats()) do liste[i] = o end
+  for _, o in ipairs(enReserve) do liste[#liste + 1] = o end -- grisée, sans achat (Negoce#137)
   for k, o in ipairs(liste) do
     local l = f.lignes[k] or nouvelleLigne()
     f.lignes[k] = l
@@ -1031,6 +1059,8 @@ function rafraichir()
     l.qte:SetText(o.reste == o.qte and tostring(o.qte) or ("%d / %d"):format(o.reste, o.qte))
     l.prix:SetText(lib.ArgentCourt(o.prixMax))
     local texte, d, suite = etatAchat(o)
+    if o.reserve then texte, d = GRIS:format("en réserve"), nil end
+    l.nom:SetTextColor(o.reserve and 0.6 or 1, o.reserve and 0.6 or 1, o.reserve and 0.6 or 1)
     l.bouton:SetText(texte)
     l.bouton:SetEnabled(d ~= nil and (not attente or suite))
     l:Show()
