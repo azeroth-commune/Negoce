@@ -167,6 +167,26 @@ test("onglet Bilan (#142) : la courbe de la mise, du disponible et du mis de cô
     lever()
 end)
 
+test("onglet Bilan : sans coupure de 17 h depuis la resynchronisation, la session en cours part d'elle", function()
+    mode(true)
+    local t, moi = time(), UnitGUID("player")
+    bouchon(NegoceDB, "arrete", { mise = 100000, cote = 0, envoye = 0, dernier = t - 60, apres = t - 60, lots = {
+        { cle = "2589:1", id = 2589, seance = t - 60, who = moi, achete = 10, reste = 10, cout = 20000, depots = 0, ventes = 0,
+          vendu = 0, retours = 0, revente = 3000, t0 = t - 60 } } })
+    bouchon(NegoceDB, "ledger", { { kind = "vente_hv", t = t - 30, id = 2589, qty = 10, money = 28500, who = moi, unit = 3000 } })
+    hv(true)
+    local f = NegoceMarchandFrame
+    f.Tabs[3]:Click()
+    local ss = f.vueBilan.sessions
+    assertEquals(#ss, 1)
+    assertEquals(ss[1].debut, t - 60)
+    assertEquals(ss[1].gain, 9500) -- vendu 28 500 contre un stock compté à son prix payé net de la part de l'HV (19 000)
+    local texte = f.vueBilan.phrase:GetText()
+    assertTrue(texte:find("(resynchro)", 1, true) ~= nil and texte:find("Dernière session", 1, true) == nil, texte)
+    hv(false)
+    lever()
+end)
+
 test("la case des options règle le même mode", function()
     mode(false)
     assertNotNil(NegoceCaseMarchand, "case sur la page Négoce des options")
