@@ -1103,15 +1103,17 @@ function ns.texteCompte(c)
     a(c.disponible), a(c.engage), a(c.mise), a(c.cote))
 end
 
--- Les onglets (Negoce#129, #138) : 1 = Vendre, 2 = Acheter (seul hors perso de négoce, la Surveillance seule).
--- Le compte de la mise est celui de la séance : pas hors perso de négoce.
-local VENDRE, ACHETER = 1, 2
+-- Les onglets (Negoce#129, #138, #142) : 1 = Vendre, 2 = Acheter (seul hors perso de négoce, la Surveillance seule),
+-- 3 = Bilan (Bilan.lua). Le compte de la mise est celui de la séance : pas hors perso de négoce.
+local VENDRE, ACHETER, BILAN = 1, 2, 3
 local function onglet(i)
   f.onglet = i
   PanelTemplates_SetTab(f, i)
   f.vueVendre:SetShown(i == VENDRE)
   f.vueAcheter:SetShown(i == ACHETER)
+  f.vueBilan:SetShown(i == BILAN)
   f.compte:SetShown(actif())
+  if i == BILAN then ns.Bilan.rafraichir(f.vueBilan) end
 end
 
 -- Le tableau de l'onglet Vendre (Negoce#57, #129) : de quoi décider de vendre, trié par en-tête (écart décroissant par
@@ -1290,6 +1292,9 @@ local function construire()
   f.vueVendre:SetAllPoints()
   f.vueAcheter = CreateFrame("Frame", nil, f)
   f.vueAcheter:SetAllPoints()
+  f.vueBilan = CreateFrame("Frame", nil, f)
+  f.vueBilan:SetAllPoints()
+  ns.Bilan.construire(f.vueBilan)
   local largeur
   f.vendre, largeur = lib.Tableau(f.vueVendre, COLS_VENDRE, { store = NegoceDB.sort, name = "marchand_lots", sort = "ecart",
     bottom = 40, rowH = 22, tooltip = bulleVente,
@@ -1350,7 +1355,7 @@ local function construire()
   f.survEnvoi:SetPoint("RIGHT", -30, 0)
   f.survEnvoi:SetJustifyH("LEFT")
   f.Tabs = {}
-  for i, texte in ipairs({ "Vendre", "Acheter" }) do
+  for i, texte in ipairs({ "Vendre", "Acheter", "Bilan" }) do
     local t = CreateFrame("Button", nil, f, "PanelTabButtonTemplate")
     t:SetID(i)
     t:SetText(texte)
@@ -1367,7 +1372,7 @@ local function construire()
     f.Tabs[i] = t
   end
   f.Tabs[1]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2)
-  PanelTemplates_SetNumTabs(f, 2)
+  PanelTemplates_SetNumTabs(f, 3)
   f.compte = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   f.compte:SetPoint("LEFT", f, "BOTTOMLEFT", 12, 21)
   f.compte:SetPoint("RIGHT", -50, 0)
@@ -1391,12 +1396,14 @@ local function placer()
   end
   local marchand = actif()
   f.Tabs[1]:SetShown(marchand)
+  f.Tabs[3]:SetShown(marchand)
   f.Tabs[2]:ClearAllPoints()
   if marchand then f.Tabs[2]:SetPoint("TOPLEFT", f.Tabs[1], "TOPRIGHT", 3, 0)
   else f.Tabs[2]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2) end
   if f.SetTitle then f:SetTitle(marchand and "Mode marchand" or "Négoce") end
   if not f:IsShown() then onglet(marchand and VENDRE or ACHETER); f:Show(); rechercher()
-  elseif not marchand then onglet(ACHETER) end
+  elseif not marchand then onglet(ACHETER)
+  elseif f.onglet == BILAN then onglet(BILAN) end
 end
 
 local case -- la case de la page Négoce des options, tenue à jour par /negoce marchand

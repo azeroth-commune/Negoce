@@ -296,7 +296,27 @@ do
   assert(#arrete.lots == 1 and arrete.lots[1].reste == 6, "l'arrêté porte le lot ouvert")
   local l3, c3 = Lot.calculer(arrete, { op("vente_hv", 300, A, 6, 600) })
   assert(#l3 == 1 and l3[1].solde and l3[1].resultat == 500 and c3.mise == 10250 and c3.cote == 250, "soldé après l'arrêté")
+  -- Lot.rejouer (onglet Bilan, Negoce#142) : à chaque instant, le même compte et les mêmes lots que Lot.calculer sur le Journal
+-- coupé à cet instant (le repris à rejouer de l'arrêté, à 850, n'y entre qu'à partir de là) ; rien avant l'arrêté.
+do
+  local instants = { 50, 120, 450, 820, 870, 955, 1000, 1000 + Lot.GARDE + 60, 2000000000 }
+  local r = Lot.rejouer(depart, J, instants)
+  assert(#r == #instants, "un point par instant")
+  for k, t in ipairs(instants) do
+    local coupe = {}
+    for _, e in ipairs(J) do if e.t <= t then coupe[#coupe + 1] = e end end
+    local d = { mise = depart.mise, cote = depart.cote, envoye = 0, rejouer = {} }
+    for _, o in ipairs(depart.rejouer) do if o.t <= t then d.rejouer[#d.rejouer + 1] = o end end
+    local lots, c = Lot.calculer(d, coupe)
+    assert(r[k].t == t, "instant " .. t)
+    pareil(r[k].compte, c, "rejouer à " .. t .. " : compte")
+    pareil(r[k].lots, lots, "rejouer à " .. t .. " : lots")
+  end
+  local p = Lot.rejouer({ mise = 5, cote = 0, envoye = 0, apres = 500, dernier = 500 }, { op("vente_hv", 600, X, 1, 10) }, { 100, 400, 700 })
+  assert(#p == 1 and p[1].t == 700 and p[1].compte.mise == 5, "pas de point avant l'arrêté")
+  end
 end
+print("Négoce : Lot.rejouer = Lot.calculer sur le Journal coupé OK")
 print("Négoce : arrêté, toute coupe = le Journal entier OK")
 
 -- Écarts et Resynchroniser (#115) : les lots ouverts de Durgan contre ce qu'il a ; l'arrêté neuf ferme les lots, relève la
