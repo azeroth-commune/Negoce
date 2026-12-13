@@ -31,6 +31,13 @@ function Bilan.coupures(t)
   return r
 end
 
+-- Le début de la session en cours (glossaire : Session) : la dernière coupure de 17 h, ou la resynchronisation si elle est
+-- plus récente (onglet Annonces, Negoce#175).
+function Bilan.debutSession(maintenant)
+  local c, arrete = Bilan.coupures(maintenant), NegoceDB.arrete or ns.Lot.PREMIER
+  return math.max(c[#c], arrete.apres or arrete.dernier or 0)
+end
+
 -- Le moins cher de id à l'instant t : maintenant, le scan ; à une coupure du barème, son c17 ; sinon nil (le prix payé).
 local function coursA(maintenant)
   local b = NegoceDonnees and NegoceDonnees.bareme or {}
