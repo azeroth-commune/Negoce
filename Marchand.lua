@@ -340,17 +340,6 @@ local function cleDe(loc)
   return cle, info and info.isEquipment
 end
 
--- Une recherche déjà faite pour cette clé : le client rend sa copie gardée sans demander au serveur (13/12 : même prix
--- relu aussitôt, « Objet introuvable » au clic suivant). Comme le bouton Rafraîchir de l'HV du jeu : Refresh*SearchResults.
-local function chercher(cle)
-  local C = C_AuctionHouse
-  if C.RefreshCommoditySearchResults and (C.GetNumCommoditySearchResults(cle.itemID) or 0) > 0 then
-    return C.RefreshCommoditySearchResults(cle.itemID)
-  end
-  if C.RefreshItemSearchResults and (C.GetNumItemSearchResults(cle) or 0) > 0 then return C.RefreshItemSearchResults(cle) end
-  C.SendSearchQuery(cle, TRI, true)
-end
-
 local function envoyer(id)
   if id == LISTE then return montrerListe() end
   local _, loc = sacs(id)
@@ -363,18 +352,18 @@ local function envoyer(id)
     for _, a in pairs(vu and vu.a or {}) do if a.id == id then enLot = true end end
     if not (aAcheter(id) or enLot or ns.voulu(id)) then return false end
     -- ponytail: clé par id (niveau d'objet 0) : un équipement peut ne rien rendre ; sa clé complète si ça se voit en jeu.
-    chercher(C_AuctionHouse.MakeItemKey(id))
+    C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), TRI, true)
     return true
   end
   if C_AuctionHouse.GetItemCommodityStatus(loc) == Enum.ItemCommodityStatus.Commodity then
-    chercher(C_AuctionHouse.MakeItemKey(id))
+    C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), TRI, true)
     return true
   end
   local cle, equipement = cleDe(loc)
   if equipement then
     C_AuctionHouse.SendSellSearchQuery(cle, TRI, true)
   else
-    chercher(cle or C_AuctionHouse.MakeItemKey(id))
+    C_AuctionHouse.SendSearchQuery(cle or C_AuctionHouse.MakeItemKey(id), TRI, true)
   end
   return true
 end
@@ -739,7 +728,6 @@ local function lireMarchandise(id)
   table.sort(annonces, parPrix)
   return { bas = bas, aMoi = aMoi, marchandise = true, annonces = annonces }
 end
-local morts = {} -- auctionID → true : « Objet introuvable » au PlaceBid, l'annonce n'existe plus côté serveur
 local function lireObjet(cle)
   local bas, aMoi, annonces = nil, nil, {}
   for i = 1, C_AuctionHouse.GetNumItemSearchResults(cle) or 0 do
@@ -748,8 +736,6 @@ local function lireObjet(cle)
     -- lus 2 pa 31 le 28/11, même constat dans Mastercraft/Prices.lua). Sans buyoutAmount (enchère seule) : pas pour nous.
     local prix = r and r.buyoutAmount
     if prix and (not bas or prix < bas) then bas, aMoi = prix, r.containsOwnerItem end
-    -- une annonce morte (« Objet introuvable » au clic) n'est plus proposée, même si le client la rend encore (comme TSM)
-    if prix and morts[r.auctionID] then prix = nil end
     if prix then annonces[#annonces + 1] = { prix = prix, q = r.quantity or 1, aMoi = r.containsOwnerItem, auctionID = r.auctionID } end
   end
   table.sort(annonces, parPrix)
@@ -1891,7 +1877,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     -- les recettes). Le jeu n'envoie rien d'autre : sans ça le bouton restait « Achat... » 5 s, puis 60 s (achat en vol).
     local a = attente
     if a2 ~= ERR_ITEM_NOT_FOUND or not (a and a.auctionID) then return end
-    envoyes[a.auctionID], morts[a.auctionID] = nil, true
+    envoyes[a.auctionID] = nil
     return abandonner("Annonce déjà partie : prix relu.")
   elseif event == "COMMODITY_PRICE_UPDATED" then -- le devis : prix à l'unité, total
     local a = attente
