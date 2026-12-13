@@ -126,9 +126,9 @@ test("/negoce marchand : la fenêtre s'ouvre avec l'HV, à sa droite ; retapée,
     assertTrue(visible(), "ouverte avec l'HV")
     assertEquals(math.floor(AuctionHouseFrame:GetRight() + 0.5), math.floor(NegoceMarchandFrame:GetLeft() + 0.5) - 4)
     local arrete = NegoceDB.arrete
-    NegoceDB.arrete = nil -- un nouveau joueur : pas encore resynchronisé
+    NegoceDB.arrete = nil -- un nouveau joueur : la bascule pas encore faite
     FireEvent("BAG_UPDATE_DELAYED")
-    assertTrue(NegoceMarchandFrame.compte:GetText():find("Resynchronise d'abord", 1, true) ~= nil, "sans arrêté : resynchroniser")
+    assertTrue(NegoceMarchandFrame.compte:GetText():find("Bascule à faire", 1, true) ~= nil, "sans arrêté : la bascule à faire")
     NegoceDB.arrete = { mise = 10000, cote = 0, envoye = 0 }
     FireEvent("BAG_UPDATE_DELAYED")
     assertTrue(NegoceMarchandFrame.compte:IsShown() and NegoceMarchandFrame.compte:GetText():find("Dispo", 1, true) ~= nil, "le compte de la mise")
@@ -206,42 +206,49 @@ test("la case des options règle le même mode", function()
     assertTrue(not NegoceCaseMarchand:GetChecked(), "/negoce marchand décoche la case")
 end)
 
-test("Resynchroniser (#115) : les écarts sur le bouton des options ; un clic, l'arrêté neuf, plus de lot", function()
-    mode(false)
-    MailFrame:Hide()
-    NegoceCaseMarchand:Click() -- la case met le bouton à jour
-    assertEquals("Resynchroniser : à la boîte aux lettres", NegoceResynchroniser:GetText())
-    assertTrue(not NegoceResynchroniser:IsEnabled(), "boîte fermée : grisé")
-    -- À la boîte aux lettres : l'or des deux lettres compte (vu en jeu le 12/12 : il manquait à la mise).
-    local lettres = { 1200, 350 }
-    bouchon(_G, "GetInboxNumItems", function() return #lettres end)
-    bouchon(_G, "GetInboxHeaderInfo", function(i) return nil, nil, "Hôtel des ventes", "Enchère réussie", lettres[i], 0, 29, 0 end)
-    bouchon(_G, "GetMoney", function() return 5000 end)
-    MailFrame:Show(); FireEvent("MAIL_SHOW")
-    assertNotNil(NegoceResynchroniser, "bouton sur la page Négoce des options")
-    local moi, avant, arrete = UnitGUID("player"), NegoceDB.ledger, NegoceDB.arrete
-    -- un lot ouvert de 5 que le perso n'a pas : un écart
-    NegoceDB.ledger = { { t = time() - 60, who = moi, kind = "achat_hv", id = 2589, qty = 5, money = -50, revente = 20, seance = 1 } }
-    NegoceDB.arrete = { mise = 1000, cote = 0, envoye = 0 }
-    NegoceCaseMarchand:Click(); NegoceCaseMarchand:Click()
-    assertEquals("Resynchroniser (1 écart)", NegoceResynchroniser:GetText())
-    local d = dits(function()
-        NegoceResynchroniser:Click()
-        local p = StaticPopup_FindVisible("NEGOCE_RESYNCHRONISER")
-        assertNotNil(p, "confirmation")
-        StaticPopup_OnClick(p, 1)
+test("Bascule (#159) : seule, à la boîte ouverte après un relevé de l'HV, une fois ; plus de Resynchroniser aux options", function()
+    assertTrue(NegoceResynchroniser == nil and StaticPopupDialogs.NEGOCE_RESYNCHRONISER == nil, "options sans Resynchroniser ni écarts")
+    local moi = UnitGUID("player")
+    local avant, arrete, faite, owned = NegoceDB.ledger, NegoceDB.arrete, NegoceDB.bascule, NegoceDB.owned
+    local ok, err = pcall(function()
+        mode(true)
+        -- un lot ouvert de 5 ; en vrai : 3 au courrier, 2 en annonce en cours, 4 dans une annonce au terme passé (pas comptés)
+        NegoceDB.ledger = { { t = time() - 60, who = moi, kind = "achat_hv", id = 2589, qty = 5, money = -50, revente = 20, seance = 1 } }
+        NegoceDB.arrete, NegoceDB.bascule, NegoceDB.owned = { mise = 1000, cote = 0, envoye = 0 }, nil, nil
+        AC.remplir{ cours = { [2589] = { min = 100, qty = 40 } } }
+        local lettres, plusTard = { 1200, 350 }, nil
+        bouchon(_G, "GetInboxNumItems", function() return #lettres end)
+        -- la première lettre porte les 3 objets : le socle relève le courrier sur MAIL_INBOX_UPDATE, avant la bascule
+        bouchon(_G, "GetInboxHeaderInfo", function(i) return nil, nil, "Hôtel des ventes", "Enchère réussie", lettres[i], 0, 29, i == 1 and 1 or 0 end)
+        bouchon(_G, "GetInboxItemLink", function(i, a) return i == 1 and a == 1 and "|cffffffff|Hitem:2589::::::::1:::::|h[Étoffe de lin]|h|r" or nil end)
+        bouchon(_G, "GetInboxItem", function(i, a) if i == 1 and a == 1 then return "Étoffe de lin", 2589, nil, 3 end end)
+        bouchon(_G, "GetMoney", function() return 5000 end)
+        bouchon(C_Timer, "After", function(_, fn) plusTard = fn end)
+        local function boite() plusTard = nil; FireEvent("MAIL_INBOX_UPDATE"); return dits(function() if plusTard then plusTard() end end) end
+        MailFrame:Show()
+        local d = boite()
+        assertTrue(d:find("passe à l'HV", 1, true) ~= nil and NegoceDB.bascule == nil, "sans relevé de l'HV : pas de bascule, un message : " .. d)
+        assertEquals("", boite(), "le message une fois par ouverture")
+        NegoceDB.owned = { [moi] = { t = time(), q = { [2589] = 6 }, a = {
+            [71] = { id = 2589, q = 2, unit = 150, terme = time() + 3600 }, [72] = { id = 2589, q = 4, unit = 150, terme = time() - 10 } } } }
+        d = boite()
+        assertTrue(d:find("bascule faite", 1, true) ~= nil, d)
+        local a = NegoceDB.arrete
+        assertNotNil(NegoceDB.bascule, "notée faite")
+        assertEquals(1, #a.lots, "un lot de reprise")
+        assertEquals(5, a.lots[1].reste, "en main (3) + annonce en cours (2), sans l'annonce au terme passé")
+        assertEquals(5000 + 1200 + 350 + a.lots[1].cout, a.mise, "mise = or + lettres + lots de reprise")
+        assertEquals(3, a.stock[moi][2589], "stock de référence : ce qu'il a en main")
+        NegoceDB.arrete = { mise = 1, cote = 0, envoye = 0 }
+        assertEquals("", boite(), "une seule fois")
+        assertEquals(1, NegoceDB.arrete.mise, "l'arrêté n'est pas repris")
+        MailFrame:Hide()
     end)
-    assertTrue(d:find("resynchronisé", 1, true) ~= nil, d)
-    assertNotNil(NegoceDB.arrete.apres, "arrêté neuf")
-    local stock = 0
-    for _, l in ipairs(NegoceDB.arrete.lots) do stock = stock + l.cout end
-    assertEquals(5000 + 1200 + 350 + stock, NegoceDB.arrete.mise, "mise = or + lettres + stock repris")
-    assertEquals("Resynchroniser (0 écart)", NegoceResynchroniser:GetText())
-    MailFrame:Hide()
-    assertEquals("Resynchroniser : à la boîte aux lettres", NegoceResynchroniser:GetText(), "boîte fermée : le bouton suit")
-    NegoceDB.ledger, NegoceDB.arrete = avant, arrete
+    NegoceDB.ledger, NegoceDB.arrete, NegoceDB.bascule, NegoceDB.owned = avant, arrete, faite, owned
     lever()
+    AC.remplir{}
     mode(false)
+    if not ok then error(err, 0) end
 end)
 
 test("achat : l'objet se comporte comme un objet du jeu, le bouton est grisé", function()
