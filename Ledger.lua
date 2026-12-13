@@ -190,6 +190,13 @@ end
 local annulees = {} -- { [identifiant] = true } : annulées dans cette session, que la liste peut encore montrer
 local function scanOwned()
   local moi, q, vues, enRoute, vendues = UnitGUID("player"), {}, {}, 0, {}
+  -- Les annulées des 3 derniers jours, lues au Journal : le jeu peut lister une annonce annulée bien après (vu le 13/12 :
+  -- la Broigne en écailles annulée à 20:13, récupérée au courrier, encore dans la liste à 20:16 et après le /reload).
+  for i = #NegoceDB.ledger, 1, -1 do
+    local e = NegoceDB.ledger[i]
+    if e.t < time() - 3 * 86400 then break end
+    if e.kind == "retour_hv" and e.cause == "annule" and e.annonce then annulees[e.annonce] = true end
+  end
   for i = 1, C_AuctionHouse.GetNumOwnedAuctions() do
     local a = C_AuctionHouse.GetOwnedAuctionInfo(i)
     local id = a and a.itemKey and a.itemKey.itemID
