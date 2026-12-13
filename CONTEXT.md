@@ -107,7 +107,11 @@ _Avoid_: gardé, autoconsommation
 Ce que le mode marchand montre des lots pas encore tout vendus : pour chacun, ce qui reste à vendre, sa revente et son conseil (vendre, mettre en vente à la revente, garder, solder, au marchand), tiré en jeu du barème et du moins cher, et un bouton qui le joue pour ce qui est dans les sacs ; garder et au marchand s'écrivent sur le bouton, sans clic.
 
 **Annonce**:
-Une mise en vente à l'HV : une quantité d'un objet, à un prix, posée à un instant ; elle a sa propre place dans la file, donc sa propre attente. Ce qu'on a d'un objet, c'est ses annonces en cours plus ce qui reste dans les sacs, quelle qu'en soit l'origine (lot, fabrication, récolte).
+Une mise en vente à l'HV : une quantité d'un objet, à un prix, posée à un instant ; elle a sa propre place dans la file, donc sa propre attente. Ce qu'on a d'un objet, c'est ses annonces en cours plus ce qui reste dans les sacs, quelle qu'en soit l'origine (lot, fabrication, récolte). Le jeu lui donne un identifiant : elle est rattachée à son lot à la pose et suivie jusqu'à son sort (vendue, en une ou plusieurs fois, ou revenue).
+
+**À lire au courrier**:
+Les unités d'une annonce qui n'est plus à l'HV et dont la boîte aux lettres n'a pas encore dit le sort (vendues ou revenues) : ni à vendre, ni perdues. Le Négoce ne suppose pas, il attend la boîte.
+_Avoid_: fantôme, disparu
 
 **Place**:
 Les cases de sac du perso de négoce où poser du stock : c'est elle qui borne une séance, puisque tout achat et toute mise en vente passent par les sacs. La banque n'en fait pas partie : un tampon pour ce qui est déjà acheté et attend son heure, jamais une raison d'acheter.
@@ -176,10 +180,21 @@ L'état de la mise à un instant passé : mise, mis de côté, or déjà envoyé
 _Avoid_: snapshot, checkpoint
 
 **Écart**:
-Un objet dont les lots disent qu'il en reste plus ou moins que ce que le perso de négoce a vraiment (sacs, banque, courrier, annonces en cours) : le signe que le Journal a raté ou mal noté quelque chose.
+Une différence entre ce que le Journal dit qu'un perso a (objets, or) et ce que le jeu montre. Le jeu a raison : l'écart ne reste pas, il devient un constat.
+
+**Nature**:
+La sorte d'une opération du Journal ; leur liste est finie, et chacune a sa règle : ce qu'elle fait aux objets, à l'or et aux lots. L'état d'un perso (ce qu'il a de chaque objet, son or) se recalcule en rejouant les opérations, et se vérifie contre le jeu.
+_Avoid_: type, kind (à l'écrit)
+
+**Constat**:
+L'opération que le Négoce inscrit lui-même quand le jeu contredit le Journal : apparu, sorti, or en plus ou en moins. La dernière nature, celle de tout ce qu'on n'a pas vu (butin, récolte, objet utilisé ou détruit). Il ne crée jamais de valeur : ce qui apparaît entre à coût nul, hors lot ; ce qui sort d'un lot sans cause connue est une perte du lot. Un constat d'or sur le perso de négoce est un apport ou un retrait, jamais un résultat de lot. Son total par perso et par jour mesure la divergence : sur le perso de négoce il doit tendre vers zéro, et quand il monte il désigne la nature manquante ou la capture ratée.
+_Avoid_: correction, ajustement, régularisation
 
 **Resynchroniser**:
-Prendre un arrêté neuf, décidé par le joueur dans les options du Négoce (où s'affichent les écarts), à la boîte aux lettres ouverte, l'or des lettres compte : les lots sont fermés, la mise est relevée (l'or des sacs et des lettres, plus la valeur des lots de reprise) : ce qu'on a d'un objet qui a un lot ouvert devient un lot de reprise, un par objet, au moins cher du moment net de la part de l'HV (revente : celle du barème, sinon ce prix) ; engagés comme tout lot, seul l'or reste disponible. Ce qu'on a sans lot ouvert (jamais acheté pour le négoce : un plan gardé, la nourriture, le minerai…) reste hors lot et n'entre pas dans la mise. Le mis de côté pas encore envoyé est effacé : on repart de zéro. On ne corrige jamais un lot à la main.
+Prendre un arrêté neuf sur ce que le perso de négoce a vraiment, une seule fois : au passage au Journal vérifié, pour partir d'un état juste. Ensuite le constat tient le Journal d'accord avec le jeu, en continu ; on ne corrige jamais un lot à la main.
+
+**Égalité de la mise**:
+Ce qui est toujours vrai sur le perso de négoce, et se vérifie : son or (bourse et courrier) = la mise, moins ce que les lots ouverts ont coûté et pas encore rendu, plus le mis de côté pas encore envoyé. Tout or qui entre ou sort hors lot la respecte : une entrée est un apport ; une sortie prend sur le mis de côté en attente, puis sur la mise (un retrait).
 
 **Mis de côté**:
 L'autre moitié de chaque gain réalisé, retirée du jeu pour de bon. Un envoi d'or du perso de négoce à un de mes persos qui dépasse le mis de côté en attente (pas encore envoyé) est un retrait : l'excès baisse la mise, comme un apport négatif.
