@@ -1949,3 +1949,57 @@ test("Boîte lue (#156, #157) : l'annonce finie est à lire, la boîte tranche e
     finir()
     if not ok then error(err, 0) end
 end)
+
+test("Or vérifié (#158) : à la boîte ouverte, l'or du jeu contre l'or rejoué, un constat d'or une fois ; pas avec une vente de moins d'une heure", function()
+    local moi = UnitGUID("player")
+    local avant, arrete, faite, owned = NegoceDB.ledger, NegoceDB.arrete, NegoceDB.bascule, NegoceDB.owned
+    local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
+        local t0 = time() - 10000
+        local function depart(journal)
+            NegoceDB.ledger, NegoceDB.bascule, NegoceDB.owned = journal, t0, nil
+            NegoceDB.arrete = { mise = 1000, cote = 0, envoye = 0, apport = 0, dernier = t0, apres = t0, negoce = moi,
+                stock = { [moi] = {} }, argent = { [moi] = 1000 }, lots = {} }
+        end
+        local function dOr()
+            local r = {}
+            for _, e in ipairs(NegoceDB.ledger) do if e.kind == "constat" and not e.id then r[#r + 1] = e end end
+            return r
+        end
+        mode(true)
+        monde({}, {})
+        -- La bourse a 900, une lettre porte 50 : 950 en tout, 50 de moins que l'or rejoué (une réparation)
+        local plusTard
+        bouchon(_G, "GetMoney", function() return 900 end)
+        bouchon(_G, "GetInboxNumItems", function() return 1, 1 end)
+        bouchon(_G, "GetInboxHeaderInfo", function() return nil, nil, "Hôtel des ventes", "Vente réussie", 50, 0, 29, 0 end)
+        bouchon(_G, "GetInboxItemLink", function() return nil end)
+        bouchon(_G, "GetInboxItem", function() return nil end)
+        bouchon(_G, "GetInboxInvoiceInfo", function() return nil end)
+        bouchon(C_Timer, "After", function(_, fn) plusTard = fn end)
+        local function boite() plusTard = nil; FireEvent("MAIL_INBOX_UPDATE"); if plusTard then plusTard() end end
+        -- une vente de moins d'une heure : son or n'est pas encore au courrier, rien n'est vérifié
+        depart({ { t = time() - 600, who = moi, kind = "vente_hv", id = A, qty = 1, money = 95, annonce = 7, src = "releve" } })
+        MailFrame:Show()
+        boite()
+        assertEquals(0, #dOr(), "une vente de moins d'une heure : pas de constat d'or")
+        MailFrame:Hide()
+        -- sans vente récente : un constat d'or de la différence, un retrait de la mise
+        depart({})
+        MailFrame:Show()
+        boite()
+        local c = dOr()
+        assertEquals(1, #c, "un constat d'or")
+        assertEquals(-50, c[1].money, "l'or du jeu (bourse + lettres) moins l'or rejoué")
+        boite()
+        assertEquals(1, #dOr(), "une fois par ouverture")
+        MailFrame:Hide(); MailFrame:Show()
+        boite()
+        assertEquals(1, #dOr(), "rouverte : l'or rejoué égale l'or du jeu, plus de constat")
+        MailFrame:Hide()
+    end)
+    NegoceDB.ledger, NegoceDB.arrete, NegoceDB.bascule, NegoceDB.owned = avant, arrete, faite, owned
+    AC.remplir{}
+    finir()
+    if not ok then error(err, 0) end
+end)

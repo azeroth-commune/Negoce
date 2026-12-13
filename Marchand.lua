@@ -1597,6 +1597,19 @@ function ns.lireLaBoite()
     o.kind, o.id, o.qty, o.money, o.who = nil, nil, nil, nil, nil
     ns.ledgerLog(kind, id, qty, money, o)
   end
+  -- L'or (Negoce#158, glossaire : Constat, Égalité de la mise) : la bourse et les lettres contre l'or rejoué ; la différence est un
+  -- constat d'or (apport ou retrait). Pas tant qu'une vente a moins de 65 min : son or met une heure à arriver au courrier.
+  -- ponytail: une vente tranchée à la boîte (src « boite ») n'a pas d'instant connu, elle ne retient pas la vérification : toute
+  -- récente, elle donne un retrait puis un apport d'une heure d'écart.
+  local moi, attente = UnitGUID("player"), false
+  for i = #(NegoceDB.ledger or {}), 1, -1 do
+    local e = NegoceDB.ledger[i]
+    if e.t < time() - 65 * 60 then break end
+    if e.kind == "vente_hv" and e.who == moi and e.src ~= "boite" then attente = true end
+  end
+  local _, c2 = ns.calculerLots()
+  local o = not attente and c2.argent[moi] and ns.Lot.constaterOr(c2.argent[moi], orCompte(), moi)
+  if o then ns.ledgerLog("constat", nil, nil, o.money, { name = "Or", src = o.src }) end
   if ns.rafraichirMarchand then ns.rafraichirMarchand() end
 end
 -- Le courrier relevé d'abord (le socle, sur ce même évènement) : la bascule ou la lecture passe juste après.

@@ -10,7 +10,8 @@
 --             (au-delà, leur résultat est déjà dans la mise), ou avec tout, aussi tous les soldés pendant l'appel ;
 --             reste = ni vendu ni repris (où il est : l'état du jeu le dit)
 --   compte  { mise, cote (mis de côté), envoye, engage, disponible, aEnvoyer, apport, horsLot = { ventes HV hors lot de moins de GARDE },
---             annonces = { les annonces ouvertes, de la plus ancienne à la plus récente (Negoce#155) } }
+--             annonces = { les annonces ouvertes, de la plus ancienne à la plus récente (Negoce#155) }, stock, argent = { [who] =
+--             l'or rejoué }, ecartMise = l'écart de l'égalité de la mise (0 attendu ; nil sans or de référence) }
 --   arrete  l'arrêté après ces opérations : Ledger.lua le passe sur les opérations qu'il va oublier et l'enregistre.
 --   Lot.rejouer, Lot.bilan, Lot.sessions : le compte à une suite d'instants, le bilan et le gain des sessions (onglet Bilan, Negoce#142).
 --   Lot.bascule : l'arrêté neuf de la bascule sur l'état réel (Negoce#159, en fin de fichier).
@@ -27,6 +28,15 @@
 --   remboursement : sa recette, au prorata des unités de la lettre).
 --   À lire au courrier (glossaire, Negoce#156) : annonce_finie marque une annonce absente de l'HV après son terme (aLire) ; ses
 --   unités restent en annonce (enVente) et sont comptées par lot (aLire) jusqu'à ce que la boîte tranche (retour_hv, vente_hv).
+-- L'or rejoué et l'égalité de la mise (glossaire ; Negoce#158) : pour un perso qui a un or de référence (argent[who], posé par
+--   la bascule : bourse + lettres), chaque opération y ajoute son money (ce qui entre ou sort de la bourse ; pas un apport, une
+--   fabrication, une consommation ni un repris, qui ne bougent pas d'or ; l'or d'une lettre d'un de mes persos : à l'envoi).
+--   L'égalité, toujours vraie pour le perso de négoce : son or = mise + mis de côté pas envoyé + ce que les lots pas encore rangés
+--   ont rendu moins ce qu'ils ont coûté. Elle est tenue à chaque opération : l'or qui bouge sans qu'une règle l'ait porté à un lot
+--   ou à la mise est hors lot : une entrée est un apport (l'or reçu d'un de mes persos…) ; une sortie (achat hors ordre ou pour
+--   soi, achat au marchand, or envoyé) prend sur le mis de côté en attente, puis sur la mise (un retrait).
+--   Le constat d'or (constat sans objet, money signé : le jeu contredit l'or rejoué, à la boîte ouverte) : un apport ou un
+--   retrait, à la mise seule ; jamais un résultat de lot, jamais le mis de côté.
 -- L'annonce (glossaire, ADR 0008 de l'atelier, Negoce#155) : une mise_hv qui porte l'identifiant que le jeu lui donne (annonce)
 --   ouvre une annonce { annonce, id, who, reste, q0, unit, depot, t, terme, parts = { { cle du lot, n }, … }, hors } : ses unités
 --   viennent des lots ouverts du perso, le plus ancien d'abord, chacun jusqu'à ce qu'il n'a pas déjà en annonce (reste − enVente),
@@ -73,6 +83,25 @@ end
 -- Un résultat réalisé : gain moitié mise, moitié mis de côté ; perte, la mise seule.
 local function realiser(e, r)
   if r > 0 then e.mise, e.cote = e.mise + r / 2, e.cote + r / 2 else e.mise = e.mise + r end
+end
+
+-- De l'or qui sort hors lot (envoyé à un de mes persos, achat hors ordre…) : pris sur le mis de côté en attente (les gains des
+-- lots soldés pas encore rangés compris), compté envoyé ; au-delà c'est un retrait : la mise baisse d'autant (apport négatif).
+local function sortir(e, montant)
+  local attente = e.cote - e.envoye
+  for _, l in ipairs(e.lots) do
+    local r = l.ventes - l.cout - l.depots
+    if l.reste <= 0 and r > 0 then attente = attente + r / 2 end
+  end
+  local retrait = math.max(0, montant - math.max(0, attente))
+  e.envoye, e.mise, e.apport = e.envoye + montant - retrait, e.mise - retrait, e.apport - retrait
+end
+
+-- L'égalité de la mise : ce que l'or du perso de négoce doit valoir, d'après la mise et les lots (rangés ou non).
+local function orDu(e)
+  local s = e.mise + e.cote - e.envoye
+  for _, l in ipairs(e.lots) do s = s + l.ventes - l.cout - l.depots end
+  return s
 end
 
 -- q unités de l'objet réparties sur les lots ouverts du perso who (de n'importe quel perso si who est nil), le plus ancien
@@ -161,9 +190,12 @@ end
 
 local HEURES = { 2, 8, 24 } -- les durées d'une annonce de Forever (1, 2, 3), quand la mise_hv ne porte pas son terme
 
-local function appliquer(e, o)
+local SANS_OR = { apport = true, fabrication = true, consommation = true, repris = true, courrier_recu = true }
+
+local function nature(e, o)
   local k, q, argent = o.kind, o.qty or 0, o.money or 0
   if (o.t or 0) > e.dernier then e.dernier = o.t end
+  if o.who and e.argent[o.who] and not SANS_OR[k] then e.argent[o.who] = e.argent[o.who] + argent end
   if k == "achat_hv" and o.revente and not o.soi and o.id then
     local seance = o.seance or 0
     local cle, l = o.id .. ":" .. seance, nil
@@ -183,6 +215,8 @@ local function appliquer(e, o)
     bouger(e, o.who, o.id, -q)
   elseif k == "annonce_finie" then -- absente de l'HV après son terme : à lire au courrier
     if e.annonces[o.annonce] then e.annonces[o.annonce].aLire = true end
+  elseif k == "constat" and not o.id then -- d'or : un apport ou un retrait, à la mise seule
+    if o.who == e.negoce then e.mise, e.apport = e.mise + argent, e.apport + argent end
   elseif k == "constat" and o.id and o.who then
     if q < 0 then
       local enLot = 0 -- ce que les lots ouverts du perso ont en main ; le reste du stock est hors lot, et sort d'abord
@@ -257,16 +291,9 @@ local function appliquer(e, o)
     for _, x in ipairs(o.objets or {}) do
       if x.id and (x.count or 0) > 0 then bouger(e, o.who, x.id, -x.count); bouger(e, o.pour, x.id, x.count) end
     end
-    if o.who == e.negoce and argent < 0 then
-      -- au-delà du mis de côté en attente (les gains des lots soldés pas encore rangés compris), c'est un retrait (12/12)
-      local attente = e.cote - e.envoye
-      for _, l in ipairs(e.lots) do
-        local r = l.ventes - l.cout - l.depots
-        if l.reste <= 0 and r > 0 then attente = attente + r / 2 end
-      end
-      local retrait = math.max(0, -argent - math.max(0, attente))
-      e.envoye, e.mise, e.apport = e.envoye - argent - retrait, e.mise - retrait, e.apport - retrait
-    end
+    if e.argent[o.pour] then e.argent[o.pour] = e.argent[o.pour] - argent end -- l'or de la lettre, compté dès l'envoi
+    -- au-delà du mis de côté en attente, c'est un retrait (12/12)
+    if o.who == e.negoce and argent < 0 then sortir(e, -argent) end
     for _, x in ipairs((o.cod or 0) > 0 and {} or o.objets or {}) do -- repris (Negoce#103), pas contre remboursement
       if x.id and (x.count or 0) > 0 then
         for _, p in ipairs((consommer(e, x.id, o.who, x.count, o.t))) do
@@ -296,6 +323,20 @@ local function appliquer(e, o)
   end
 end
 
+-- Une opération, puis l'égalité de la mise tenue (Negoce#158) : l'or du perso de négoce qui a bougé sans que la règle de la
+-- nature l'ait porté à un lot ou à la mise est hors lot : une entrée est un apport, une sortie prend sur le mis de côté en
+-- attente puis sur la mise. Seulement avec un or de référence (après la bascule).
+-- ponytail: un envoi contre remboursement compte sa recette au lot à l'envoi, l'or n'arrive qu'au paiement : d'ici là c'est
+-- une sortie (retrait), et le constat d'or du paiement la rend (apport).
+local function appliquer(e, o)
+  local n = e.negoce
+  local avant = n and e.argent[n] and e.argent[n] - orDu(e)
+  nature(e, o)
+  if not avant then return end
+  local d = e.argent[n] - orDu(e) - avant
+  if d > 1e-6 then e.mise, e.apport = e.mise + d, e.apport + d elseif d < -1e-6 then sortir(e, -d) end
+end
+
 -- Les lots soldés depuis plus de GARDE passent dans la mise ; les ventes hors lot et les repris plus vieux sont oubliés (un
 -- repris plus récent que son lot est toujours là : le lot ne passe dans la mise qu'après).
 local function ranger(e)
@@ -312,7 +353,7 @@ function Lot.calculer(arrete, journal, options)
   local e = copie(arrete or Lot.PREMIER)
   e.mise, e.cote, e.envoye, e.dernier, e.apport = e.mise or 0, e.cote or 0, e.envoye or 0, e.dernier or 0, e.apport or 0
   e.lots, e.horsLot, e.rejouer, e.repris, e.annonces = e.lots or {}, e.horsLot or {}, e.rejouer or {}, e.repris or {}, e.annonces or {}
-  e.stock = e.stock or {}
+  e.stock, e.argent = e.stock or {}, e.argent or {}
   for _, l in ipairs(e.lots) do l.enVente = l.enVente or 0 end -- un arrêté d'avant les annonces
   if options and options.tout then
     e.tous = {}
@@ -343,7 +384,8 @@ function Lot.calculer(arrete, journal, options)
   ranger(e)
   e.tous = nil
   local c = { mise = e.mise, cote = e.cote, envoye = e.envoye, apport = e.apport, engage = 0, horsLot = e.horsLot, annonces = {},
-    stock = e.stock }
+    stock = e.stock, argent = e.argent }
+  if e.negoce and e.argent[e.negoce] then c.ecartMise = e.argent[e.negoce] - orDu(e) end
   for _, l in ipairs(e.lots) do l.aLire = 0 end
   for _, l in ipairs(tous or {}) do l.aLire = 0 end
   for _, a in pairs(e.annonces) do
@@ -500,7 +542,7 @@ function Lot.bascule(lots, compte, t, argent, enMain, annonces, valeur, who, rev
     end
   end
   return { mise = math.floor(mise), cote = compte.envoye, envoye = compte.envoye, apport = compte.apport, dernier = t, apres = t,
-    lots = reprise, negoce = who, stock = { [who] = stock }, annonces = ouvertes }
+    lots = reprise, negoce = who, stock = { [who] = stock }, argent = { [who] = argent }, annonces = ouvertes }
 end
 
 -- Les constats (glossaire ; Negoce#157) : pour chaque objet dont le stock rejoué (attendu : { [id] = n }) diffère de ce que le
@@ -516,6 +558,13 @@ function Lot.constater(attendu, observe, who, t)
     if d ~= 0 then ops[#ops + 1] = { kind = "constat", who = who, id = id, qty = d, money = 0, t = t } end
   end
   return ops
+end
+
+-- Le constat d'or (glossaire ; Negoce#158) : l'or rejoué du perso (attendu) contre celui que le jeu montre (observe : bourse +
+-- lettres) ; l'opération qui les remet d'accord, ou rien.
+function Lot.constaterOr(attendu, observe, who)
+  local d = math.floor(observe - attendu + 0.5)
+  if d ~= 0 then return { kind = "constat", who = who, money = d, src = "boite" } end
 end
 
 -- La boîte aux lettres ouverte (glossaire : À lire au courrier, Constat ; Negoce#156, #157) : observe = ce que le perso who a en
