@@ -198,6 +198,10 @@ test("onglet Bilan : sans coupure de 17 h depuis la resynchronisation, la sessio
     local ss = f.vueBilan.sessions
     assertEquals(#ss, 1)
     assertEquals(ss[1].debut, t - 60)
+    -- la courbe aussi part de la resynchronisation : deux points tout de suite, donc tracée et survolable
+    assertEquals(#f.vueBilan.points, 2)
+    assertEquals(f.vueBilan.points[1].t, t - 60)
+    assertTrue(f.vueBilan.lignes[1]:IsShown() and not f.vueBilan.vide:IsShown(), "courbe tracée")
     assertEquals(ss[1].gain, 9500) -- vendu 28 500 contre un stock compté à son prix payé net de la part de l'HV (19 000)
     local texte = f.vueBilan.phrase:GetText()
     assertTrue(texte:find("(resynchro)", 1, true) ~= nil and texte:find("Dernière session", 1, true) == nil, texte)

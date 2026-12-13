@@ -65,7 +65,15 @@ function Bilan.points(maintenant)
   local instants = {}
   for t = maintenant - JOURS * 86400 - (maintenant % PAS) + PAS, maintenant - 1, PAS do instants[#instants + 1] = t end
   instants[#instants + 1] = maintenant
-  return ns.Lot.rejouer(NegoceDB.arrete or ns.Lot.PREMIER, NegoceDB.ledger or {}, instants)
+  -- un point à la resynchronisation : la courbe a deux points dès qu'elle est faite, pas au prochain pas de 3 h
+  local arrete = NegoceDB.arrete or ns.Lot.PREMIER
+  local debut = arrete.apres or arrete.dernier or 0
+  if debut > maintenant - JOURS * 86400 and debut < maintenant then
+    local i = 1
+    while instants[i] < debut do i = i + 1 end
+    if instants[i] ~= debut then table.insert(instants, i, debut) end
+  end
+  return ns.Lot.rejouer(arrete, NegoceDB.ledger or {}, instants)
 end
 
 function Bilan.construire(vue)
