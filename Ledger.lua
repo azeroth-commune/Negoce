@@ -188,10 +188,13 @@ end
 -- comptent plus (elles ne disaient qu'une fois une marchandise vendue en plusieurs fois : les lots fantômes du 13/12).
 local annulees = {} -- { [identifiant] = true } : annulées dans cette session, que la liste peut encore montrer
 local function scanOwned()
-  local moi, q, vues = UnitGUID("player"), {}, {}
+  local moi, q, vues, enRoute = UnitGUID("player"), {}, {}, 0
   for i = 1, C_AuctionHouse.GetNumOwnedAuctions() do
     local a = C_AuctionHouse.GetOwnedAuctionInfo(i)
     local id = a and a.itemKey and a.itemKey.itemID
+    -- Une ligne « vendu » vit jusqu'à ce que son or arrive au courrier (1 h, vu en jeu le 13/12) : d'ici là, l'or du perso
+    -- n'est pas vérifié (enRoute : l'instant où le dernier or en route sera arrivé).
+    if a and a.status == Enum.AuctionStatus.Sold then enRoute = math.max(enRoute, time() + (a.timeLeftSeconds or 3600)) end
     if id and a.status ~= Enum.AuctionStatus.Sold then
       local n = a.quantity or 1
       q[id] = (q[id] or 0) + n
@@ -201,7 +204,7 @@ local function scanOwned()
   end
   -- Ce qui est vraiment en vente, par objet (q), et le détail de chaque annonce (a : la bascule compte celles en cours, #159).
   NegoceDB.owned = NegoceDB.owned or {}
-  NegoceDB.owned[moi] = { t = time(), q = q, a = vues }
+  NegoceDB.owned[moi] = { t = time(), q = q, a = vues, enRoute = enRoute }
   NegoceDB.ledger_sold = nil -- les lignes « vendu » déjà inscrites : plus tenues
   -- Une liste incomplète ferait prendre pour vendue une annonce pas encore chargée.
   if C_AuctionHouse.HasFullOwnedAuctionResults and not C_AuctionHouse.HasFullOwnedAuctionResults() then return end

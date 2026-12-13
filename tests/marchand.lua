@@ -1950,7 +1950,7 @@ test("Boîte lue (#156, #157) : l'annonce finie est à lire, la boîte tranche e
     if not ok then error(err, 0) end
 end)
 
-test("Or vérifié (#158) : à la boîte ouverte, l'or du jeu contre l'or rejoué, un constat d'or une fois ; pas avec une vente de moins d'une heure", function()
+test("Or vérifié (#158) : à la boîte ouverte, l'or du jeu contre l'or rejoué, un constat d'or une fois ; pas tant que de l'or est en route", function()
     local moi = UnitGUID("player")
     local avant, arrete, faite, owned = NegoceDB.ledger, NegoceDB.arrete, NegoceDB.bascule, NegoceDB.owned
     local ok, err = pcall(function()
@@ -1978,11 +1978,12 @@ test("Or vérifié (#158) : à la boîte ouverte, l'or du jeu contre l'or rejou�
         bouchon(_G, "GetInboxInvoiceInfo", function() return nil end)
         bouchon(C_Timer, "After", function(_, fn) plusTard = fn end)
         local function boite() plusTard = nil; FireEvent("MAIL_INBOX_UPDATE"); if plusTard then plusTard() end end
-        -- une vente de moins d'une heure : son or n'est pas encore au courrier, rien n'est vérifié
-        depart({ { t = time() - 600, who = moi, kind = "vente_hv", id = A, qty = 1, money = 95, annonce = 7, src = "releve" } })
+        -- de l'or en route (une ligne « vendu » au dernier relevé de l'HV) : rien n'est vérifié
+        depart({})
+        NegoceDB.owned = { [moi] = { t = time(), q = {}, a = {}, enRoute = time() + 600 } } -- une ligne « vendu » au dernier relevé
         MailFrame:Show()
         boite()
-        assertEquals(0, #dOr(), "une vente de moins d'une heure : pas de constat d'or")
+        assertEquals(0, #dOr(), "de l'or en route : pas de constat d'or")
         MailFrame:Hide()
         -- sans vente récente : un constat d'or de la différence, un retrait de la mise
         depart({})
