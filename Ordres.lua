@@ -12,6 +12,9 @@
 --       seance   la séance en cours (son heure de début) : son lot d'un objet fige prix max et revente, et ce qu'il a déjà
 --                acheté s'ôte de la quantité,
 --       comptes  { [id] = quantité } achetée pendant la séance et confirmée par le jeu, pas encore au Journal (facultatif),
+--       figees   { [id] = quantité } de l'ordre au premier clic de la séance, pas encore au Journal (facultatif) : comme le
+--                lot (qteOrdre), elle borne ce que la séance achète de l'objet (13/12 : sinon l'ordre se recalculait sur le
+--                scan, aveugle à nos achats, et reproposait la même quantité à chaque achat),
 --       mise, disponible   compte de Lot.calculer (mise, disponible),
 --       libres   cases de sac libres du perso de négoce (nil : pas de place comptée),
 --       enVente  { [id] = quantité } de nos annonces en cours (un tiers revient : retiré de la place),
@@ -59,7 +62,9 @@ function Ordres.calculer(e)
       if not motif then
         -- Paliers du scan sous le prix max, bornés par le plafond de débit (une journée à notre part du front, une pile si
         -- débit non démontré : Bourselourde) et par le budget de l'objet, moins ce que la séance en a déjà acheté.
-        local plafond, budget = (c.pd or 0) - pris, math.min(PART * e.mise, PLAFOND_OBJET) - (lot and lot.cout or 0)
+        local fige = lot and lot.qteOrdre or e.figees and e.figees[id]
+        local plafond = math.min(c.pd or 0, fige or math.huge) - pris
+        local budget = math.min(PART * e.mise, PLAFOND_OBJET) - (lot and lot.cout or 0)
         for _, t in ipairs(cur.tiers or { { price = cur.min, qty = cur.qty or 1 } }) do
           if t.price > o.prixMax then break end
           local q = math.min(t.qty, plafond - o.qte, math.floor((budget - o.cout) / t.price))

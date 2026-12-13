@@ -165,9 +165,10 @@ if AzerothCommune.QuandAchatHV then
     -- Un achat pour un ordre d'achat de la séance porte sa revente, son prix max et sa séance : il fait naître ou grossir le lot (objet,
     -- séance ; Negoce#102). Un achat lancé depuis la Surveillance est « pour soi » (soi = true) : jamais de revente, donc
     -- jamais de lot (Negoce#84).
-    local revente, seance, soi, pm
-    if ns.ordreAchat then revente, seance, soi, pm = ns.ordreAchat(id) end
-    log("achat_hv", id, quantity, -total, { unit = total / math.max(1, quantity), who = guid, revente = revente, seance = seance, soi = soi, pm = pm })
+    local revente, seance, soi, pm, qo
+    if ns.ordreAchat then revente, seance, soi, pm, qo = ns.ordreAchat(id) end
+    log("achat_hv", id, quantity, -total, { unit = total / math.max(1, quantity), who = guid, revente = revente, seance = seance, soi = soi,
+      pm = pm, qo = qo })
   end)
 end
 
