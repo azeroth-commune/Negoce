@@ -46,10 +46,14 @@ end
 -- La phrase du gain : dernière session complète, moyenne des complètes, session en cours.
 function Bilan.phrase(sessions)
   local a = lib.ArgentSigne
+  if #sessions == 0 then return "Rien à compter : la resynchronisation vient d'avoir lieu." end
+  local cours = sessions[#sessions]
+  local depuis = date("*t", cours.debut)
+  -- la session en cours commence à 17 h, ou à la resynchronisation quand elle est plus récente
+  local encours = ("En cours depuis %s : %s."):format(depuis.hour == 17 and depuis.min == 0 and "17 h"
+    or date("%H h %M", cours.debut) .. " (resynchro)", a(math.floor(cours.gain + 0.5)))
   local n = #sessions - 1
-  if #sessions == 0 then return "Pas encore de coupure de 17 h depuis la dernière resynchronisation." end
-  local encours = "En cours depuis 17 h : " .. a(math.floor(sessions[#sessions].gain + 0.5)) .. "."
-  if n < 1 then return "Pas encore de session complète, de 17 h à 17 h. " .. encours end
+  if n < 1 then return encours end
   local somme = 0
   for i = 1, n do somme = somme + sessions[i].gain end
   return ("Dernière session, de 17 h à 17 h : %s · moyenne %s sur %d. %s"):format(a(math.floor(sessions[n].gain + 0.5)),
@@ -117,10 +121,14 @@ function Bilan.rafraichir(vue, maintenant)
   maintenant = maintenant or time()
   local pts = Bilan.points(maintenant)
   local instants = {}
+  local arrete = NegoceDB.arrete or ns.Lot.PREMIER
+  local debut = arrete.apres or arrete.dernier or 0
   for _, c in ipairs(Bilan.coupures(maintenant)) do if c < maintenant then instants[#instants + 1] = c end end
+  -- Pas encore de coupure depuis la resynchronisation : la session en cours part d'elle (stock au prix payé, celui de la reprise).
+  if debut < maintenant and (#instants == 0 or instants[#instants] < debut) then instants[#instants + 1] = debut end
   instants[#instants + 1] = maintenant
   local b = NegoceDonnees and NegoceDonnees.bareme
-  vue.sessions = ns.Lot.sessions(ns.Lot.rejouer(NegoceDB.arrete or ns.Lot.PREMIER, NegoceDB.ledger or {}, instants),
+  vue.sessions = ns.Lot.sessions(ns.Lot.rejouer(arrete, NegoceDB.ledger or {}, instants),
     coursA(maintenant), b and b.regle and b.regle.cut)
   vue.phrase:SetText(Bilan.phrase(vue.sessions))
   for _, l in ipairs(vue.lignes) do l:Hide() end
