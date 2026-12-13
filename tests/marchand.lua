@@ -613,9 +613,9 @@ test("onglet Annonces (#172) : une ligne par annonce du relevé, le pied En vent
         assertEquals(B_, r[1].item.id, "la plus proche de l'échéance d'abord")
         assertEquals("2/3", r[1].cells[2]:GetText(), "restante / posée (mise_hv du Journal)")
         assertEquals(AzerothCommune.ArgentCourt(300), r[1].cells[3]:GetText())
-        assertEquals("10 min", r[1].cells[4]:GetText())
+        assertEquals("10 min", r[1].cells[6]:GetText())
         assertEquals("6", r[2].cells[2]:GetText(), "sans mise_hv au Journal : posée = restante")
-        assertEquals("5 h", r[2].cells[4]:GetText())
+        assertEquals("5 h", r[2].cells[6]:GetText())
         assertEquals("En vente : 2 annonces · 8 unités · net " .. AzerothCommune.ArgentCourt(6 * 114 + 2 * 285), f.enVente:GetText())
         assertTrue(not f.annoncesVide:IsShown())
         NegoceDB.owned = nil
@@ -624,6 +624,51 @@ test("onglet Annonces (#172) : une ligne par annonce du relevé, le pied En vent
     end)
     finir()
     assertTrue(ok, tostring(err))
+end)
+
+test("onglet Annonces (#173) : recherches à l'ouverture, devant nous en jauge de l'attente, Dépassée, survol en tête, âge", function()
+    local ok, err = pcall(function()
+        preparer()
+        local moi, f = UnitGUID("player"), NegoceMarchandFrame
+        NegoceDonnees.bareme[A] = { d = 48 } -- 2 par heure
+        NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time() - 60, who = moi, kind = "mise_hv", id = A, qty = 6, money = -72,
+            unit = 120, terme = time() + 5 * 3600 + 60, annonce = 501, devant = 3, memePrix = 0 }
+        NegoceDB.owned = { [moi] = { t = time(), q = { [A] = 14, [B_] = 8 }, a = {
+            [501] = { q = 6, id = A, unit = 120, terme = time() + 5 * 3600 + 60 },
+            [502] = { q = 2, id = B_, unit = 300, terme = time() + 630 } } } }
+        while #requetes > 0 do table.remove(requetes) end
+        f.Tabs[3]:Click()
+        reponseMarchandise(A, { { 110, 3 }, { 120, 6, true }, { 130, 50 } })
+        local function ligne(id)
+            for _, x in ipairs(f.annonces.rows) do if x:IsShown() and x.item.id == id then return x end end
+        end
+        local r = ligne(A)
+        local devant = r.cells[4]:GetText()
+        assertTrue(devant:find("3 devant · 1 h", 1, true) ~= nil, "3 moins chères, 2 par heure : " .. devant)
+        assertTrue(devant:find(":47:155:47|t", 1, true) ~= nil, "l'attente tient avant l'échéance : verte")
+        assertTrue(r.cells[1]:GetText():find("Dépassée", 1, true) ~= nil, "un autre moins cher")
+        assertEquals("0 min", r.cells[5]:GetText(), "l'âge de la donnée")
+        assertEquals("–", ligne(B_).cells[4]:GetText(), "pas encore de recherche")
+        -- survol : B_ en tête de file, sa réponse sans débit connu : « N devant » seul ; personne de moins cher
+        ligne(B_):GetScript("OnEnter")(ligne(B_))
+        GameTooltip:Hide()
+        pret()
+        assertEquals(B_, requetes[#requetes], "le survol passe l'objet en tête")
+        reponseMarchandise(B_, { { 300, 2, true }, { 300, 4 } })
+        assertEquals("4 devant", ligne(B_).cells[4]:GetText(), "même prix, posées après (inconnu à la pose : tout compte)")
+        assertTrue(ligne(B_).cells[1]:GetText():find("Dépassée", 1, true) == nil)
+        -- au-delà de 15 min : grisée
+        ecouler(16 * 60)
+        FireEvent("BAG_UPDATE_DELAYED")
+        devant = ligne(A).cells[4]:GetText()
+        assertTrue(devant:find(":107:107:107|t", 1, true) ~= nil and devant:find("|cff9d9d9d", 1, true) ~= nil, "grisée : " .. devant)
+        assertEquals("16 min", ligne(A).cells[5]:GetText())
+        -- l'attente plus longue que le temps restant : rouge
+        reponseMarchandise(A, { { 110, 30 }, { 120, 6, true } })
+        assertTrue(ligne(A).cells[4]:GetText():find(":176:48:48|t", 1, true) ~= nil, "15 h d'attente pour 5 h : rouge")
+    end)
+    finir()
+    assertEquals("", ok and "" or tostring(err))
 end)
 
 test("à l'unité : un clic pose un exemplaire, 1 / N descend", function()

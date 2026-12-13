@@ -154,5 +154,26 @@ function Conseils.pourLaPlace(lots, conseils, libres, pile)
   return choisis
 end
 
+-- Devant nous d'une annonce en cours (glossaire ; Negoce#173) : dans les annonces de la recherche { prix, q, miens | aMoi },
+-- nos annonces comprises, toutes les moins chères, et au même prix celles posées après elle : ce qui dépasse, à ce prix,
+-- l'annonce elle-même (q, son reste) et ce qui y était à sa pose (memePrix du Journal, posé avant : derrière elle ; inconnu,
+-- tout compte). Rend aussi Dépassée : un autre que nous est moins cher.
+-- ponytail: au même prix, les ventes et les retraits depuis la pose ne sont pas suivis (le plancher à 0 suffit).
+function Conseils.devant(annonces, prix, q, memePrix)
+  local moins, meme, depassee = 0, 0, false
+  for _, a in ipairs(annonces) do
+    if a.prix < prix then
+      moins = moins + a.q
+      if a.q > (a.miens or (a.aMoi and a.q) or 0) then depassee = true end
+    elseif a.prix == prix then meme = meme + a.q end
+  end
+  return moins + math.max(0, meme - q - (memePrix or 0)), depassee
+end
+-- L'attente (glossaire), en heures : devant nous ÷ le débit horaire (d du barème : unités par jour) ; nil sans débit.
+function Conseils.attente(devant, d)
+  if not d or d <= 0 then return end
+  return devant / (d / 24)
+end
+
 if ns then ns.Conseils = Conseils end
 return Conseils

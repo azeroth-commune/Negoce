@@ -684,6 +684,8 @@ local function surReponse(id, m)
   -- lignes de Vendre déjà calculées (pas aVendre() : 26 ms à chaque réponse, scénario negoce-chrono-3 du 13/12)
   local garder = bareme()[id] or ns.voulu(id)
   for _, o in pairs(lotsVus) do if o.id == id then garder = true end end
+  local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")] -- l'objet d'une de mes annonces (onglet Annonces, #173)
+  for _, a in pairs(vu and vu.a or {}) do if a.id == id then garder = true end end
   if garder then marche[id] = m end
   if id == enCours then enCours = nil end
   rafraichir()
@@ -1161,6 +1163,7 @@ local function onglet(i)
   f.vueBilan:SetShown(i == BILAN)
   f.compte:SetShown(actif())
   if i == BILAN then ns.Bilan.rafraichir(f.vueBilan) end
+  if i == ANNONCES then for _, a in ipairs(annonces()) do rechercher(a.id) end end -- les objets des annonces en file (#173)
 end
 
 -- Le tableau de l'onglet Vendre (Negoce#57, #129) : de quoi décider de vendre, trié par en-tête (écart décroissant par
@@ -1348,12 +1351,36 @@ end
 -- l'HV, Ledger.lua), lots et hors lot. La quantité posée : celle de la mise_hv de l'annonce au Journal, à défaut le reste.
 -- ponytail: le Journal parcouru en entier à chaque rafraîchissement de l'onglet (5 000 opérations au plus).
 function annonces()
-  local vu, posee, t = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")], {}, {}
-  for _, e in ipairs(NegoceDB.ledger or {}) do if e.kind == "mise_hv" and e.annonce then posee[e.annonce] = e.qty end end
+  local vu, mises, t = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")], {}, {}
+  for _, e in ipairs(NegoceDB.ledger or {}) do if e.kind == "mise_hv" and e.annonce then mises[e.annonce] = e end end
   for aid, a in pairs(vu and vu.a or {}) do
-    t[#t + 1] = { annonce = aid, id = a.id, q = a.q, posee = math.max(a.q, posee[aid] or 0), unit = a.unit, terme = a.terme }
+    local mise = mises[aid] or {}
+    local l = { annonce = aid, id = a.id, q = a.q, posee = math.max(a.q, mise.qty or 0), unit = a.unit, terme = a.terme }
+    -- Devant nous, Dépassée, attente (#173) : lus sur la dernière recherche de l'objet (pas de scan), datée de sa réponse.
+    local m = marche[a.id]
+    if m and m.annonces and a.unit then
+      l.devant, l.depassee = ns.Conseils.devant(m.annonces, a.unit, a.q, mise.memePrix)
+      l.attente, l.age = ns.Conseils.attente(l.devant, (bareme())[a.id] and (bareme())[a.id].d), GetTime() - m.t
+    end
+    t[#t + 1] = l
   end
   return t
+end
+-- La jauge de l'attente (#173) : 12 blocs pour le temps qui reste avant l'échéance, remplis par l'attente, verts si elle
+-- tient, rouges sinon ; grisée au-delà de 15 min de donnée ; « N devant · X h ». Sans débit : « N devant » seul.
+local VIEILLE = 15 * 60
+local function jaugeAttente(a)
+  if not a.devant then return "–" end
+  local texte = ("%d devant"):format(a.devant)
+  if a.attente then
+    local reste = math.max(1, (a.terme or 0) - time()) / 3600
+    local tient, plein = a.attente <= reste, math.min(BARRES, math.ceil(a.attente / reste * BARRES))
+    local c = a.age > VIEILLE and "6b6b6b" or tient and "2f9b2f" or "b03030"
+    local s = ""
+    for i = 1, BARRES do s = s .. bloc(i <= plein and c or "2a2a2a") end
+    texte = s .. " " .. texte .. " · " .. duree(a.attente * 3600)
+  end
+  return a.age > VIEILLE and GRIS:format(texte) or texte
 end
 local function net(a) return a.q * math.floor((a.unit or 0) * 0.95) end
 -- Le pied : En vente = annonces, unités, net à mon prix (part de l'HV, 5 %, déduite).
@@ -1365,12 +1392,18 @@ function texteEnVente(t)
 end
 local COLS_ANNONCES = {
   { key = "objet", title = "Objet", w = 150, extensible = true, asc = true, get = function(a) return ns.nomObjet(a.id) end,
+    fmt = function(v, a) return a.depassee and v .. " |cffff6060Dépassée|r" or v end,
     icon = function(a) return C_Item.GetItemIconByID(a.id) or 134400 end },
   { key = "q", title = "Reste", w = 60, align = "RIGHT", get = function(a) return a.q end,
     fmt = function(v, a) return v == a.posee and tostring(v) or ("%d/%d"):format(v, a.posee) end,
     tip = "Ce qui reste en vente, sur ce qui a été posé." },
   { key = "unit", title = "Mon prix", w = 70, align = "RIGHT", get = function(a) return a.unit end,
     fmt = function(v) return v and lib.ArgentCourt(v) or "–" end, tip = "Mon prix à l'unité." },
+  { key = "attente", title = "Devant nous", w = 150, get = function(a) return a.attente or a.devant end,
+    fmt = function(_, a) return jaugeAttente(a) end,
+    tip = "Les unités qu'un acheteur prendra avant les miennes, et l'attente (devant ÷ débit) contre le temps qui reste : vert si elle tient avant l'échéance, rouge sinon ; grisé, une donnée de plus de 15 min." },
+  { key = "age", title = "Lu", w = 44, align = "RIGHT", asc = true, get = function(a) return a.age end,
+    fmt = function(v) return v and duree(v) or "–" end, tip = "L'âge de la recherche de l'objet ; survoler la ligne la refait en tête de file." },
   { key = "terme", title = "Échéance", w = 60, align = "RIGHT", asc = true, get = function(a) return a.terme end,
     fmt = function(v) return v and duree(v - time()) or "–" end, tip = "Le temps qui reste avant que l'annonce revienne au courrier." },
 }
@@ -1498,7 +1531,7 @@ local function construire()
   f.vendreVide:SetJustifyH("LEFT")
   f.vendreVide:SetText("Rien à vendre : ni lot en cours, ni objet du barème dans les sacs.")
   f.annonces = lib.Tableau(f.vueAnnonces, COLS_ANNONCES, { store = NegoceDB.sort, name = "marchand_annonces", sort = "terme",
-    desc = false, bottom = 56, rowH = 22, tooltip = function(a, tip) tip:SetItemByID(a.id) end,
+    desc = false, bottom = 56, rowH = 22, tooltip = function(a, tip) tip:SetItemByID(a.id); rechercher(a.id, true) end,
     onClick = function(a) HandleModifiedItemClick(lienObjet(a.id)) end })
   f.annoncesVide = f.vueAnnonces:CreateFontString(nil, "OVERLAY", "GameFontDisable")
   f.annoncesVide:SetPoint("TOPLEFT", 18, -66)

@@ -791,6 +791,17 @@ do
   assert(hl(50, 130, { sell = 10, d = 0.4 }).genre == "marchand", "marché trop mince")
   assert(hl(1, 104, b).genre == "marchand", "ne vaut pas la peine : 1 × 86 pc < 1 pa")
   assert(hl(50, 130, { sell = 0, d = 100 }).plancher == 65 and hl(50, 130, { sell = 0, d = 0 }) == nil, "sans prix marchand")
+  -- Devant nous d'une annonce en cours (#173) : mon annonce de 5 à 100 ; 3 moins chères (2 à nous), 12 à 100 dont mes 5 et
+  -- 4 déjà là à la pose : 3 posées après moi ; au-dessus, rien
+  local rep = { { prix = 90, q = 1, miens = 0 }, { prix = 95, q = 2, miens = 2 }, { prix = 100, q = 12, miens = 5 }, { prix = 120, q = 40 } }
+  local dv, dep = C.devant(rep, 100, 5, 4)
+  assert(dv == 6 and dep, "moins chères + même prix posées après : " .. dv)
+  assert(C.devant(rep, 100, 5) == 10, "à la pose inconnu : tout le même prix compte")
+  assert(select(2, C.devant({ { prix = 95, q = 2, miens = 2 }, { prix = 100, q = 5, miens = 5 } }, 100, 5, 0)) == false, "moins chères à nous : pas Dépassée")
+  assert(select(2, C.devant({ { prix = 90, q = 1, aMoi = true } }, 100, 1)) == false, "à l'unité : la nôtre")
+  assert(C.devant(rep, 100, 5, 20) == 3, "jamais moins que les moins chères")
+  -- l'attente : 6 devant, 48 par jour = 2 par heure → 3 h ; sans débit : rien
+  assert(C.attente(6, 48) == 3 and C.attente(6, nil) == nil and C.attente(6, 0) == nil)
   print("Négoce : conseils de vente OK")
 end
 
