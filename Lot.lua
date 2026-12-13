@@ -11,6 +11,7 @@
 --             reste = ni vendu ni repris (où il est : l'état du jeu le dit)
 --   compte  { mise, cote (mis de côté), envoye, engage, disponible, aEnvoyer, apport, horsLot = { ventes HV hors lot de moins de GARDE } }
 --   arrete  l'arrêté après ces opérations : Ledger.lua le passe sur les opérations qu'il va oublier et l'enregistre.
+--   Lot.rejouer : le compte à une suite d'instants (onglet Bilan, Negoce#142).
 --   Lot.ecarts et Lot.resynchroniser : les écarts et l'arrêté neuf de l'option Resynchroniser (Negoce#115, en fin de fichier).
 -- Règles (glossaire : Lot) :
 --   un achat_hv qui porte une revente (et pas soi) fait partie du lot (objet, séance) ;
@@ -206,6 +207,31 @@ function Lot.calculer(arrete, journal, options)
   c.disponible = math.max(0, c.mise - c.engage)
   c.aEnvoyer = c.cote - c.envoye >= ENVOI and c.cote - c.envoye or 0
   return tous or e.lots, c, etat
+end
+
+-- Le compte rejoué à chaque instant (onglet Bilan, Negoce#142) : { { t, compte, lots }, … }, un par instant de instants
+-- (croissants) qui n'est pas avant l'arrêté ; calculer enchaîné, l'arrêté rendu repassé avec les opérations suivantes (le
+-- Journal n'est parcouru qu'une fois). Les opérations à rejouer de l'arrêté postérieures à un instant attendent le suivant.
+-- ponytail: le rangement (GARDE) se fait à chaque instant et non une fois à la fin : seul un repris annulé par un courrier
+-- reçu plus de 2 jours après lui différerait d'un calcul sur le Journal coupé.
+function Lot.rejouer(arrete, journal, instants)
+  local e, i, r = arrete or Lot.PREMIER, 1, {}
+  local debut = e.apres or e.dernier or 0
+  for _, t in ipairs(instants) do
+    local ops = {}
+    while journal[i] and (journal[i].t or 0) <= t do ops[#ops + 1] = journal[i]; i = i + 1 end
+    if t >= debut then
+      local avant, apres = {}, {}
+      for _, o in ipairs(e.rejouer or {}) do if o.t <= t then avant[#avant + 1] = o else apres[#apres + 1] = o end end
+      local a = copie(e)
+      a.rejouer = avant
+      local lots, c, suite = Lot.calculer(a, ops)
+      for _, o in ipairs(apres) do suite.rejouer[#suite.rejouer + 1] = o end
+      r[#r + 1] = { t = t, compte = c, lots = lots }
+      e = suite
+    end
+  end
+  return r
 end
 
 -- Les écarts (glossaire : Écart) : pour chaque objet des lots ouverts du perso who, ce qu'ils disent qu'il reste (lots) contre

@@ -104,7 +104,7 @@ test("sans mode marchand, l'HV ouvre la fenêtre sur la Surveillance seule (#83)
     assertTrue(visible(), "la fenêtre, pour la Surveillance")
     local f = NegoceMarchandFrame
     assertTrue(not f.Tabs[1]:IsShown(), "pas Vendre")
-    assertTrue(f.Tabs[2]:IsShown() and f.Tabs[3] == nil, "Acheter seul (#138)")
+    assertTrue(f.Tabs[2]:IsShown() and not f.Tabs[3]:IsShown(), "Acheter seul (#138), pas de Bilan (#142)")
     assertTrue(f.vueAcheter:IsShown() and not f.vueVendre:IsShown())
     assertTrue(not f.intertitre:IsShown() and not f.vide:IsShown(), "ni intertitre ni « pas d'ordre » : la Surveillance seule")
     assertTrue(not f.compte:IsShown(), "pas le compte de la séance")
@@ -138,6 +138,26 @@ test("/negoce marchand : la fenêtre s'ouvre avec l'HV, à sa droite ; retapée,
     assertTrue(not NegoceMarchandFrame.Tabs[1]:IsShown(), "le mode retiré HV ouverte les cache")
     assertTrue(NegoceMarchandFrame.vueAcheter:IsShown(), "et revient à Acheter, la Surveillance seule")
     hv(false)
+end)
+
+test("onglet Bilan (#142) : la courbe de la mise, du disponible et du mis de côté depuis l'arrêté", function()
+    mode(true)
+    local t, moi = time(), UnitGUID("player")
+    bouchon(NegoceDB, "arrete", { mise = 100000, cote = 0, envoye = 0, dernier = t - 3 * 86400, apres = t - 3 * 86400 })
+    bouchon(NegoceDB, "ledger", {
+        { kind = "achat_hv", t = t - 2 * 86400, id = 2589, qty = 10, money = -20000, who = moi, revente = 3000, seance = t - 2 * 86400 },
+        { kind = "vente_hv", t = t - 86400, id = 2589, qty = 10, money = 28500, who = moi, unit = 3000 } })
+    hv(true)
+    local f = NegoceMarchandFrame
+    assertTrue(f.Tabs[3]:IsShown(), "l'onglet Bilan sur le perso de négoce")
+    f.Tabs[3]:Click()
+    assertTrue(f.vueBilan:IsShown() and not f.vueVendre:IsShown() and not f.vueAcheter:IsShown(), "la vue Bilan seule")
+    local pts = f.vueBilan.points
+    assertTrue(#pts >= 20 and #pts <= 26, "un point toutes les 3 h depuis l'arrêté : " .. #pts)
+    assertEquals(pts[#pts].compte.mise, 104250) -- + la moitié du gain de 8 500
+    assertTrue(not f.vueBilan.vide:IsShown() and f.vueBilan.lignes[1]:IsShown(), "les lignes tracées")
+    hv(false)
+    lever()
 end)
 
 test("la case des options règle le même mode", function()
@@ -1448,7 +1468,7 @@ test("Surveillance : sur le perso de négoce, dans l'onglet Acheter sous les ord
     mode(true)
     hv(true)
     local f = NegoceMarchandFrame
-    assertTrue(f.Tabs[1]:IsShown() and f.Tabs[2]:IsShown() and f.Tabs[3] == nil, "deux onglets")
+    assertTrue(f.Tabs[1]:IsShown() and f.Tabs[2]:IsShown() and f.Tabs[3]:IsShown(), "Vendre, Acheter, Bilan (#142)")
     f.Tabs[2]:Click()
     assertTrue(f.vueAcheter:IsShown() and not f.vueVendre:IsShown())
     assertTrue(f.compte:IsShown() and f.intertitre:IsShown(), "le compte de la séance, l'intertitre de la Surveillance")

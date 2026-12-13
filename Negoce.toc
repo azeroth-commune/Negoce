@@ -18,4 +18,5 @@ BulkBuy.lua
 Donnees.lua
 Surveillance.lua
 Courrier.lua
+Bilan.lua
 Marchand.lua
