@@ -627,6 +627,23 @@ test("onglet Annonces (#172) : une ligne par annonce du relevé, le pied En vent
     assertEquals("", ok and "" or tostring(err))
 end)
 
+test("onglet Annonces : l'objet d'une annonce toute posée (ni sacs, ni Vendre) est recherché (lot-13-12-annonces)", function()
+    local ok, err = pcall(function()
+        preparer()
+        local moi, f, X = UnitGUID("player"), NegoceMarchandFrame, 424242
+        NegoceDB.owned = { [moi] = { t = time(), q = { [X] = 5 }, a = { [601] = { q = 5, id = X, unit = 100, terme = time() + 3600 } } } }
+        local enCours = requetes[#requetes] -- la recherche laissée en cours par preparer() : sa réponse libère la file
+        while #requetes > 0 do table.remove(requetes) end
+        f.Tabs[3]:Click()
+        for _ = 1, 10 do if enCours then reponseMarchandise(enCours, {}) end pret() enCours = requetes[#requetes] end
+        local vu = false
+        for _, r in ipairs(requetes) do if r == X then vu = true end end
+        assertTrue(vu, "recherché à l'ouverture de l'onglet : " .. table.concat(requetes, ","))
+    end)
+    finir()
+    assertEquals("", ok and "" or tostring(err))
+end)
+
 test("onglet Annonces (#173) : recherches à l'ouverture, devant nous en jauge de l'attente, Dépassée, survol en tête, âge", function()
     local ok, err = pcall(function()
         preparer()

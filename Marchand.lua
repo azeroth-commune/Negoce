@@ -328,6 +328,10 @@ local function envoyer(id)
   if not loc then
     local enLot = false
     for _, o in pairs(lotsVus) do if o.id == id then enLot = true end end
+    -- l'objet d'une de mes annonces (onglet Annonces) : tout posé, il n'est plus dans Vendre ni dans les sacs (vu en jeu le
+    -- 13/12, scénario lot-13-12-annonces : les marchandises toutes posées restaient à « – »)
+    local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")]
+    for _, a in pairs(vu and vu.a or {}) do if a.id == id then enLot = true end end
     if not (aAcheter(id) or enLot or ns.voulu(id)) then return false end
     -- ponytail: clé par id (niveau d'objet 0) : un équipement peut ne rien rendre ; sa clé complète si ça se voit en jeu.
     C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), TRI, true)
