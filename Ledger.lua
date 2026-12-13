@@ -197,7 +197,7 @@ local function scanOwned()
     -- n'est pas vérifié (enRoute : l'instant où le dernier or en route sera arrivé).
     if a and a.status == Enum.AuctionStatus.Sold and a.auctionID then vendues[a.auctionID] = true end
     if a and a.status == Enum.AuctionStatus.Sold then enRoute = math.max(enRoute, time() + (a.timeLeftSeconds or 3600)) end
-    if id and a.status ~= Enum.AuctionStatus.Sold then
+    if id and a.status ~= Enum.AuctionStatus.Sold and not annulees[a.auctionID] then
       local n = a.quantity or 1
       q[id] = (q[id] or 0) + n
       -- buyoutAmount : le prix à l'unité (une marchandise à 1 pa 50 : 150, vu en jeu le 13/12)
@@ -339,6 +339,15 @@ hooksecurefunc(C_AuctionHouse, "CancelAuction", function(annonce) enAnnulation =
 local function annuler(annonce)
   if not annonce then return end
   annulees[annonce] = true
+  -- elle sort du relevé de mes annonces aussitôt (onglet Annonces) : la liste du jeu peut la garder longtemps (vu en jeu le
+  -- 13/12 : la Broigne en écailles annulée, récupérée au courrier, toujours en vente)
+  local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")]
+  if vu and vu.a and vu.a[annonce] then
+    local a = vu.a[annonce]
+    vu.a[annonce] = nil
+    if vu.q and vu.q[a.id] then vu.q[a.id] = math.max(0, vu.q[a.id] - (a.q or 0)) end
+  end
+  if ns.rafraichirMarchand then ns.rafraichirMarchand() end
   for _, a in ipairs(select(2, ns.calculerLots()).annonces) do
     if a.annonce == annonce then log("retour_hv", a.id, a.reste, 0, { annonce = annonce, cause = "annule" }) end
   end

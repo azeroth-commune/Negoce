@@ -229,8 +229,11 @@ end
 Conseils.SEUIL = 0.25 -- ponytail: se règlera au rejeu (PRD #171)
 function Conseils.annonce(a)
   if not (a.chance and a.neuve) then return end
+  -- la baisse de prix comptée (13/12) : ce que la neuve devrait rapporter (sa chance × son net) contre l'actuelle (sa
+  -- chance × son net à elle), l'écart au-dessus du dépôt perdu
   local d = a.neuve - a.chance
-  return d >= Conseils.SEUIL and d * a.q * a.net > (a.depot or 0) and "annuler" or "garder"
+  local gain = a.q * (a.neuve * a.net - a.chance * (a.actuel or a.net))
+  return d >= Conseils.SEUIL and gain > (a.depot or 0) and "annuler" or "garder"
 end
 
 if ns then ns.Conseils = Conseils end

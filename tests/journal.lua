@@ -193,6 +193,11 @@ test("Journal : le relevé de mes annonces inscrit les ventes (#155)", function(
         assertEquals("retour_hv", r.kind)
         assertEquals(74, r.qty)
         assertEquals("annule", r.cause)
+        assertEquals(nil, NegoceDB.owned[moi].a[10], "annulée : hors du relevé aussitôt (onglet Annonces)")
+        assertEquals(0, NegoceDB.owned[moi].q[2589])
+        liste = { annonce(10, 74) } -- la liste du jeu en retard la montre encore : elle n'y revient pas
+        FireEvent("OWNED_AUCTIONS_UPDATED")
+        assertEquals(nil, NegoceDB.owned[moi].a[10], "une annulée ne revient pas au relevé")
         liste = {}
         FireEvent("OWNED_AUCTIONS_UPDATED")
         assertEquals(3, #ventes(), "annulée : pas une vente")

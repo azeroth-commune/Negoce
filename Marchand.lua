@@ -1393,7 +1393,7 @@ local function chanceEtConseil(l, a, mise, m, lotDe)
   local h = HEURES[mise.duration] or 24
   local depot = mise.deposit and mise.deposit * a.q / math.max(1, mise.qty or a.q) or lib.Depot(a.id, a.q, h) or 0
   l.conseil = ns.Conseils.annonce{ chance = l.chance, neuve = ns.Conseils.chance(math.max(0, devant) + a.q, bo, moments, now, h),
-    q = a.q, net = prix * (1 - (regle.cut or 0.05)), depot = depot }
+    q = a.q, net = prix * (1 - (regle.cut or 0.05)), actuel = a.unit * (1 - (regle.cut or 0.05)), depot = depot }
 end
 function annonces()
   local vu, mises, t = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")], {}, {}
