@@ -93,6 +93,53 @@ function Bilan.construire(vue)
   vue.vide:SetPoint("CENTER", vue.graphe)
   vue.vide:SetText("Pas encore de point : la courbe commence à la dernière resynchronisation.")
   vue.lignes, vue.etiquettes = {}, {}
+  -- Le survol : un trait vertical sur le point le plus proche de la souris, et sa bulle (Bilan.bulle).
+  vue.repere = vue.graphe:CreateTexture(nil, "OVERLAY")
+  vue.repere:SetColorTexture(1, 1, 1, 0.5)
+  vue.repere:SetWidth(1)
+  vue.repere:Hide()
+  vue.graphe:EnableMouse(true)
+  vue.plusProche = function(x) return Bilan.plusProche(vue, x) end -- pour les tests du simulateur
+  vue.bulle = function(i) return Bilan.bulle(vue, i) end
+  vue.graphe:SetScript("OnEnter", function(self)
+    self:SetScript("OnUpdate", function()
+      local x = GetCursorPosition() / self:GetEffectiveScale() - self:GetLeft()
+      Bilan.bulle(vue, Bilan.plusProche(vue, x))
+    end)
+  end)
+  vue.graphe:SetScript("OnLeave", function(self)
+    self:SetScript("OnUpdate", nil)
+    vue.repere:Hide()
+    GameTooltip:Hide()
+  end)
+end
+
+-- Le point de la courbe le plus proche de l'abscisse x (en pixels depuis le bord gauche du graphique), nil sans courbe.
+function Bilan.plusProche(vue, x)
+  local pts, e = vue.points, vue.echelle
+  if not (pts and e and #pts >= 2) then return nil end
+  local t, best, d = e.t0 + x / math.max(1, e.w) * (e.t1 - e.t0), nil, math.huge
+  for i, p in ipairs(pts) do if math.abs(p.t - t) < d then best, d = i, math.abs(p.t - t) end end
+  return best
+end
+
+-- La bulle du point i : sa date, puis la mise, le disponible et le mis de côté, chacun à sa couleur ; le trait vertical dessus.
+function Bilan.bulle(vue, i)
+  local p = i and vue.points[i]
+  if not p then vue.repere:Hide() GameTooltip:Hide() return end
+  local e = vue.echelle
+  local x = (p.t - e.t0) / math.max(1, e.t1 - e.t0) * e.w
+  vue.repere:ClearAllPoints()
+  vue.repere:SetPoint("TOP", vue.graphe, "TOPLEFT", x, 0)
+  vue.repere:SetPoint("BOTTOM", vue.graphe, "BOTTOMLEFT", x, 0)
+  vue.repere:Show()
+  GameTooltip:SetOwner(vue.graphe, "ANCHOR_CURSOR")
+  GameTooltip:SetText(date("%d/%m %H h %M", p.t))
+  for _, s in ipairs(SERIES) do
+    GameTooltip:AddDoubleLine(s[2], lib.Argent(math.floor((p.compte[s[1]] or 0) + 0.5)), s[3], s[4], s[5], 1, 1, 1)
+  end
+  GameTooltip:AddDoubleLine("Engagé", lib.Argent(math.floor((p.compte.engage or 0) + 0.5)), 0.8, 0.8, 0.8, 1, 1, 1)
+  GameTooltip:Show()
 end
 
 local function ligne(vue, n, epaisseur)
@@ -140,6 +187,7 @@ function Bilan.rafraichir(vue, maintenant)
   for _, p in ipairs(pts) do for _, s in ipairs(SERIES) do haut = math.max(haut, p.compte[s[1]] or 0) end end
   local w, h = vue.graphe:GetWidth(), vue.graphe:GetHeight()
   local t0, t1 = pts[1].t, pts[#pts].t
+  vue.echelle = { t0 = t0, t1 = t1, w = w }
   local function X(t) return (t - t0) / math.max(1, t1 - t0) * w end
   local function Y(v) return math.max(0, v) / haut * h end
   local n = 0
