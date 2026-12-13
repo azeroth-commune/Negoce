@@ -728,6 +728,13 @@ local function lireMarchandise(id)
   table.sort(annonces, parPrix)
   return { bas = bas, aMoi = aMoi, marchandise = true, annonces = annonces }
 end
+-- Annonces fantômes (13/12) : l'HV de Forever en liste qu'on ne peut pas acheter (« Objet introuvable », même dans l'HV
+-- du jeu, Négoce désactivé). Une annonce refusée une fois n'est plus proposée : NegoceDB.fantomes[auctionID] = time(),
+-- gardé 2 jours (une annonce dure au plus 48 h).
+local function fantome(auctionID)
+  local f = NegoceDB.fantomes
+  return f and f[auctionID] and time() - f[auctionID] < 2 * 86400
+end
 local function lireObjet(cle)
   local bas, aMoi, annonces = nil, nil, {}
   for i = 1, C_AuctionHouse.GetNumItemSearchResults(cle) or 0 do
@@ -736,6 +743,7 @@ local function lireObjet(cle)
     -- lus 2 pa 31 le 28/11, même constat dans Mastercraft/Prices.lua). Sans buyoutAmount (enchère seule) : pas pour nous.
     local prix = r and r.buyoutAmount
     if prix and (not bas or prix < bas) then bas, aMoi = prix, r.containsOwnerItem end
+    if prix and fantome(r.auctionID) then prix = nil end
     if prix then annonces[#annonces + 1] = { prix = prix, q = r.quantity or 1, aMoi = r.containsOwnerItem, auctionID = r.auctionID } end
   end
   table.sort(annonces, parPrix)
@@ -1820,7 +1828,8 @@ local ev = CreateFrame("Frame")
 for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED",
   "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR",
   "BAG_UPDATE_DELAYED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "PLAYER_MONEY",
-  "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED" }) do
+  "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED",
+  "UI_ERROR_MESSAGE" }) do
   ev:RegisterEvent(e)
 end
 ev:SetScript("OnEvent", function(_, event, a1, a2)
@@ -1860,6 +1869,14 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
       if not achat then rechercher(a.o.id, true) end
     end
     rafraichir()
+  elseif event == "UI_ERROR_MESSAGE" then
+    -- « Objet introuvable. » après notre PlaceBid : une annonce fantôme ; retenue, le bouton se libère, l'objet est relu
+    local a = attente
+    if a2 ~= ERR_ITEM_NOT_FOUND or not (a and a.auctionID) then return end
+    NegoceDB.fantomes = NegoceDB.fantomes or {}
+    for k, t in pairs(NegoceDB.fantomes) do if time() - t >= 2 * 86400 then NegoceDB.fantomes[k] = nil end end
+    NegoceDB.fantomes[a.auctionID], envoyes[a.auctionID] = time(), nil
+    return abandonner("Annonce fantôme (l'HV la montre mais ne la vend pas) : écartée.")
   elseif event == "COMMODITY_PRICE_UPDATED" then -- le devis : prix à l'unité, total
     local a = attente
     if not (a and a.marchandise and not a.confirme) then return end

@@ -1024,6 +1024,25 @@ test("achat d'objet : une erreur libère le bouton et relance la recherche, rien
     assertEquals("ok", ok and "ok" or tostring(err))
 end)
 
+test("achat d'objet : « Objet introuvable » = annonce fantôme, écartée, le bouton passe à la suivante", function()
+    local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
+        preparerAchat(("%d:1:900:4000"):format(C))
+        reponseObjet(C, { { 450, 1, false, 4242 }, { 492, 1, false, 4243 } })
+        bouton(C):Click()
+        assertEquals(1, #bids)
+        FireEvent("UI_ERROR_MESSAGE", 1, ERR_ITEM_NOT_FOUND)
+        pret()
+        assertEquals(C, requetes[#requetes], "recherché à nouveau")
+        reponseObjet(C, { { 450, 1, false, 4242 }, { 492, 1, false, 4243 } }) -- le serveur la liste toujours
+        assertEquals("Acheter 1 à " .. P(492) .. " (1 / 1)", bouton(C):GetText(), "la fantôme écartée, bouton libre")
+        assertTrue(NegoceDB.fantomes[4242] ~= nil, "retenue (après /reload aussi)")
+        NegoceDB.fantomes = nil
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
 test("achat d'objet : HV fermée avant la réponse du jeu, l'achat est compté quand elle arrive", function()
     local ok, err = pcall(function()
         NegoceDonnees = nil -- rendu par finir()
