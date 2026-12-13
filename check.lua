@@ -836,6 +836,9 @@ do
   assert(A_{ chance = 0.2, neuve = 0.9, q = 1, net = 100, depot = 80 } == "garder", "70 de gain ne paie pas 80 de dépôt")
   assert(A_{ chance = 0.2, neuve = 0.9, q = 2, net = 100, depot = 80 } == "annuler", "140 > 80")
   assert(A_{ chance = 0.5, q = 1, net = 1 } == nil, "sans chance de la neuve : pas de conseil")
+  -- la baisse de prix comptée : 0,1 × 100 → 0,4 × 20 (8 < 10) : garder ; 0,1 × 100 → 0,9 × 60 : annuler
+  assert(A_{ chance = 0.1, neuve = 0.4, q = 1, net = 20, actuel = 100, depot = 0 } == "garder", "la neuve rapporte moins : garder")
+  assert(A_{ chance = 0.1, neuve = 0.9, q = 1, net = 60, actuel = 100, depot = 10 } == "annuler", "54 − 10 = 44 > 10")
   print("Négoce : conseils de vente OK")
 end
 
