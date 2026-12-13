@@ -329,8 +329,12 @@ for _, e in ipairs({ "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR"
   "AUCTION_HOUSE_SHOW", "AUCTION_CANCELED" }) do
   f:RegisterEvent(e)
 end
--- L'annonce annulée (AUCTION_CANCELED, son identifiant) : un retour inscrit au geste, pour son reste ; elle ne sera pas prise
--- pour vendue au relevé suivant.
+-- L'annonce annulée : un retour inscrit au geste, pour son reste ; elle ne sera pas prise pour vendue au relevé suivant.
+-- L'identifiant vient de l'appel (C_AuctionHouse.CancelAuction), la confirmation de AUCTION_CANCELED : son argument n'est pas
+-- l'identifiant (110 pour une annulation, vu en jeu le 13/12 : sans doute l'HV), et l'évènement arrive aussi sans annulation
+-- de notre part. Un AUCTION_CANCELED sans appel juste avant n'inscrit donc rien : le relevé dira le sort de l'annonce.
+local enAnnulation -- { id, t } : l'appel en attente de sa confirmation
+hooksecurefunc(C_AuctionHouse, "CancelAuction", function(annonce) enAnnulation = { id = annonce, t = GetTime() } end)
 local function annuler(annonce)
   if not annonce then return end
   annulees[annonce] = true
@@ -355,7 +359,9 @@ f:SetScript("OnEvent", function(_, event, a1, a2)
       log("mise_hv", p.id, p.qty, p.money, p.extra)
     end
   elseif event == "AUCTION_CANCELED" then
-    local ok, err = pcall(annuler, a1)
+    local e = enAnnulation
+    enAnnulation = nil
+    local ok, err = pcall(annuler, e and GetTime() - e.t < 10 and e.id or nil)
     NegoceDB.errors.ledger_annule = (not ok) and tostring(err) or nil
   elseif event == "AUCTION_HOUSE_POST_ERROR" then table.remove(poses, 1)
   elseif event == "AUCTION_HOUSE_POST_WARNING" then
