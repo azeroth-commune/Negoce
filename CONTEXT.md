@@ -213,7 +213,7 @@ Ce qu'une session a gagné, compté seulement à la vente : pour chaque vente, l
 _Avoid_: bourse (l'or entré moins l'or sorti, achats compris), bilan
 
 **Latent**:
-Ce que vaut le stock au cours du moment (plafonné à la revente, moins la part de l'HV) moins ce qu'il a coûté : un gain ou une perte pas encore vendus. Montré à côté du réalisé, jamais mélangé avec lui, et une perte latente reste visible (on décide sur ce que vaut le stock, jamais sur le prix payé). Réalisé + variation du latent = la marche du bilan du tableau de bord de l'atelier.
+Ce que vaut le stock au cours du moment (plafonné à la revente, moins la part de l'HV) moins ce qu'il a coûté : un gain ou une perte pas encore vendus ; un objet sans cours connu n'y compte pas. Montré à côté du réalisé, jamais mélangé avec lui, et une perte latente reste visible (on décide sur ce que vaut le stock, jamais sur le prix payé). Réalisé + variation du latent = la marche du bilan du tableau de bord de l'atelier.
 _Avoid_: virtuel
 
 ### La Surveillance
