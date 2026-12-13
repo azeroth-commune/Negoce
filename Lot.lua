@@ -11,7 +11,7 @@
 --             reste = ni vendu ni repris (où il est : l'état du jeu le dit)
 --   compte  { mise, cote (mis de côté), envoye, engage, disponible, aEnvoyer, apport, horsLot = { ventes HV hors lot de moins de GARDE } }
 --   arrete  l'arrêté après ces opérations : Ledger.lua le passe sur les opérations qu'il va oublier et l'enregistre.
---   Lot.rejouer : le compte à une suite d'instants (onglet Bilan, Negoce#142).
+--   Lot.rejouer, Lot.bilan, Lot.sessions : le compte à une suite d'instants, le bilan et le gain des sessions (onglet Bilan, Negoce#142).
 --   Lot.ecarts et Lot.resynchroniser : les écarts et l'arrêté neuf de l'option Resynchroniser (Negoce#115, en fin de fichier).
 -- Règles (glossaire : Lot) :
 --   un achat_hv qui porte une revente (et pas soi) fait partie du lot (objet, séance) ;
@@ -230,6 +230,32 @@ function Lot.rejouer(arrete, journal, instants)
       r[#r + 1] = { t = t, compte = c, lots = lots }
       e = suite
     end
+  end
+  return r
+end
+
+-- Le bilan à un instant (onglet Bilan, Negoce#142 ; celui du tableau de bord de l'atelier) : le réalisé (mise + mis de côté −
+-- apports, les lots soldés y sont) plus les lots ouverts, leur résultat et leur reste au cours (cours(id), nil : le prix
+-- payé), plafonné à la revente, moins la part de l'HV (cut). À une constante près (la mise de l'arrêté) : seule sa marche compte.
+function Lot.bilan(compte, lots, cours, cut)
+  local b = compte.mise + compte.cote - compte.apport
+  for _, l in ipairs(lots) do
+    if not l.solde then
+      local paye = l.achete > 0 and l.cout / l.achete or 0
+      b = b + l.resultat + l.reste * math.min(cours(l.id) or paye, l.revente or paye) * (1 - (cut or 0.05))
+    end
+  end
+  return b
+end
+
+-- Les sessions (17 h → 17 h, onglet Bilan) : entre deux points consécutifs de Lot.rejouer, la marche du bilan ;
+-- cours(id, t) le moins cher à l'instant t. { { debut, fin, gain }, … }.
+function Lot.sessions(points, cours, cut)
+  local r, avant = {}, nil
+  for _, p in ipairs(points) do
+    local b = Lot.bilan(p.compte, p.lots, function(id) return cours(id, p.t) end, cut)
+    if avant then r[#r + 1] = { debut = avant.t, fin = p.t, gain = b - avant.b } end
+    avant = { t = p.t, b = b }
   end
   return r
 end
