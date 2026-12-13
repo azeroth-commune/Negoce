@@ -134,8 +134,9 @@ end
 
 -- L'équipement (13/12 : le matos reçu d'un autre perso n'apparaissait pas dans Vendre ; au barème pour la vente seulement,
 -- Bourselourde#28) : posé au moins cher du moment (1 pc dessous : à l'unité), jamais sous sa revente du barème (b.rv) ni sous
--- le marchand + marge après part et dépôt, au plus le plafond du barème (3 × le moins cher sans lui) ; revente habituelle
--- sous le marchand, ou sans revente et l'HV qui ne rapporte pas assez : au marchand.
+-- le marchand + marge après part et dépôt, au plus le plafond du barème (3 × le moins cher sans lui). Au marchand quand
+-- son niveau des 72 h (b.n72, sinon sa revente ; sans barème, le moins cher) est sous le marchand + marge : jugé sur le
+-- niveau du moment plutôt que sur la revente prudente (13/12, un équipement à 1 po 53 qui partait au marchand).
 -- e = { b = la ligne du barème (ou nil), sell (prix du marchand), regle, actuel }.
 function Conseils.equipement(h, e)
   local R, actuel, sell, b = e.regle or {}, e.actuel, e.sell or 0, e.b or {}
@@ -145,7 +146,7 @@ function Conseils.equipement(h, e)
   local pm = plancherVente(sell, r24, cut, MARGE) or 1
   local marchand = sell > 0 and { genre = "marchand", q = h.tient, plancher = sell,
     texte = ("au marchand : %d (l'HV ne rapporte pas assez)"):format(h.tient) } or nil
-  if (b.rv and b.rv < pm) or (not b.rv and prix < pm) then return marchand end
+  if (b.n72 or b.rv or prix) < pm then return marchand end
   local plancher = math.max(pm, b.rv or 0)
   local texte = prix >= plancher and ("mettre en vente %d au moins cher du moment, %s"):format(h.tient, po(prix))
     or ("mettre en vente %d à la revente, %s (le moins cher est dessous)"):format(h.tient, po(plancher))
