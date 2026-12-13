@@ -1,7 +1,7 @@
 -- Négoce, le courrier de l'achat pour soi (Negoce#88, PRD #82, story 27) : un achat pour soi confirmé dont la ligne est
 -- pour un autre perso que l'acheteur est retenu « à envoyer » jusqu'à ce que le jeu confirme la lettre qui le porte.
 -- NegoceDB.aEnvoyer = { { id, qte, pour = GUID }, … }, une ligne par destinataire et objet (cumulée) ; montrée à part dans
--- l'onglet Surveillance (Marchand.lua), jamais avec les lots.
+-- la Surveillance de l'onglet Acheter (Marchand.lua), jamais avec les lots.
 -- Boîte aux lettres ouverte : un bouton sous la boîte, « Préparer la lettre pour X », remplit la lettre du jeu (onglet
 -- Envoyer, « À : » au nom entier, pièces jointes en quantités exactes depuis les sacs) ; le joueur clique Envoyer
 -- lui-même, jamais SendMail ici. L'envoi confirmé (AzerothCommune:QuandLettreEnvoyee) décompte ; à 0, la ligne part.
@@ -37,7 +37,7 @@ end
 local function nom(guid) local p = lib.Personnage(guid) return p and p.nom end
 local function prenom(guid) return (nom(guid) or "?"):match("^%S+") end
 
--- Le texte de l'onglet Surveillance : « À envoyer à Bélégar : 2 Étoffe de lin, … » par destinataire, ou nil.
+-- Le texte sous la Surveillance (onglet Acheter) : « À envoyer à Bélégar : 2 Étoffe de lin, … » par destinataire, ou nil.
 function ns.texteAEnvoyer()
   local par, ordre = {}, {}
   for _, e in ipairs(ns.aEnvoyer()) do
