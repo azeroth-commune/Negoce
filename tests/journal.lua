@@ -136,6 +136,70 @@ test("Journal : devant nous à la pose (#68)", function()
     assertTrue(ok, tostring(err))
 end)
 
+-- Le relevé de mes annonces (Negoce#155) : la liste du jeu (OWNED_AUCTIONS_UPDATED) relue contre les annonces du Journal. Une
+-- marchandise qui baisse sous le même identifiant est vendue à chaque fois ; disparue avant son terme : vendue pour son
+-- reste ; annulée (AUCTION_CANCELED) : un retour, pas une vente (le lot de l'annonce : check.lua).
+test("Journal : le relevé de mes annonces inscrit les ventes (#155)", function()
+    local AH, garde, moi = C_AuctionHouse, {}, UnitGUID("player")
+    local liste = {}
+    local bouchons = {
+        GetNumOwnedAuctions = function() return #liste end,
+        GetOwnedAuctionInfo = function(i) return liste[i] end,
+        HasFullOwnedAuctionResults = function() return true end,
+    }
+    for k, v in pairs(bouchons) do garde[k], AH[k] = AH[k], v end
+    local gardeLedger, gardeArrete, gardeOwned = NegoceDB.ledger, NegoceDB.arrete, NegoceDB.owned
+    local t = time() - 600
+    local function pose(annonce, q)
+        return { t = t + annonce, who = moi, kind = "mise_hv", id = 2589, qty = q, money = -q, deposit = q, unit = 150, annonce = annonce, terme = time() + 3600 }
+    end
+    NegoceDB.arrete = nil
+    NegoceDB.ledger = {
+        { t = t, who = moi, kind = "achat_hv", id = 2589, qty = 126, money = -6300, revente = 150, seance = 1 },
+        { t = t + 1, who = moi, kind = "achat_hv", id = 2589, qty = 10, money = -500, revente = 150, seance = 2 },
+        pose(10, 126), pose(20, 10),
+    }
+    local function annonce(id, q) return { auctionID = id, status = 0, quantity = q, buyoutAmount = 150, itemKey = { itemID = 2589 }, timeLeftSeconds = 3600 } end
+    local function ventes()
+        local r = {}
+        for _, e in ipairs(NegoceDB.ledger) do if e.kind == "vente_hv" then r[#r + 1] = e end end
+        return r
+    end
+    local ok, err = pcall(function()
+        liste = { annonce(10, 109), annonce(20, 10) }
+        FireEvent("OWNED_AUCTIONS_UPDATED")
+        liste = { annonce(10, 74), annonce(20, 10) }
+        FireEvent("OWNED_AUCTIONS_UPDATED")
+        FireEvent("OWNED_AUCTIONS_UPDATED")
+        local v = ventes()
+        assertEquals(2, #v, "126 → 109 → 74 : deux ventes")
+        assertEquals(17, v[1].qty)
+        assertEquals(35, v[2].qty)
+        assertEquals(10, v[2].annonce)
+        assertEquals(17 * 150 - 127 + 17, v[1].money, "quantité × prix − 5 % + dépôt rendu")
+        -- la seconde annonce disparaît avant son terme : vendue pour son reste
+        liste = { annonce(10, 74) }
+        FireEvent("OWNED_AUCTIONS_UPDATED")
+        v = ventes()
+        assertEquals(3, #v)
+        assertEquals(20, v[3].annonce)
+        assertEquals(10, v[3].qty)
+        assertEquals(74, NegoceDB.owned[moi].q[2589], "ce qui est encore en vente")
+        -- annulée : un retour pour son reste, jamais une vente
+        FireEvent("AUCTION_CANCELED", 10)
+        local r = NegoceDB.ledger[#NegoceDB.ledger]
+        assertEquals("retour_hv", r.kind)
+        assertEquals(74, r.qty)
+        assertEquals("annule", r.cause)
+        liste = {}
+        FireEvent("OWNED_AUCTIONS_UPDATED")
+        assertEquals(3, #ventes(), "annulée : pas une vente")
+    end)
+    for k, v in pairs(garde) do AH[k] = v end
+    NegoceDB.ledger, NegoceDB.arrete, NegoceDB.owned = gardeLedger, gardeArrete, gardeOwned
+    assertTrue(ok, tostring(err))
+end)
+
 -- Courrier entre mes persos (Negoce#94) : une lettre confirmée par le jeu, vue par le crochet de SendMail du socle, est
 -- inscrite au Journal avec l'or sortant ; une lettre qui échoue n'inscrit rien.
 test("Journal : une lettre envoyée avec or et objet → courrier_envoye", function()
