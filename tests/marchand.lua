@@ -1047,32 +1047,6 @@ test("achat d'objet : « Objet introuvable » libère aussitôt le bouton, prix 
     assertTrue(ok, tostring(err))
 end)
 
-test("achat d'objet : le survol refait la recherche de l'objet et tient la file jusqu'au clic", function()
-    local ok, err = pcall(function()
-        NegoceDonnees = nil -- rendu par finir()
-        preparerAchat(("%d:2:900:4000,%d:2:500:2500"):format(C, D))
-        for _ = 1, 4 do
-            local id = requetes[#requetes]
-            if id == C then reponseObjet(C, { { 870, 1, false, 5001 } })
-            elseif id == D then reponseObjet(D, { { 400, 1, false, 5002 } }) else pret() end
-        end
-        local n = #requetes
-        -- la dernière recherche n'est pas forcément C : survoler C la remet devant
-        bouton(C):GetScript("OnEnter")(bouton(C))
-        if requetes[#requetes] ~= C then pret(); assertEquals(C, requetes[#requetes], "C recherché au survol") end
-        reponseObjet(C, { { 870, 1, false, 5001 } })
-        local m = #requetes
-        pret()
-        assertEquals(m, #requetes, "file tenue : pas d'autre recherche tant que le bouton est survolé")
-        bouton(C):Click()
-        assertEquals(1, #bids)
-        assertEquals(5001, bids[1][1])
-        assertTrue(#requetes >= n)
-    end)
-    finir()
-    assertTrue(ok, tostring(err))
-end)
-
 test("achat d'objet : HV fermée avant la réponse du jeu, l'achat est compté quand elle arrive", function()
     local ok, err = pcall(function()
         NegoceDonnees = nil -- rendu par finir()
@@ -2021,20 +1995,6 @@ test("lignes de projet : origine le projet, sans Retirer ni menu, l'achat ne la 
         assertEquals(a0, appels, "une réponse de recherche ne refait pas les lignes de projet (~300 ms chez Composants)")
         r = projet(C)
         assertEquals("Acheter 1 à " .. P(850), r.cells[6]:GetText())
-        -- une autre recherche est partie depuis (la file continue) : le 1er clic refait celle de C (la courante du jeu),
-        -- sans acheter ; le serveur n'achète que dans la recherche courante (« Objet introuvable », 13/12)
-        if requetes[#requetes] ~= C then
-            r.cells[6]:Click()
-            assertEquals(0, #bids, "pas d'achat hors de la recherche courante")
-            for _ = 1, 3 do
-                local id = requetes[#requetes]
-                if id == C then break end
-                if id then reponseObjet(id, {}) else pret() end
-            end
-            assertEquals(C, requetes[#requetes], "recherché à nouveau avant l'achat")
-            reponseObjet(C, { { 850, 1, false, 77 } })
-            r = projet(C)
-        end
         r.cells[6]:Click()
         assertEquals(1, #bids, "un clic, un appel")
         FireEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 77)

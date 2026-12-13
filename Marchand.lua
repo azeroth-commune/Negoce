@@ -351,11 +351,7 @@ local function chercher(cle)
   C.SendSearchQuery(cle, TRI, true)
 end
 
--- La recherche courante du jeu (la dernière envoyée) et son heure : le serveur n'achète une annonce à l'unité que dans
--- la recherche courante (sinon « Objet introuvable », 13/12 ; TSM refait la recherche de l'objet juste avant d'acheter).
-local courante, envoiT
 local function envoyer(id)
-  courante, envoiT = id ~= LISTE and id or nil, GetTime()
   if id == LISTE then return montrerListe() end
   local _, loc = sacs(id)
   if not loc then
@@ -384,10 +380,6 @@ local function envoyer(id)
 end
 
 local relance -- une relance de la pompe déjà prévue
--- Un achat à l'unité qu'on s'apprête à cliquer (bouton survolé ou cliqué) : sa recherche passe devant et reste la courante
--- (la file attend) jusqu'au clic, à la sortie du bouton ou au bout de 10 s.
-local tenuId, tenuJusqu
-local function tenu() return tenuId and GetTime() < tenuJusqu and courante == tenuId end
 local depuis, veille -- l'heure d'envoi de la recherche en cours ; une veille déjà prévue
 local pompe
 -- Une recherche sans réponse au bout de 3 s (bloqué « Recherche... » le 29/11, débloqué par une recherche d'Auctionator) :
@@ -426,7 +418,7 @@ function pompe()
     if file[1] and not relance then relance = true; C_Timer.After(0.5, function() relance = false; pompe() end) end
     return
   end
-  while file[1] and not enCours and not tenu() do
+  while file[1] and not enCours do
     local id = table.remove(file, 1)
     if envoyer(id) then enCours, depuis = id, GetTime() end
   end
@@ -974,33 +966,10 @@ end
 -- s'il ne dépasse pas N × prix max (contrôle sur le total, décidé au grill), ConfirmCommoditiesPurchase.
 -- Le reste baisse quand le jeu confirme l'achat (AUCTION_HOUSE_PURCHASE_COMPLETED, COMMODITY_PURCHASE_SUCCEEDED), puis
 -- l'objet est recherché aussitôt ; une erreur libère le bouton et relance la recherche.
--- Prête : la recherche courante du jeu est celle de cet objet, sa réponse arrivée depuis l'envoi et récente (15 s).
-local function pret(id)
-  local m = marche[id]
-  return courante == id and m and m.t >= envoiT and GetTime() - m.t < 15
-end
--- Préparer l'achat à l'unité de o : sa recherche devant, puis la file tenue (voir tenu).
-local function preparer(o)
-  tenuId, tenuJusqu = o.id, GetTime() + 10
-  if not pret(o.id) then rechercher(o.id, true) end
-  C_Timer.After(10.1, pompe)
-end
-local function lacher()
-  tenuId = nil
-  pompe()
-end
-
 local function acheter(o)
   if o.reserve then return end
   local _, d, suite = etatAchat(o)
   if not d or (attente and not suite) then return end
-  -- à l'unité, hors recherche courante : ce clic la prépare (la réponse en ~1 s), le suivant achète
-  if not d.marchandise and not suite and not pret(o.id) then
-    raisons[o] = "Prix relu juste avant l'achat : reclique."
-    preparer(o)
-    marche[o.id] = nil
-    return rafraichir()
-  end
   local k = cleAchat(o)
   if k and not figees[k] then figees[k] = o.qte end -- la quantité de l'ordre, figée au premier clic
   if suite then -- le devis est là : confirmer, s'il vaut encore
@@ -1016,7 +985,6 @@ local function acheter(o)
   else
     envoyes[d.a.auctionID] = { o = o, q = d.q, t = GetTime(), cle = cleAchat(o) }
     C_AuctionHouse.PlaceBid(d.a.auctionID, d.total)
-    tenuId = nil
     local a = { o = o, q = d.q, achat = true, auctionID = d.a.auctionID }
     attente = a
     -- Annonce partie entre la recherche et le clic : le jeu ne répond rien, le bouton restait sur « Achat... ».
@@ -1039,12 +1007,7 @@ local function bulleAchat(self, o)
   GameTooltip:Show()
 end
 
-local function bulleBouton(self)
-  local o = self:GetParent().ordre
-  local _, d = etatAchat(o)
-  if d and not d.marchandise and not attente then preparer(o) end -- au survol : prêt avant le clic
-  bulleAchat(self, o)
-end
+local function bulleBouton(self) bulleAchat(self, self:GetParent().ordre) end
 
 ---------------------------------------------------------------------------------------------------
 -- La fenêtre, onglet Acheter (Negoce#138) : une ligne par ordre d'achat, puis la réserve, puis, sous un intertitre, la
@@ -1119,7 +1082,7 @@ local function nouvelleLigne()
   l.bouton:SetPoint("LEFT", L_OBJET + L_QTE + L_PRIX + 8, 0)
   l.bouton:SetScript("OnClick", function(self) acheter(self:GetParent().ordre) end)
   l.bouton:SetScript("OnEnter", bulleBouton)
-  l.bouton:SetScript("OnLeave", function() GameTooltip:Hide(); lacher() end)
+  l.bouton:SetScript("OnLeave", function() GameTooltip:Hide() end)
   l.bouton:SetMotionScriptsWhileDisabled(true) -- la bulle dit aussi pourquoi un bouton est grisé
   return l
 end
