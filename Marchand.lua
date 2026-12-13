@@ -730,10 +730,10 @@ local function lireMarchandise(id)
 end
 -- Annonces fantômes (13/12) : l'HV de Forever en liste qu'on ne peut pas acheter (« Objet introuvable », même dans l'HV
 -- du jeu, Négoce désactivé). Une annonce refusée une fois n'est plus proposée : NegoceDB.fantomes[auctionID] = time(),
--- gardé 2 jours (une annonce dure au plus 48 h).
+-- gardé 1 jour ; par identifiant d'annonce : une nouvelle annonce au même prix reste proposée.
 local function fantome(auctionID)
   local f = NegoceDB.fantomes
-  return f and f[auctionID] and time() - f[auctionID] < 2 * 86400
+  return f and f[auctionID] and time() - f[auctionID] < 86400
 end
 local function lireObjet(cle)
   local bas, aMoi, annonces = nil, nil, {}
@@ -1874,7 +1874,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     local a = attente
     if a2 ~= ERR_ITEM_NOT_FOUND or not (a and a.auctionID) then return end
     NegoceDB.fantomes = NegoceDB.fantomes or {}
-    for k, t in pairs(NegoceDB.fantomes) do if time() - t >= 2 * 86400 then NegoceDB.fantomes[k] = nil end end
+    for k, t in pairs(NegoceDB.fantomes) do if time() - t >= 86400 then NegoceDB.fantomes[k] = nil end end
     NegoceDB.fantomes[a.auctionID], envoyes[a.auctionID] = time(), nil
     return abandonner("Annonce fantôme (l'HV la montre mais ne la vend pas) : écartée.")
   elseif event == "COMMODITY_PRICE_UPDATED" then -- le devis : prix à l'unité, total
