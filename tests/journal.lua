@@ -186,7 +186,9 @@ test("Journal : le relevé de mes annonces inscrit les ventes (#155)", function(
         assertEquals(10, v[3].qty)
         assertEquals(74, NegoceDB.owned[moi].q[2589], "ce qui est encore en vente")
         -- annulée : un retour pour son reste, jamais une vente
-        FireEvent("AUCTION_CANCELED", 10)
+        FireEvent("AUCTION_CANCELED", 10) -- sans appel de notre part : rien (l'évènement arrive aussi sans annulation)
+        C_AuctionHouse.CancelAuction(10)
+        FireEvent("AUCTION_CANCELED", 110) -- l'argument n'est pas l'identifiant (vu en jeu le 13/12)
         local r = NegoceDB.ledger[#NegoceDB.ledger]
         assertEquals("retour_hv", r.kind)
         assertEquals(74, r.qty)

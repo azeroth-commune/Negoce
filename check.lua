@@ -8,7 +8,7 @@ GetTime = function() return 100 end
 hooksecurefunc = function(t, name, fn)
   if type(t) == "string" then return end -- crochets sur les fonctions globales du jeu : pas simulés
   local orig = t[name]
-  t[name] = function(...) local r = orig(...) fn(...) return r end
+  t[name] = function(...) local r = orig and orig(...) fn(...) return r end
 end
 Enum = { BagIndex = {} }
 C_Container, C_AuctionHouse, C_Item, C_Map = {}, {}, {}, {}
@@ -992,6 +992,7 @@ NegoceDB.ledger = { { t = time() - 100, who = MOI, kind = "mise_hv", id = 3857, 
   terme = time() + 3600 } }
 local frames2 = {}
 C_AuctionHouse.PostCommodity, C_AuctionHouse.CalculateCommodityDeposit = noop, noop
+C_AuctionHouse.CancelAuction = noop
 C_AuctionHouse.StartCommoditiesPurchase, C_AuctionHouse.ConfirmCommoditiesPurchase = noop, noop -- crochetables par le Journal
 C_Item.GetItemID = function(item) return item end
 CreateFrame = function() local fr = { RegisterEvent = function(self, e) self[e] = true end }; fr.SetScript = function(self, _, fn) self.fn = fn end; frames2[#frames2 + 1] = fr; return fr end
@@ -1032,7 +1033,9 @@ do
   assert(#v == 2 and v[1].qty == 17 and v[2].qty == 35 and v[1].annonce == 78 and v[2].annonce == 78, "126 → 109 → 74 : deux ventes, 17 et 35")
   assert(v[1].money == 17 * 150 - 127 + 51 and v[1].gross == 2550 and v[1].cut == 127 and v[1].deposit == 51, "recette calculée de l'annonce")
   assert(NegoceDB.owned[MOI].q[3857] == 74, "ce qui est encore en vente")
-  lf.fn(lf, "AUCTION_CANCELED", 78)
+  lf.fn(lf, "AUCTION_CANCELED", 78) -- sans appel : rien
+  C_AuctionHouse.CancelAuction(78)
+  lf.fn(lf, "AUCTION_CANCELED", 110)
   local r = NegoceDB.ledger[#NegoceDB.ledger]
   assert(r.kind == "retour_hv" and r.qty == 74 and r.annonce == 78 and r.cause == "annule", "annulée : un retour pour son reste")
   lf.fn(lf, "OWNED_AUCTIONS_UPDATED") -- la liste la montre encore : ni vente, ni pose
