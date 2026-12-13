@@ -226,7 +226,7 @@ _Avoid_: prix max (l'ordre d'achat), plancher (la vente)
 Un objet de la Surveillance mis en vente sous son seuil, ou mis en vente tout court quand il n'a pas assez d'historique ; annoncée une fois par annonce, sur le bureau du PC et dans l'onglet.
 
 **Achat pour soi**:
-Un achat fait depuis la Surveillance : il entre au Journal (donc au stock à coût connu), mais ne fait jamais de lot et ne touche jamais à la mise ; toujours montré à part des lots. Pour un autre perso, il part au courrier.
+Un achat fait depuis la Surveillance : il entre au Journal (donc au stock à coût connu), mais ne fait jamais de lot ; toujours montré à part des lots. Payé par un autre perso, il ne touche à rien ; payé par le perso de négoce, c'est de l'or qui sort hors lot : pris sur le mis de côté en attente, puis sur la mise (égalité de la mise). Pour un autre perso, il part au courrier.
 
 ## Limites connues
 

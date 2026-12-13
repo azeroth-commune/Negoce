@@ -555,6 +555,82 @@ do
   assert(c0.stock[DUR] == nil and #Lot.lireLaBoite(c0, { [A] = 3 }, DUR, 100) == 0, "avant la bascule : pas de stock, rien de constaté")
 end
 print("Négoce : stock rejoué, constat et à lire au courrier OK")
+-- L'or rejoué et l'égalité de la mise (#158, ADR 0008 de l'atelier) : l'or du perso de négoce = mise + mis de côté pas envoyé +
+-- ce que les lots pas rangés ont rendu moins ce qu'ils ont coûté, après chaque opération ; le constat d'or : apport ou retrait.
+do
+  -- La bascule : 10 000 d'or, 10 A en main qui ont un lot ouvert (repris à 50 l'unité).
+  local ouvert = { { id = A, reste = 10, who = DUR } }
+  local depart = Lot.bascule(ouvert, { envoye = 0, apport = 0 }, 500, 10000, { [A] = 10 }, {}, function() return 50 end, DUR)
+  assert(depart.argent[DUR] == 10000 and depart.mise == 10500, "la bascule pose l'or de référence")
+  local loin = 3000 + Lot.GARDE + 1
+  local J = {
+    achat(600, B, 4, -400, 600),                                            -- pour un ordre : un lot
+    op("mise_hv", 610, B, 4, -8, { annonce = 71, unit = 150, terme = 9000 }), -- pose, dépôt au lot
+    op("vente_hv", 620, B, 1, 145, { annonce = 71 }),                       -- vente partielle
+    op("retour_hv", 630, B, 3, 0, { annonce = 71, cause = "annule" }),      -- retour
+    op("courrier_envoye", 640, nil, nil, 0, { pour = FAE, objets = { { id = B, count = 1, valeur = 120 } } }), -- repris
+    op("courrier_envoye", 650, nil, nil, -30, { pour = FAE }),              -- or envoyé : mis de côté en attente, puis retrait
+    op("apport", 660, nil, nil, 200),                                       -- apport : pas d'or qui bouge
+    op("achat_hv", 670, X, 2, -60),                                         -- achat hors ordre
+    op("achat_hv", 675, X, 1, -25, { soi = true, revente = 90, seance = 600 }), -- achat pour soi
+    op("achat_marchand", 680, X, 5, -50),                                   -- achat au marchand
+    op("vente_marchand", 690, X, 3, 12),                                    -- vente hors lot : un apport
+    op("mise_hv", 700, X, 2, -4, { annonce = 72, unit = 40, terme = 9000 }), -- dépôt hors lot
+    op("vente_hv", 710, X, 2, 80, { annonce = 72 }),                        -- vente hors lot d'une annonce
+    op("constat", 720, A, -2, 0),                                           -- 2 A sortis du lot de reprise : une perte
+    op("vente_marchand", 730, B, 2, 700),                                   -- le lot de B soldé, avec un gain
+    op("vente_marchand", 740, A, 8, 100),                                   -- le lot de reprise soldé, à perte
+    op("courrier_envoye", 750, nil, nil, -40, { who = FAE, pour = DUR }),   -- or reçu d'un de mes persos : un apport
+    op("courrier_recu", 760, nil, nil, 40, { de = "Faelith" }),             -- lu : rien de plus
+    op("courrier_envoye", 770, nil, nil, -15, { dest = "Inconnu" }),        -- or envoyé à un autre joueur : une sortie
+    op("fabrication", 780, 77, 1, -30), op("consommation", 781, X, 1, 30),  -- pas d'or
+    op("constat", 790, nil, nil, -35, { name = "Or" }),                     -- une réparation : constat d'or, un retrait
+    op("achat_marchand", loin, X, 1, -1),                                   -- les lots soldés sont rangés (GARDE passée)
+  }
+  local attendu = { [600] = -400, [610] = -8, [620] = 145, [650] = -30, [670] = -60, [675] = -25, [680] = -50, [690] = 12, [700] = -4,
+    [710] = 80, [730] = 700, [740] = 100, [750] = 40, [770] = -15, [790] = -35, [loin] = -1 }
+  local bourse = 10000
+  for i = 1, #J do
+    local j = {}
+    for k = 1, i do j[k] = J[k] end
+    local lots, c, arrete = Lot.calculer(depart, j)
+    bourse = bourse + (attendu[J[i].t] or 0)
+    assert(c.argent[DUR] == bourse, "or rejoué après l'opération " .. i .. " (" .. J[i].kind .. ") : " .. c.argent[DUR] .. " / " .. bourse)
+    assert(math.abs(c.ecartMise) < 0.001, "égalité de la mise après l'opération " .. i .. " (" .. J[i].kind .. ") : " .. c.ecartMise)
+    local ouverts = 0 -- la même égalité, recomptée du compte et des lots rendus
+    for _, l in ipairs(lots) do if not l.solde then ouverts = ouverts + l.resultat end end
+    assert(math.abs(c.mise + c.cote - c.envoye + ouverts - bourse) < 0.001, "égalité recomptée du compte, opération " .. i)
+    -- et d'arrêté en arrêté : le reste du Journal rejoué sur l'arrêté rendu donne le même or
+    local suite = {}
+    for k = i + 1, #J do suite[#suite + 1] = J[k] end
+    local _, c2 = Lot.calculer(arrete, suite)
+    assert(math.abs(c2.ecartMise) < 0.001, "égalité tenue d'arrêté en arrêté, coupé après " .. i)
+  end
+  -- Un achat hors ordre : le mis de côté en attente d'abord, puis la mise.
+  local base = { mise = 1000, cote = 300, envoye = 100, apport = 0, dernier = 500, apres = 500, negoce = DUR, argent = { [DUR] = 1200 }, lots = {} }
+  local _, c = Lot.calculer(base, { op("achat_hv", 600, X, 1, -150) })
+  assert(c.envoye == 250 and c.mise == 1000 and c.ecartMise == 0, "150 hors ordre : pris sur les 200 de mis de côté en attente")
+  _, c = Lot.calculer(base, { op("achat_hv", 600, X, 1, -150), op("achat_marchand", 610, X, 1, -150) })
+  assert(c.envoye == 300 and c.mise == 900 and c.apport == -100 and c.ecartMise == 0, "au-delà : un retrait de la mise")
+  _, c = Lot.calculer(base, { op("achat_hv", 600, X, 1, -150, { who = FAE }) })
+  assert(c.envoye == 100 and c.mise == 1000 and c.argent[DUR] == 1200, "l'achat d'un autre perso ne touche à rien")
+  -- Une réparation : un constat d'or, un retrait ; le résultat d'aucun lot ne change, le mis de côté non plus.
+  local avec = { achat(600, B, 4, -400, 600), op("vente_marchand", 610, B, 1, 150) }
+  local lots0, c0 = Lot.calculer(depart, avec)
+  local o = Lot.constaterOr(c0.argent[DUR], c0.argent[DUR] - 35, DUR)
+  assert(o.kind == "constat" and o.money == -35 and o.id == nil and o.who == DUR, "l'or observé sous l'or rejoué : un constat de la différence")
+  assert(Lot.constaterOr(c0.argent[DUR], c0.argent[DUR], DUR) == nil, "d'accord : pas de constat")
+  o.t = 700
+  local lots1, c1 = Lot.calculer(depart, joindre(avec, { o }))
+  assert(c1.mise == c0.mise - 35 and c1.apport == c0.apport - 35 and c1.cote == c0.cote and c1.envoye == c0.envoye, "un retrait, à la mise seule")
+  for i, l in ipairs(lots0) do assert(lots1[i].resultat == l.resultat and lots1[i].reste == l.reste, "aucun lot ne change") end
+  assert(c1.argent[DUR] == c0.argent[DUR] - 35 and c1.ecartMise == 0 and Lot.constaterOr(c1.argent[DUR], c0.argent[DUR] - 35, DUR) == nil,
+    "après le constat, l'or rejoué égale l'or observé")
+  -- Sans or de référence (avant la bascule) : rien n'est rejoué, la mise suit les règles d'avant.
+  local _, cx = Lot.calculer(DEPART, { op("achat_hv", 600, X, 1, -150) })
+  assert(cx.ecartMise == nil and cx.argent[DUR] == nil and cx.mise == 10000, "pas d'or de référence : pas d'égalité à tenir")
+end
+print("Négoce : or rejoué et égalité de la mise OK")
 -- Ordres.lua (Negoce#113) : barème + scan + lots + mise + sacs → ordres d'achat classés ; on ne teste que ce qu'il rend.
 load("Ordres")
 do

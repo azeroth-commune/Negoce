@@ -26,7 +26,9 @@
 --     annonce_finie    une annonce absente de l'HV après son terme (relevé de mes annonces) : ses unités sont « à lire au
 --                      courrier » (glossaire) jusqu'à ce que la boîte ouverte tranche (retour_hv, vente_hv) ; qty : son reste
 --     constat          le jeu contredit le stock rejoué du perso de négoce (glossaire ; Negoce#157), à la boîte ouverte :
---                      qty signée (apparu, sorti), jamais d'argent ; sorti d'un lot : une perte du lot (Lot.lua)
+--                      qty signée (apparu, sorti), jamais d'argent ; sorti d'un lot : une perte du lot (Lot.lua) ;
+--                      sans objet (name = « Or », Negoce#158) : un constat d'or, money signé = l'or que le jeu montre (bourse +
+--                      lettres) en plus ou en moins de l'or rejoué ; un apport ou un retrait de la mise
 --     fabrication      objet fabriqué (CONTEXT.md) : money = −(valeur des composants consommés), son coût de revient
 --     consommation     composant consommé par une fabrication : money = +sa valeur ; craft = l'objet fabriqué ; own, ownValue :
 --                      la part « utilisé par nous » (au-delà du stock à coût connu), au prix d'achat de la lib ; noPrice : sans prix
@@ -507,16 +509,18 @@ local KIND = { achat_marchand = "Achat marchand", vente_marchand = "Vente marcha
   achat_hv = "Achat HV", vente_hv = "Vente HV", retour_hv = "Retour HV", fabrication = "Fabrication", consommation = "Consommation",
   courrier_envoye = "Courrier envoyé", courrier_recu = "Courrier reçu",
   apport = "Apport à la mise", annonce_finie = "À lire au courrier", constat = "Constat" }
--- Les constats d'une période (glossaire : la mesure de la divergence) : unités apparues et sorties, nombre de constats.
+-- Les constats d'une période (glossaire : la mesure de la divergence) : unités apparues et sorties, nombre de constats, et
+-- le total des constats d'or (signé).
 function ns.constats(days)
-  local since, plus, moins, n = days and (time() - days * 86400) or 0, 0, 0, 0
+  local since, plus, moins, n, argent = days and (time() - days * 86400) or 0, 0, 0, 0, 0
   for _, e in ipairs(NegoceDB.ledger or {}) do
     if e.kind == "constat" and e.t >= since then
       n = n + 1
-      if (e.qty or 0) > 0 then plus = plus + e.qty else moins = moins - (e.qty or 0) end
+      if not e.id then argent = argent + (e.money or 0)
+      elseif (e.qty or 0) > 0 then plus = plus + e.qty else moins = moins - (e.qty or 0) end
     end
   end
-  return plus, moins, n
+  return plus, moins, n, argent
 end
 local function date(t) return t and t > 0 and _G.date("%d/%m %H:%M", t) or "–" end
 local function itemName(e) return e.id and (C_Item.GetItemNameByID(e.id) or e.name) or e.name or "" end
@@ -553,7 +557,7 @@ local OPS = {
   { key = "who", title = "Perso", w = 90, asc = true, get = function(e) return ns.nomDuPerso(e.who) end,
     fmt = function(v) return v end },
   { key = "kind", title = "Opération", w = 96, asc = true, get = function(e)
-      return (KIND[e.kind] or e.kind) .. (e.soi and " (pour soi)" or "") .. (e.kind == "constat" and ((e.qty or 0) > 0 and " : apparu" or " : sorti") or "")
+      return (KIND[e.kind] or e.kind) .. (e.soi and " (pour soi)" or "") .. (e.kind == "constat" and (not e.id and " : or" or (e.qty or 0) > 0 and " : apparu" or " : sorti") or "")
     end,
     fmt = function(v, e) return (e.money or 0) >= 0 and v or ("|cffcccccc" .. v .. "|r") end },
   { key = "item", title = "Objet", w = 170, asc = true, extensible = true, get = itemName, fmt = itemText,
@@ -577,9 +581,9 @@ local function refresh()
   local list, total = ns.ledgerSummary(days)
   local since, entries = days and (time() - days * 86400) or 0, {}
   for _, e in ipairs(NegoceDB.ledger or {}) do if e.t >= since then entries[#entries + 1] = e end end
-  local plus, moins = ns.constats(days)
-  frame.status:SetText(("Bilan sur %s : %s — %d objet(s), %d opération(s) — constats : %d apparu(s), %d sorti(s)"):format(
-    PERIODS[frame.period][2], lib.ArgentSigne(total), #list, #entries, plus, moins))
+  local plus, moins, _, argent = ns.constats(days)
+  frame.status:SetText(("Bilan sur %s : %s — %d objet(s), %d opération(s) — constats : %d apparu(s), %d sorti(s), or %s"):format(
+    PERIODS[frame.period][2], lib.ArgentSigne(total), #list, #entries, plus, moins, lib.ArgentSigne(argent)))
   if frame.view == 3 then -- tracé : tout l'historique de l'objet, la période ne compte pas
     local s
     entries, s = ns.ledgerTrace(frame.trace)
