@@ -1816,23 +1816,11 @@ function ns.reglagesMarchand(page, ancre)
   end)
 end
 
--- Les prix d'achat vieillissent : une annonce bon marché part vite (« Objet introuvable » au clic, 13/12). Fenêtre ouverte,
--- chaque ordre d'achat dont la réponse a plus de 30 s est recherché à nouveau (en fin de file, une recherche à la fois).
-local FRAIS = 30
-C_Timer.NewTicker(10, function()
-  if not (hvOuverte and f and f:IsShown()) or attente then return end
-  for _, o in ipairs(achats()) do
-    local m = marche[o.id]
-    if o.reste > 0 and m and GetTime() - (m.t or 0) > FRAIS then rechercher(o.id) end
-  end
-end)
-
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED",
   "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR",
   "BAG_UPDATE_DELAYED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "PLAYER_MONEY",
-  "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED",
-  "UI_ERROR_MESSAGE" }) do
+  "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED" }) do
   ev:RegisterEvent(e)
 end
 ev:SetScript("OnEvent", function(_, event, a1, a2)
@@ -1872,13 +1860,6 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
       if not achat then rechercher(a.o.id, true) end
     end
     rafraichir()
-  elseif event == "UI_ERROR_MESSAGE" then
-    -- « Objet introuvable. » après un PlaceBid : l'annonce est partie entre la recherche et le clic (13/12, fréquent sur
-    -- les recettes). Le jeu n'envoie rien d'autre : sans ça le bouton restait « Achat... » 5 s, puis 60 s (achat en vol).
-    local a = attente
-    if a2 ~= ERR_ITEM_NOT_FOUND or not (a and a.auctionID) then return end
-    envoyes[a.auctionID] = nil
-    return abandonner("Annonce déjà partie : prix relu.")
   elseif event == "COMMODITY_PRICE_UPDATED" then -- le devis : prix à l'unité, total
     local a = attente
     if not (a and a.marchandise and not a.confirme) then return end
