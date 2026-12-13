@@ -1570,6 +1570,12 @@ function ns.basculer()
     if not dit then dit = true; print("Négoce : passe à l'HV puis rouvre la boîte, pour la bascule.") end
     return
   end
+  -- Une boîte qui ne montre pas toutes ses lettres (plus de 50) : leur or et leurs objets manqueraient à l'arrêté.
+  local montrees, total = GetInboxNumItems()
+  if (total or montrees) > montrees then
+    if not dit then dit = true; print("Négoce : vide un peu la boîte puis rouvre-la, pour la bascule (plus de 50 lettres).") end
+    return
+  end
   local lots, c = ns.calculerLots()
   lue = true
   NegoceDB.arrete = ns.Lot.bascule(lots, c, time(), orCompte(), enMain(), vu.a, function(id)
@@ -1598,15 +1604,12 @@ function ns.lireLaBoite()
     ns.ledgerLog(kind, id, qty, money, o)
   end
   -- L'or (Negoce#158, glossaire : Constat, Égalité de la mise) : la bourse et les lettres contre l'or rejoué ; la différence est un
-  -- constat d'or (apport ou retrait). Pas tant qu'une vente a moins de 65 min : son or met une heure à arriver au courrier.
-  -- ponytail: une vente tranchée à la boîte (src « boite ») n'a pas d'instant connu, elle ne retient pas la vérification : toute
-  -- récente, elle donne un retrait puis un apport d'une heure d'écart.
-  local moi, attente = UnitGUID("player"), false
-  for i = #(NegoceDB.ledger or {}), 1, -1 do
-    local e = NegoceDB.ledger[i]
-    if e.t < time() - 65 * 60 then break end
-    if e.kind == "vente_hv" and e.who == moi and e.src ~= "boite" then attente = true end
-  end
+  -- constat d'or (apport ou retrait). Pas tant que de l'or est en route : au dernier relevé de l'HV, une ligne « vendu » dont
+  -- l'or n'était pas encore arrivé au courrier (enRoute, Ledger.lua). Une vente faite depuis ce relevé n'est ni au Journal ni
+  -- au courrier : elle ne fausse rien.
+  local moi = UnitGUID("player")
+  local vu = NegoceDB.owned and NegoceDB.owned[moi]
+  local attente = time() < (vu and vu.enRoute or 0)
   local _, c2 = ns.calculerLots()
   local o = not attente and c2.argent[moi] and ns.Lot.constaterOr(c2.argent[moi], orCompte(), moi)
   if o then ns.ledgerLog("constat", nil, nil, o.money, { name = "Or", src = o.src }) end
