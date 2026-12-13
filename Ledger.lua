@@ -7,16 +7,21 @@
 --   kind :
 --     achat_marchand   acheté chez un marchand (BuyMerchantItem)
 --     vente_marchand   vendu à un marchand (clic droit sur un objet, marchand ouvert)
---     mise_hv          mis en vente à l'HV : money = −dépôt ; unit, duration ; annonce = identifiant de l'annonce
---                      (auctionID, #65 : relie la mise, la vente et les instantanés de Bourselourde)
+--     mise_hv          mis en vente à l'HV : money = −dépôt ; unit, duration, terme (l'instant où elle expire) ; annonce =
+--                      identifiant de l'annonce (auctionID, #65 : relie la mise, la vente et les instantanés de Bourselourde ;
+--                      Negoce#155 : c'est par lui que Lot.lua suit l'annonce jusqu'à son sort) ; src = "releve" : une pose que
+--                      le Journal n'avait pas vue, lue dans la liste de mes annonces (sans dépôt connu)
 --                      devant, memePrix (#68) : quantités moins chère et au même prix dans les résultats de recherche
 --                      présents à la pose (nos annonces comprises) ; absents sans recherche lisible
 --     achat_hv         acheté à l'HV : inscrit au rappel d'achat confirmé du socle (lot ou objet à l'unité), puis marqué
 --                      par le courrier « Vente gagnée » (mail = true) ; ce courrier inscrit seul un achat que le socle n'a
 --                      pas vu (enchère gagnée, socle absent) ; revente + seance : il fait un lot (Lot.lua), pm : le prix max de l'ordre (Negoce#113) ; soi = true : achat pour soi (Surveillance), jamais de lot
---     vente_hv         vendu à l'HV : inscrit dès l'onglet « Ventes » de l'HV (src = "hv", montants estimés), puis
---                      corrigé par la facture du courrier (mail = true) : money = prix − part de l'HV + dépôt rendu
---     retour_hv        annonce expirée ou annulée, revenue par courrier (le dépôt est perdu : déjà compté à la mise)
+--     vente_hv         vendu à l'HV : inscrit au relevé de mes annonces (src = "releve", Negoce#155 : la quantité d'une
+--                      annonce a baissé, ou elle a disparu avant son terme), money = quantité × prix − part de l'HV + dépôt
+--                      rendu, calculé de l'annonce ; la facture du courrier corrige ces montants (mail = true) mais
+--                      n'inscrit jamais de vente
+--     retour_hv        annonce annulée (inscrite au geste, avec son identifiant) ou expirée, revenue par courrier (le dépôt
+--                      est perdu : déjà compté à la mise)
 --     fabrication      objet fabriqué (CONTEXT.md) : money = −(valeur des composants consommés), son coût de revient
 --     consommation     composant consommé par une fabrication : money = +sa valeur ; craft = l'objet fabriqué ; own, ownValue :
 --                      la part « utilisé par nous » (au-delà du stock à coût connu), au prix d'achat de la lib ; noPrice : sans prix
@@ -104,13 +109,21 @@ end)
 -- Une mise en vente n'est inscrite qu'une fois créée par le jeu (AUCTION_HOUSE_AUCTION_CREATED, #44) : en attente d'ici
 -- là, oubliée si le jeu la refuse (AUCTION_HOUSE_POST_ERROR), si l'HV ferme, ou si elle attendait une confirmation
 -- (AUCTION_HOUSE_POST_WARNING, maintenance) et qu'une nouvelle pose la remplace (le jeu ne garde que la dernière).
--- ponytail: une création = la pose la plus ancienne en attente ; si le jeu envoyait une création par annonce pour un
--- PostItem de plusieurs objets alors qu'une autre pose attend, elle lui serait comptée (poses une par une : jamais vu).
-local poses = {} -- { { id, qty, money, extra, aConfirmer } }, dans l'ordre des appels
-local function poser(id, qty, dep, extra)
-  for i = #poses, 1, -1 do if poses[i].aConfirmer then table.remove(poses, i) end end
-  poses[#poses + 1] = { id = id, qty = qty, money = -dep, extra = extra }
+-- Un PostItem de plusieurs objets crée une annonce par objet, chacune avec son identifiant (vu au Journal du 12/12 : la vente
+-- d'une annonce voisine de celle inscrite) : la pose (parUnite) attend une création par objet et inscrit à chacune une mise_hv
+-- d'une unité, avec sa part du dépôt.
+-- ponytail: si le jeu n'envoyait qu'une création pour plusieurs objets, la pose entamée est oubliée au bout de 3 s (et à la
+-- pose suivante) ; le relevé de mes annonces inscrit alors celles qui manquent (Lot.releverAnnonces).
+local poses = {} -- { { id, qty, money, extra, aConfirmer, parUnite, attendues, entamee } }, dans l'ordre des appels
+local function oublierEntamees()
+  for i = #poses, 1, -1 do if poses[i].entamee and GetTime() - poses[i].entamee > 3 then table.remove(poses, i) end end
 end
+local function poser(id, qty, dep, extra, parUnite)
+  for i = #poses, 1, -1 do if poses[i].aConfirmer or poses[i].entamee then table.remove(poses, i) end end
+  poses[#poses + 1] = { id = id, qty = qty, money = -dep, extra = extra, parUnite = parUnite and qty > 1, attendues = qty }
+end
+-- Le terme d'une annonce posée à l'instant : sa durée (1, 2, 3) en heures.
+local function terme(duration) return time() + (HEURES[duration] or 8) * 3600 end
 
 -- Devant nous à la pose (#68), lu par le mode marchand ; une lecture qui échoue n'empêche pas l'inscription.
 local function devantDe(item, prix, marchandise)
@@ -124,7 +137,7 @@ hooksecurefunc(C_AuctionHouse, "PostCommodity", function(item, duration, quantit
     local id = C_Item.GetItemID(item)
     local dep = C_AuctionHouse.CalculateCommodityDeposit(id, duration, quantity) or deposit(id, duration, quantity)
     local devant, memePrix = devantDe(item, unitPrice, true)
-    poser(id, quantity, dep, { unit = unitPrice, duration = duration, deposit = dep, devant = devant, memePrix = memePrix })
+    poser(id, quantity, dep, { unit = unitPrice, duration = duration, terme = terme(duration), deposit = dep, devant = devant, memePrix = memePrix })
   end)
 end)
 
@@ -133,7 +146,7 @@ hooksecurefunc(C_AuctionHouse, "PostItem", function(item, duration, quantity, bi
     local id = C_Item.GetItemID(item)
     local dep = deposit(id, duration, 1) * quantity -- objet non empilable : une annonce par objet
     local devant, memePrix = devantDe(item, buyout, false)
-    poser(id, quantity, dep, { unit = buyout or bid, duration = duration, deposit = dep, devant = devant, memePrix = memePrix })
+    poser(id, quantity, dep, { unit = buyout or bid, duration = duration, terme = terme(duration), deposit = dep, devant = devant, memePrix = memePrix }, true)
   end)
 end)
 
@@ -166,45 +179,44 @@ local function subjectPattern(fmt)
   return fmt and ("^" .. fmt:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", "(.+)") .. "$")
 end
 
--- Onglet « Ventes » de l'HV : une annonce vendue y apparaît tout de suite (bien avant le courrier), avec son prix de
--- vente total (buyoutAmount, avant la part de l'HV : 26 charbons = 1 po 20 pa 38, soit 4 pa 63 l'unité, le 18/11/2026).
--- On l'inscrit aussitôt (prix − 5 % + dépôt rendu estimé) ; la facture du courrier, plus tard, remplace ces montants
--- par les vrais au lieu d'ajouter une deuxième vente.
+-- Le relevé de mes annonces (onglet « Ventes » de l'HV, Negoce#155, ADR 0008 de l'atelier) : la liste complète du jeu fait
+-- foi. Chaque annonce ouverte du Journal y est relue (Lot.releverAnnonces) : une quantité qui a baissé est une vente, une
+-- annonce disparue avant son terme aussi ; une ligne inconnue du Journal est une pose qu'il a ratée. Les lignes « vendu » ne
+-- comptent plus (elles ne disaient qu'une fois une marchandise vendue en plusieurs fois : les lots fantômes du 13/12).
+local annulees = {} -- { [identifiant] = true } : annulées dans cette session, que la liste peut encore montrer
 local function scanOwned()
-  NegoceDB.ledger_sold = NegoceDB.ledger_sold or {}
-  local done = NegoceDB.ledger_sold
-  for i = 1, C_AuctionHouse.GetNumOwnedAuctions() do
-    local a = C_AuctionHouse.GetOwnedAuctionInfo(i)
-    if a and a.status == Enum.AuctionStatus.Sold and not done[a.auctionID] then
-      done[a.auctionID] = time()
-      local id, gross = a.itemKey and a.itemKey.itemID, tonumber(a.buyoutAmount or a.bidAmount) or 0
-      local refund = 0
-      for j = #(NegoceDB.ledger or {}), 1, -1 do -- dépôt par unité de la dernière mise en vente de cet objet
-        local e = NegoceDB.ledger[j]
-        if e.kind == "mise_hv" and e.id == id and e.qty > 0 then refund = math.floor((e.deposit or 0) / e.qty * a.quantity) break end
-      end
-      log("vente_hv", id, a.quantity, math.floor(gross * 0.95) + refund,
-        { gross = gross, cut = gross - math.floor(gross * 0.95), deposit = refund, src = "hv", unit = gross / math.max(1, a.quantity), annonce = a.auctionID })
-    end
-  end
-  for k, t in pairs(done) do if time() - t > 40 * 86400 then done[k] = nil end end
-  -- Ce qui est vraiment en vente, par objet : l'outil s'en sert quand le courrier d'une annonce expirée a échappé au
-  -- Journal (Renfort d'armure, 28/11/2026 : cru « en vente » 23 h après l'expiration).
-  local q = {}
+  local moi, q, vues = UnitGUID("player"), {}, {}
   for i = 1, C_AuctionHouse.GetNumOwnedAuctions() do
     local a = C_AuctionHouse.GetOwnedAuctionInfo(i)
     local id = a and a.itemKey and a.itemKey.itemID
-    if id and a.status ~= Enum.AuctionStatus.Sold then q[id] = (q[id] or 0) + (a.quantity or 1) end
+    if id and a.status ~= Enum.AuctionStatus.Sold then
+      local n = a.quantity or 1
+      q[id] = (q[id] or 0) + n
+      -- buyoutAmount : le prix à l'unité (une marchandise à 1 pa 50 : 150, vu en jeu le 13/12)
+      vues[a.auctionID] = { q = n, id = id, unit = tonumber(a.buyoutAmount or a.bidAmount), terme = time() + (a.timeLeftSeconds or 0) }
+    end
   end
+  -- Ce qui est vraiment en vente, par objet.
   NegoceDB.owned = NegoceDB.owned or {}
-  NegoceDB.owned[UnitGUID("player")] = { t = time(), q = q }
+  NegoceDB.owned[moi] = { t = time(), q = q }
+  NegoceDB.ledger_sold = nil -- les lignes « vendu » déjà inscrites : plus tenues
+  -- Une liste incomplète ferait prendre pour vendue une annonce pas encore chargée.
+  if C_AuctionHouse.HasFullOwnedAuctionResults and not C_AuctionHouse.HasFullOwnedAuctionResults() then return end
+  local miennes = {}
+  for _, a in ipairs(select(2, ns.calculerLots()).annonces) do if a.who == moi then miennes[#miennes + 1] = a end end
+  for _, o in ipairs(ns.Lot.releverAnnonces(miennes, vues, time(), moi, annulees)) do
+    local kind, id, qty, money = o.kind, o.id, o.qty, o.money
+    o.kind, o.id, o.qty, o.money, o.who = nil, nil, nil, nil, nil
+    -- Une pose en attente de sa création : la liste peut la montrer avant l'évènement, qui l'inscrira avec son dépôt.
+    if kind ~= "mise_hv" or #poses == 0 then log(kind, id, qty, money, o) end
+  end
 end
 
--- La facture d'une vente déjà inscrite depuis l'onglet « Ventes » : on corrige ses montants plutôt que d'en ajouter une.
+-- La facture d'une vente déjà inscrite au relevé de mes annonces : elle corrige ses montants (ceux du relevé sont calculés).
 local function matchSale(id, name, qty)
   for i = #(NegoceDB.ledger or {}), 1, -1 do
     local e = NegoceDB.ledger[i]
-    if e.kind == "vente_hv" and e.src == "hv" and not e.mail and e.qty == qty and ((id and e.id == id) or e.name == name) then return e end
+    if e.kind == "vente_hv" and not e.mail and e.qty == qty and ((id and e.id == id) or e.name == name) then return e end
   end
 end
 
@@ -264,8 +276,9 @@ local function scanMail()
         seen[key] = time()
         local id = idByName(name)
         local e = matchSale(id, name, count or 1)
-        if e then e.money, e.gross, e.cut, e.deposit, e.mail = money or 0, bid, cut, dep, true; ns.journalChange()
-        else log("vente_hv", id, count or 1, money or 0, { name = name, gross = bid, cut = cut, deposit = dep, mail = true }) end
+        -- Une facture n'inscrit jamais de vente (Negoce#155) : c'est le relevé de mes annonces qui les dit ; des factures
+        -- identiques se confondaient (même sujet, même or, même heure), et une vente passait pour déjà vue.
+        if e then e.money, e.gross, e.cut, e.deposit, e.mail = money or 0, bid, cut, dep, true; ns.journalChange() end
       elseif kind == "buyer" and (bid or 0) > 0 then
         seen[key] = time()
         local id, qty = idByName(name), count or 1
@@ -284,12 +297,15 @@ local function scanMail()
           log("courrier_recu", nil, nil, money or 0, { name = "Courrier de " .. sender, de = sender, objets = objets, sujet = subject })
         end
       elseif (itemCount or 0) > 0 and (money or 0) == 0 and not kind then
+        -- ponytail: le retour lu au courrier reste inscrit tel quel (objet inconnu et quantité de la première pile pour une
+        -- marchandise) ; Lot.lua ne s'en sert que pour fermer une annonce expirée de l'objet. Negoce#156 le remplace par
+        -- l'équation du stock à la boîte ouverte. Une annulation est déjà inscrite au geste : son courrier ne compte plus.
         for _, r in ipairs(returned) do
           local itemName = r[2] and subject:match(r[2])
           if itemName then
             seen[key] = time()
             local _, _, _, qty = GetInboxItem(i, 1)
-            log("retour_hv", idByName(itemName), qty or 1, 0, { name = itemName, cause = r[1] })
+            if r[1] ~= "annule" then log("retour_hv", idByName(itemName), qty or 1, 0, { name = itemName, cause = r[1] }) end
             break
           end
         end
@@ -303,16 +319,37 @@ local f = CreateFrame("Frame")
 f:RegisterEvent("MAIL_INBOX_UPDATE")
 f:RegisterEvent("OWNED_AUCTIONS_UPDATED")
 for _, e in ipairs({ "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_POST_WARNING", "AUCTION_HOUSE_CLOSED",
-  "AUCTION_HOUSE_SHOW" }) do
+  "AUCTION_HOUSE_SHOW", "AUCTION_CANCELED" }) do
   f:RegisterEvent(e)
+end
+-- L'annonce annulée (AUCTION_CANCELED, son identifiant) : un retour inscrit au geste, pour son reste ; elle ne sera pas prise
+-- pour vendue au relevé suivant.
+local function annuler(annonce)
+  if not annonce then return end
+  annulees[annonce] = true
+  for _, a in ipairs(select(2, ns.calculerLots()).annonces) do
+    if a.annonce == annonce then log("retour_hv", a.id, a.reste, 0, { annonce = annonce, cause = "annule" }) end
+  end
 end
 f:SetScript("OnEvent", function(_, event, a1, a2)
   if event == "AUCTION_HOUSE_AUCTION_CREATED" then
-    local p = table.remove(poses, 1)
-    if p then
+    oublierEntamees()
+    local p = poses[1]
+    if p and p.parUnite then -- une annonce par objet : une unité, sa part du dépôt
+      local extra = {}
+      for k, v in pairs(p.extra) do extra[k] = v end
+      extra.annonce, extra.deposit = a1, (p.extra.deposit or 0) / p.qty
+      log("mise_hv", p.id, 1, p.money / p.qty, extra)
+      p.attendues, p.entamee = p.attendues - 1, GetTime()
+      if p.attendues <= 0 then table.remove(poses, 1) end
+    elseif p then
+      table.remove(poses, 1)
       p.extra.annonce = a1 -- l'identifiant de l'annonce créée (#65)
       log("mise_hv", p.id, p.qty, p.money, p.extra)
     end
+  elseif event == "AUCTION_CANCELED" then
+    local ok, err = pcall(annuler, a1)
+    NegoceDB.errors.ledger_annule = (not ok) and tostring(err) or nil
   elseif event == "AUCTION_HOUSE_POST_ERROR" then table.remove(poses, 1)
   elseif event == "AUCTION_HOUSE_POST_WARNING" then
     if poses[#poses] then poses[#poses].aConfirmer = true end

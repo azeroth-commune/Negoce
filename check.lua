@@ -173,6 +173,71 @@ do -- dépôts et retours : chacun au plus ancien lot ouvert de l'objet ; après
   assert(lotDe(lots, A, 1).depots == 10 and lotDe(lots, A, 2).depots == 10 and lotDe(lots, A, 2).retours == 1, "dépôt à l'unité")
   assert(c.mise == 10000 - 4 and c.apport == -4, "le dépôt des 2 hors lot, sur la mise")
 end
+do -- L'annonce suivie par son identifiant (Negoce#155, ADR 0008 de l'atelier) : rattachée à son lot à la pose.
+  local function pose(t, id, q, annonce, extra)
+    extra = extra or {}
+    extra.annonce, extra.unit, extra.terme = annonce, extra.unit or 100, extra.terme or t + 86400
+    return op("mise_hv", t, id, q, extra.depot or -q, extra)
+  end
+  local function vente(t, id, q, annonce, money) return op("vente_hv", t, id, q, money or q * 95, { annonce = annonce }) end
+  -- deux lots du même objet : la vente de l'annonce posée depuis le second ne consomme pas le premier
+  local deux = { achat(100, A, 5, -250, 100), achat(200, A, 5, -250, 200), pose(300, A, 5, 11), pose(310, A, 5, 12) }
+  local lots, c = calcul(joindre(deux, { vente(400, A, 5, 12) }))
+  local l1, l2 = lotDe(lots, A, 1), lotDe(lots, A, 2)
+  assert(l1.reste == 5 and l1.enVente == 5 and l1.vendu == 0 and l1.depots == 5, "le premier lot : toujours en annonce")
+  assert(l2.solde and l2.vendu == 5 and l2.ventes == 475 and l2.enVente == 0 and l2.depots == 5, "le second lot : vendu par son annonce")
+  assert(#c.annonces == 1 and c.annonces[1].annonce == 11 and c.annonces[1].reste == 5 and c.annonces[1].parts[1][1] == l1.cle, "annonces ouvertes")
+  -- une marchandise vendue en deux fois sous le même identifiant : 17 puis 35 sur 126, au lot de l'annonce
+  local gros = { achat(100, A, 126, -6300, 100), pose(200, A, 126, 21, { unit = 150, depot = -378 }) }
+  lots, c = calcul(joindre(gros, { vente(300, A, 17, 21, 2474), vente(400, A, 35, 21, 5092) }))
+  assert(lots[1].vendu == 52 and lots[1].reste == 74 and lots[1].enVente == 74 and lots[1].ventes == 7566 and c.annonces[1].reste == 74, "17 puis 35")
+  -- l'arrêté garde les annonces : coupé entre les deux ventes, le même résultat
+  local _, _, arr = calcul(joindre(gros, { vente(300, A, 17, 21, 2474) }))
+  local l3, c3 = Lot.calculer(arr, { vente(400, A, 35, 21, 5092) })
+  assert(l3[1].vendu == 52 and l3[1].ventes == 7566 and l3[1].enVente == 74 and c3.annonces[1].reste == 74, "arrêté : l'annonce suit")
+  -- annulée : un retour, pas une vente ; son reste revient au lot (plus en annonce), et se repose
+  lots, c = calcul(joindre(gros, { vente(300, A, 17, 21, 2474), op("retour_hv", 400, A, 109, 0, { annonce = 21, cause = "annule" }) }))
+  assert(lots[1].reste == 109 and lots[1].enVente == 0 and lots[1].retours == 1 and lots[1].vendu == 17 and #c.annonces == 0, "annulée : le reste revient")
+  -- une pose au-delà du lot : la part hors lot de l'annonce, vendue, est un apport (perso de négoce) et une vente hors lot
+  lots, c = calcul({ achat(100, A, 5, -250, 100), pose(200, A, 8, 31, { depot = -16 }), vente(300, A, 8, 31, 760) })
+  assert(lots[1].solde and lots[1].ventes == 475 and lots[1].depots == 10, "la part du lot")
+  assert(c.apport == -6 + 285 and #c.horsLot == 1 and c.horsLot[1].qty == 3, "la part hors lot : dépôt et recette à la mise")
+  -- une vente au marchand ne prend pas ce qui est en annonce : hors lot
+  lots, c = calcul({ achat(100, A, 5, -250, 100), pose(200, A, 5, 41), op("vente_marchand", 300, A, 2, 30) })
+  assert(lots[1].reste == 5 and lots[1].vendu == 0 and c.apport == 30, "au marchand : ce n'était pas le lot, il est en annonce")
+  -- une vente sans identifiant (une ancienne opération) prend la plus ancienne annonce ouverte de l'objet
+  lots = calcul(joindre(deux, { op("vente_hv", 400, A, 5, 475) }))
+  assert(lotDe(lots, A, 1).solde and lotDe(lots, A, 2).reste == 5, "sans identifiant : la plus ancienne annonce")
+  -- ce qu'on repose après le terme : l'annonce expirée est revenue (un retour), la nouvelle prend ses unités
+  lots, c = calcul({ achat(100, A, 5, -250, 100), pose(200, A, 5, 51, { terme = 1000 }), pose(2000, A, 5, 52) })
+  assert(lots[1].retours == 1 and lots[1].enVente == 5 and #c.annonces == 1 and c.annonces[1].annonce == 52 and c.annonces[1].parts[1][2] == 5,
+    "reposé après le terme : l'ancienne annonce fermée")
+  -- un retour lu au courrier, sans identifiant : il ferme l'annonce expirée de l'objet
+  lots, c = calcul({ achat(100, A, 5, -250, 100), pose(200, A, 5, 61, { terme = 1000 }), op("retour_hv", 2000, A, 5, 0) })
+  assert(lots[1].retours == 1 and lots[1].enVente == 0 and #c.annonces == 0, "retour du courrier : l'annonce expirée fermée")
+  -- un lot tout vendu dont une annonce reste ouverte n'existe pas ; un lot soldé se range comme avant
+  local loin = { op("vente_hv", 400 + Lot.GARDE + 1, X, 1, 10) }
+  lots = calcul(joindre(deux, { vente(400, A, 5, 12) }, loin))
+  assert(#lots == 1 and lots[1].enVente == 5, "le lot soldé rangé, l'autre garde son annonce")
+
+  -- Lot.releverAnnonces : ce que dit la liste complète de mes annonces
+  local an = { { annonce = 1, id = A, who = DUR, reste = 126, q0 = 126, unit = 150, depot = 378, t = 0, terme = 5000 },
+    { annonce = 2, id = B, who = DUR, reste = 4, q0 = 4, unit = 1000, depot = 40, t = 0, terme = 500 },
+    { annonce = 3, id = B, who = DUR, reste = 1, q0 = 1, unit = 1000, depot = 10, t = 995, terme = 5000 } }
+  local ops = Lot.releverAnnonces(an, { [1] = { q = 109, id = A }, [9] = { q = 2, id = X, unit = 30, terme = 4000 } }, 1000, DUR, { [8] = true })
+  assert(#ops == 2, "une vente, une pose inconnue : " .. #ops)
+  assert(ops[1].kind == "vente_hv" and ops[1].qty == 17 and ops[1].annonce == 1 and ops[1].money == 2550 - 127 + 51 and ops[1].src == "releve",
+    "la quantité a baissé : vendu")
+  assert(ops[2].kind == "mise_hv" and ops[2].annonce == 9 and ops[2].qty == 2 and ops[2].id == X and ops[2].unit == 30 and ops[2].terme == 4000
+    and ops[2].who == DUR, "une ligne inconnue du Journal : une pose")
+  -- l'annonce 2, absente après son terme : rien (vendue ou revenue, Negoce#156) ; la 3, posée il y a 5 s : pas jugée
+  ops = Lot.releverAnnonces(an, {}, 400, DUR)
+  assert(#ops == 2 and ops[1].annonce == 1 and ops[1].qty == 126 and ops[2].annonce == 2 and ops[2].qty == 4 and ops[2].money == 4000 - 200 + 40,
+    "absentes avant leur terme : vendues pour leur reste")
+  ops = Lot.releverAnnonces(an, { [1] = { q = 126, id = A }, [8] = { q = 1, id = X } }, 1000, DUR, { [8] = true })
+  assert(#ops == 0, "rien n'a bougé ; une annonce annulée encore montrée n'est pas une pose")
+end
+print("Négoce : annonces suivies par leur identifiant OK")
 do -- repris : sort du lot comme vendu, payé sur le mis de côté (l'envoyé)
   local lots, c = calcul({ achat(1100, A, 10, -500, 1000), { kind = "repris", t = 2000, id = A, qty = 10, money = 450 } })
   assert(lots[1].solde and lots[1].resultat == -50 and lots[1].reste == 0, "repris : soldé, −50")
@@ -722,12 +787,15 @@ NegoceDonnees = nil
 print("Négoce : prix posé (plafond) OK")
 
 
--- Ventes vues dans l'onglet « Ventes » de l'HV : 26 charbons à 4 pa 63 (total 12 038), inscrits tout de suite.
+-- Le relevé de mes annonces (Negoce#155) : 26 charbons posés à 4 pa 63 (annonce 77), il n'en reste que la ligne « vendu » :
+-- l'annonce n'est plus en vente avant son terme, elle est vendue, pour 26 × 463 − 5 % + le dépôt rendu.
 Enum = Enum or {}
 Enum.AuctionStatus = { Active = 0, Sold = 1 }
-C_AuctionHouse.GetNumOwnedAuctions = function() return 1 end
-C_AuctionHouse.GetOwnedAuctionInfo = function() return { auctionID = 77, status = 1, quantity = 26, buyoutAmount = 12038, itemKey = { itemID = 3857 } } end
-NegoceDB.ledger, NegoceDB.ledger_sold = { { t = time(), kind = "mise_hv", id = 3857, qty = 26, money = -650, deposit = 650 } }, {}
+local mesAnnonces = { { auctionID = 77, status = 1, quantity = 26, buyoutAmount = 463, itemKey = { itemID = 3857 } } }
+C_AuctionHouse.GetNumOwnedAuctions = function() return #mesAnnonces end
+C_AuctionHouse.GetOwnedAuctionInfo = function(i) return mesAnnonces[i] end
+NegoceDB.ledger = { { t = time() - 100, who = MOI, kind = "mise_hv", id = 3857, qty = 26, money = -650, deposit = 650, unit = 463, annonce = 77,
+  terme = time() + 3600 } }
 local frames2 = {}
 C_AuctionHouse.PostCommodity, C_AuctionHouse.CalculateCommodityDeposit = noop, noop
 C_AuctionHouse.StartCommoditiesPurchase, C_AuctionHouse.ConfirmCommoditiesPurchase = noop, noop -- crochetables par le Journal
@@ -736,15 +804,57 @@ CreateFrame = function() local fr = { RegisterEvent = function(self, e) self[e] 
 load("Ledger")
 local lf
 for _, fr in ipairs(frames2) do if fr.OWNED_AUCTIONS_UPDATED then lf = fr end end -- le cadre des ventes et du courrier
+C_AuctionHouse.HasFullOwnedAuctionResults = function() return false end
+lf.fn(lf, "OWNED_AUCTIONS_UPDATED")
+assert(#NegoceDB.ledger == 1, "liste incomplète : rien n'est jugé")
+C_AuctionHouse.HasFullOwnedAuctionResults = function() return true end
 lf.fn(lf, "OWNED_AUCTIONS_UPDATED")
 lf.fn(lf, "OWNED_AUCTIONS_UPDATED") -- deuxième passage : pas de doublon
 local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")]
 assert(vu and next(vu.q) == nil, "relevé de l'onglet Ventes : une vendue n'est plus en vente")
 local sales = {}
 for _, e in ipairs(NegoceDB.ledger) do if e.kind == "vente_hv" then sales[#sales + 1] = e end end
-assert(#sales == 1 and sales[1].money == math.floor(12038 * 0.95) + 650 and sales[1].unit == 463, "vente inscrite une fois")
-assert(sales[1].annonce == 77, "la vente porte l'identifiant de l'annonce (#65)")
-print("Négoce : ventes de l'onglet HV OK")
+assert(#sales == 1 and sales[1].qty == 26 and sales[1].money == 12038 - 601 + 650 and sales[1].unit == 463, "vente inscrite une fois")
+assert(sales[1].annonce == 77 and sales[1].src == "releve", "la vente porte l'identifiant de l'annonce (#65)")
+print("Négoce : annonce disparue avant son terme, vendue OK")
+-- Une marchandise vendue en plusieurs fois garde son identifiant, sa quantité baisse (vu en jeu le 13/12) : 126 posés, relevés
+-- à 109 puis à 74 : deux ventes, 17 et 35, sur la même annonce ; annulée ensuite : un retour pour le reste, jamais une vente ;
+-- une ligne que le Journal ne connaît pas : une pose qu'il a ratée, inscrite.
+do
+  local garde = NegoceDB.ledger
+  NegoceDB.ledger = { { t = time() - 100, who = MOI, kind = "mise_hv", id = 3857, qty = 126, money = -378, deposit = 378, unit = 150, annonce = 78,
+    terme = time() + 3600 } }
+  ns.journalChange()
+  local function ventes()
+    local r = {}
+    for _, e in ipairs(NegoceDB.ledger) do if e.kind == "vente_hv" then r[#r + 1] = e end end
+    return r
+  end
+  mesAnnonces = { { auctionID = 78, status = 0, quantity = 109, buyoutAmount = 150, itemKey = { itemID = 3857 }, timeLeftSeconds = 3600 } }
+  lf.fn(lf, "OWNED_AUCTIONS_UPDATED"); lf.fn(lf, "OWNED_AUCTIONS_UPDATED")
+  mesAnnonces[1].quantity = 74
+  lf.fn(lf, "OWNED_AUCTIONS_UPDATED"); lf.fn(lf, "OWNED_AUCTIONS_UPDATED")
+  local v = ventes()
+  assert(#v == 2 and v[1].qty == 17 and v[2].qty == 35 and v[1].annonce == 78 and v[2].annonce == 78, "126 → 109 → 74 : deux ventes, 17 et 35")
+  assert(v[1].money == 17 * 150 - 127 + 51 and v[1].gross == 2550 and v[1].cut == 127 and v[1].deposit == 51, "recette calculée de l'annonce")
+  assert(NegoceDB.owned[MOI].q[3857] == 74, "ce qui est encore en vente")
+  lf.fn(lf, "AUCTION_CANCELED", 78)
+  local r = NegoceDB.ledger[#NegoceDB.ledger]
+  assert(r.kind == "retour_hv" and r.qty == 74 and r.annonce == 78 and r.cause == "annule", "annulée : un retour pour son reste")
+  lf.fn(lf, "OWNED_AUCTIONS_UPDATED") -- la liste la montre encore : ni vente, ni pose
+  mesAnnonces = {}
+  lf.fn(lf, "OWNED_AUCTIONS_UPDATED")
+  assert(#ventes() == 2 and NegoceDB.ledger[#NegoceDB.ledger] == r, "annulée : jamais une vente")
+  mesAnnonces = { { auctionID = 90, status = 0, quantity = 5, buyoutAmount = 200, itemKey = { itemID = 3857 }, timeLeftSeconds = 7200 } }
+  lf.fn(lf, "OWNED_AUCTIONS_UPDATED"); lf.fn(lf, "OWNED_AUCTIONS_UPDATED")
+  local m = NegoceDB.ledger[#NegoceDB.ledger]
+  assert(m.kind == "mise_hv" and m.annonce == 90 and m.qty == 5 and m.unit == 200 and m.src == "releve" and m.money == 0
+    and NegoceDB.ledger[#NegoceDB.ledger - 1] == r, "annonce inconnue du Journal : une pose, une fois")
+  NegoceDB.ledger = garde
+  ns.journalChange()
+  mesAnnonces = { { auctionID = 77, status = 1, quantity = 26, buyoutAmount = 463, itemKey = { itemID = 3857 } } }
+end
+print("Négoce : annonce vendue en plusieurs fois, annulée, inconnue OK")
 -- Le perso d'une opération (LibCommune#19) : son GUID, affiché par son nom ; une opération d'avant garde son ancien texte.
 assert(sales[1].who == MOI, "opération inscrite sous le GUID du perso")
 assert(ns.nomDuPerso(MOI) == "Belegard Marteaudefer", "affiché par son nom (lib.Personnage)")
@@ -779,6 +889,20 @@ C_AuctionHouse.PostCommodity(3857, 2, 5, 500); lf.fn(lf, "AUCTION_HOUSE_AUCTION_
 assert(#NegoceDB.ledger == n0 + 1 and NegoceDB.ledger[#NegoceDB.ledger].qty == 5, "seule la pose créée")
 C_AuctionHouse.PostCommodity(3857, 2, 6, 500); lf.fn(lf, "AUCTION_HOUSE_CLOSED"); lf.fn(lf, "AUCTION_HOUSE_AUCTION_CREATED")
 assert(#NegoceDB.ledger == n0 + 1, "HV fermée : oubliée")
+-- Un PostItem de 3 objets : une annonce par objet, chacune inscrite avec son identifiant et sa part du dépôt (Negoce#155).
+C_AuctionHouse.PostItem = noop
+load("Ledger")
+lf = nil
+for _, fr in ipairs(frames2) do if fr.OWNED_AUCTIONS_UPDATED then lf = fr end end
+n0 = #NegoceDB.ledger
+C_AuctionHouse.PostItem(3857, 3, 3, nil, 900)
+for i = 1, 3 do lf.fn(lf, "AUCTION_HOUSE_AUCTION_CREATED", 5000 + i) end
+lf.fn(lf, "AUCTION_HOUSE_AUCTION_CREATED", 5004) -- une de trop : rien
+assert(#NegoceDB.ledger == n0 + 3, "une mise en vente par objet")
+for i = 1, 3 do
+  local e = NegoceDB.ledger[n0 + i]
+  assert(e.kind == "mise_hv" and e.qty == 1 and e.annonce == 5000 + i and e.deposit == 75 and e.money == -75 and e.terme, "objet " .. i)
+end
 print("Négoce : mise en vente inscrite à sa création OK")
 -- Facture du courrier (#7) : elle confirme la vente de l'onglet HV ; or pris, l'argent du courrier passe à 0 et sa clé
 -- change : relue, elle ne doit pas inscrire une deuxième vente à 0.
@@ -792,6 +916,12 @@ lf.fn(lf, "MAIL_INBOX_UPDATE")
 sales = {}
 for _, e in ipairs(NegoceDB.ledger) do if e.kind == "vente_hv" then sales[#sales + 1] = e end end
 assert(#sales == 1 and sales[1].mail and sales[1].money == 11986, "facture relue après prise de l'or : " .. #sales .. " vente(s)")
+-- Une facture n'inscrit jamais de vente (Negoce#155) : sans vente connue de cette quantité, rien.
+GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Enchère réussie : Charbon (3)", 1500, 0, 29.4, 0 end
+GetInboxInvoiceInfo = function() return "seller", "Charbon", "Acheteur", 1500, 0, 75, 75, nil, nil, nil, 3 end
+local nAvant = #NegoceDB.ledger
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+assert(#NegoceDB.ledger == nAvant, "une facture n'ajoute jamais de vente")
 -- Les doublons déjà inscrits (facture à 0, une vraie vente rapporte toujours quelque chose) sont purgés au chargement.
 NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time(), kind = "vente_hv", name = "Charbon", qty = 26, money = 0, mail = true }
 ns.onLoaded()
@@ -885,8 +1015,9 @@ assert(#rets == 1 and rets[1].qty == 7, "annonce revenue inscrite une fois : " .
 assert(rets[1].cause == "expire", "retour d'une annonce expirée : cause notée (#65)")
 AUCTION_REMOVED_MAIL_SUBJECT = "Vente aux enchères annulée : %s"
 GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente aux enchères annulée : Charbon", 0, 0, 29.5, 1 end
+local nRetours = #NegoceDB.ledger
 lf.fn(lf, "MAIL_INBOX_UPDATE")
-assert(NegoceDB.ledger[#NegoceDB.ledger].kind == "retour_hv" and NegoceDB.ledger[#NegoceDB.ledger].cause == "annule", "retour d'une annonce annulée : cause notée (#65)")
+assert(#NegoceDB.ledger == nRetours, "le courrier d'une annonce annulée n'inscrit rien : le retour l'est au geste (Negoce#155)")
 GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente aux enchères expirée : Charbon", 0, 0, 29.6, 1 end
 print("Négoce : annonce revenue inscrite OK")
 -- Objet en lot : déjà inscrit à la confirmation d'achat, son courrier le confirme sans doublon.

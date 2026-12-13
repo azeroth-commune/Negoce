@@ -361,6 +361,8 @@ local function preparer(donnees)
     bouchon(NegoceDB, "ledger", journal)
     bouchon(NegoceDB, "arrete", { mise = 10000000, cote = 0, envoye = 0 })
     bouchon(NegoceDB, "owned", nil)
+    -- Les annonces du simulateur ne sont pas les nôtres : sans elles, le relevé de mes annonces (Negoce#155) n'inscrit rien.
+    bouchon(C_AuctionHouse, "GetNumOwnedAuctions", function() return 0 end)
     NegoceDonnees = donnees or {}
     local b = NegoceDonnees.bareme or {}
     b[C], b[D], NegoceDonnees.bareme = b[C] or { d = 9 }, b[D] or { d = 9 }, b

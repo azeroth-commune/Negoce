@@ -5,14 +5,22 @@
 --   lots, compte, arrete = Lot.calculer(arrete, journal, options)
 -- arrete : l'état de la mise à un instant passé (NegoceDB.arrete, sinon Lot.PREMIER) ; journal : les opérations qui suivent,
 -- dans l'ordre (NegoceDB.ledger, Ledger.lua) ; options = { tout = true } : l'historique (tous les lots de l'appel). Rend :
---   lots    { { cle, id, seance, who, achete, reste, cout, depots, ventes, vendu, retours, revente, prixMax, t0, fin, misePrix,
---             solde, resultat }, … }, du plus ancien au plus récent : les ouverts, et les soldés depuis moins de GARDE
+--   lots    { { cle, id, seance, who, achete, reste, enVente, cout, depots, ventes, vendu, retours, revente, prixMax, t0, fin,
+--             misePrix, solde, resultat }, … }, du plus ancien au plus récent : les ouverts, et les soldés depuis moins de GARDE
 --             (au-delà, leur résultat est déjà dans la mise), ou avec tout, aussi tous les soldés pendant l'appel ;
 --             reste = ni vendu ni repris (où il est : l'état du jeu le dit)
---   compte  { mise, cote (mis de côté), envoye, engage, disponible, aEnvoyer, apport, horsLot = { ventes HV hors lot de moins de GARDE } }
+--   compte  { mise, cote (mis de côté), envoye, engage, disponible, aEnvoyer, apport, horsLot = { ventes HV hors lot de moins de GARDE },
+--             annonces = { les annonces ouvertes, de la plus ancienne à la plus récente (Negoce#155) } }
 --   arrete  l'arrêté après ces opérations : Ledger.lua le passe sur les opérations qu'il va oublier et l'enregistre.
 --   Lot.rejouer, Lot.bilan, Lot.sessions : le compte à une suite d'instants, le bilan et le gain des sessions (onglet Bilan, Negoce#142).
 --   Lot.ecarts et Lot.resynchroniser : les écarts et l'arrêté neuf de l'option Resynchroniser (Negoce#115, en fin de fichier).
+--   Lot.releverAnnonces : les opérations que dit le relevé de mes annonces à l'HV (ventes, poses qu'on n'avait pas vues).
+-- L'annonce (glossaire, ADR 0008 de l'atelier, Negoce#155) : une mise_hv qui porte l'identifiant que le jeu lui donne (annonce)
+--   ouvre une annonce { annonce, id, who, reste, q0, unit, depot, t, terme, parts = { { cle du lot, n }, … }, hors } : ses unités
+--   viennent des lots ouverts du perso, le plus ancien d'abord, chacun jusqu'à ce qu'il n'a pas déjà en annonce (reste − enVente),
+--   le reste hors lot ; c'est figé : la vente_hv et le retour_hv qui portent cet identifiant vont à ces lots-là, pas « au plus
+--   ancien ». Une vente_hv sans identifiant connu (une ancienne opération) prend la plus ancienne annonce ouverte de l'objet ;
+--   une vente au marchand, un repris : seulement ce qui n'est pas en annonce (c'est dans les sacs).
 -- Règles (glossaire : Lot) :
 --   un achat_hv qui porte une revente (et pas soi) fait partie du lot (objet, séance) ;
 --   les ventes (HV, marchand) du perso qui a acheté le lot le consomment, le plus ancien d'abord, jusqu'à son reste ; un
@@ -56,25 +64,71 @@ local function realiser(e, r)
 end
 
 -- q unités de l'objet réparties sur les lots ouverts du perso who (de n'importe quel perso si who est nil), le plus ancien
--- d'abord, chacun jusqu'à son reste : { { lot, n }, … } et ce qui n'a trouvé aucun lot.
-local function repartir(e, id, who, q)
+-- d'abord, chacun jusqu'à son reste (libre : jusqu'à ce qu'il n'a pas en annonce) : { { lot, n }, … } et ce qui n'a trouvé aucun lot.
+local function repartir(e, id, who, q, libre)
   local pris = {}
   for _, l in ipairs(e.lots) do
     if q <= 0 then break end
-    if l.id == id and l.reste > 0 and (who == nil or l.who == who) then
-      local n = math.min(q, l.reste)
+    local dispo = l.reste - (libre and l.enVente or 0)
+    if l.id == id and dispo > 0 and (who == nil or l.who == who) then
+      local n = math.min(q, dispo)
       pris[#pris + 1], q = { l, n }, q - n
     end
   end
   return pris, q
 end
 
--- Les unités qui sortent (vendues, reprises) : elles quittent le reste de leur lot.
+-- Les unités qui sortent des sacs (vendues au marchand, reprises) : elles quittent le reste de leur lot, jamais sa part en annonce.
 local function consommer(e, id, who, q, t)
-  local pris, hors = repartir(e, id, who, q)
+  local pris, hors = repartir(e, id, who, q, true)
   for _, p in ipairs(pris) do p[1].reste, p[1].vendu, p[1].fin = p[1].reste - p[2], p[1].vendu + p[2], t end
   return pris, hors
 end
+
+local function lotDeCle(e, cle)
+  for _, l in ipairs(e.lots) do if l.cle == cle then return l end end
+end
+
+-- Les annonces ouvertes de l'objet pour ce perso, de la plus ancienne à la plus récente.
+local function annoncesDe(e, id, who)
+  local t = {}
+  for _, a in pairs(e.annonces) do if a.id == id and a.who == who then t[#t + 1] = a end end
+  table.sort(t, function(x, y) if x.t ~= y.t then return x.t < y.t end return x.annonce < y.annonce end)
+  return t
+end
+
+-- n unités de l'annonce a vendues pour argent (o : la vente) : aux lots de ses parts, dans l'ordre, puis à sa part hors lot
+-- (un apport si c'est le perso de négoce, et notée hors lot). L'annonce vide se ferme.
+local function vendreAnnonce(e, a, n, argent, o)
+  local u, r = argent / n, n
+  for _, p in ipairs(a.parts) do
+    local m, l = math.min(r, p[2]), lotDeCle(e, p[1])
+    if m > 0 and l then
+      l.reste, l.vendu, l.enVente, l.fin, l.ventes = l.reste - m, l.vendu + m, l.enVente - m, o.t, l.ventes + u * m
+      p[2], r = p[2] - m, r - m
+    end
+  end
+  local hors = math.min(r, a.hors)
+  if hors > 0 then
+    a.hors = a.hors - hors
+    if a.who == e.negoce then e.mise, e.apport = e.mise + u * hors, e.apport + u * hors end
+    e.horsLot[#e.horsLot + 1] = { t = o.t, id = a.id, name = o.name, who = a.who, qty = hors, money = u * hors,
+      gross = (o.gross or (o.unit or a.unit or 0) * n) * hors / n }
+  end
+  a.reste = a.reste - n
+  if a.reste <= 0 then e.annonces[a.annonce] = nil end
+end
+
+-- L'annonce revenue (annulée, expirée) : fermée, ses unités ne sont plus en annonce, un retour compté à ses lots.
+local function fermerAnnonce(e, a)
+  for _, p in ipairs(a.parts) do
+    local l = lotDeCle(e, p[1])
+    if l and p[2] > 0 then l.enVente, l.retours = l.enVente - p[2], l.retours + 1 end
+  end
+  e.annonces[a.annonce] = nil
+end
+
+local HEURES = { 2, 8, 24 } -- les durées d'une annonce de Forever (1, 2, 3), quand la mise_hv ne porte pas son terme
 
 local function appliquer(e, o)
   local k, q, argent = o.kind, o.qty or 0, o.money or 0
@@ -84,14 +138,27 @@ local function appliquer(e, o)
     local cle, l = o.id .. ":" .. seance, nil
     for _, x in ipairs(e.lots) do if x.cle == cle then l = x end end
     if not l then
-      l = { cle = cle, id = o.id, seance = seance, who = o.who, achete = 0, reste = 0, cout = 0, depots = 0, ventes = 0, vendu = 0,
-        retours = 0, revente = o.revente, prixMax = o.pm, t0 = o.t }
+      l = { cle = cle, id = o.id, seance = seance, who = o.who, achete = 0, reste = 0, enVente = 0, cout = 0, depots = 0, ventes = 0,
+        vendu = 0, retours = 0, revente = o.revente, prixMax = o.pm, t0 = o.t }
       e.lots[#e.lots + 1] = l
       if e.tous then e.tous[#e.tous + 1] = l end
       e.negoce = e.negoce or o.who -- le perso de négoce : celui qui achète les lots
     end
     l.achete, l.reste, l.cout = l.achete + q, l.reste + q, l.cout - argent
   elseif (k == "vente_hv" or k == "vente_marchand") and o.id and q > 0 then
+    -- Une vente à l'HV vient d'une annonce : la sienne (o.annonce), sinon les plus anciennes ouvertes de l'objet (une ancienne
+    -- opération, sans identifiant) ; ce qui dépasse suit la règle d'avant, comme une vente au marchand.
+    if k == "vente_hv" then
+      local a = o.annonce and e.annonces[o.annonce]
+      for _, x in ipairs(a and { a } or o.annonce and {} or annoncesDe(e, o.id, o.who)) do
+        local n = math.min(q, x.reste)
+        if n > 0 then
+          vendreAnnonce(e, x, n, argent * n / q, o)
+          argent, q = argent - argent * n / q, q - n
+        end
+      end
+      if q <= 0 then return end
+    end
     local pris, hors = consommer(e, o.id, o.who, q, o.t)
     for _, p in ipairs(pris) do p[1].ventes = p[1].ventes + argent * p[2] / q end
     if hors > 0 and o.who == e.negoce then e.mise, e.apport = e.mise + argent * hors / q, e.apport + argent * hors / q end
@@ -107,13 +174,43 @@ local function appliquer(e, o)
   elseif k == "apport" then
     e.mise, e.cote, e.apport = e.mise + argent, e.cote - argent, e.apport + argent
   elseif k == "mise_hv" and o.id and q > 0 then
-    -- ponytail: un lot prend du dépôt jusqu'à tout son reste, même la part déjà en vente (le Journal ne sait pas où elle est)
-    local pris, hors = repartir(e, o.id, o.who, q)
+    -- Avec son identifiant (o.annonce), la pose ouvre une annonce et ne prend aux lots que ce qu'ils n'ont pas déjà en annonce.
+    -- ponytail: ce qu'on pose vient des sacs ; s'il n'y a pas assez d'unités hors annonce dans les lots, c'est qu'une annonce
+    -- dont le terme est passé est revenue sans qu'on l'ait su (le courrier d'une marchandise n'est pas lu) : les plus anciennes
+    -- sont fermées d'abord. Negoce#156 (« à lire au courrier ») le tranchera à la boîte.
+    if o.annonce and e.annonces[o.annonce] then return end -- déjà ouverte (inscrite deux fois : au relevé et à sa création)
+    if o.annonce then
+      local libres = 0
+      for _, l in ipairs(e.lots) do if l.id == o.id and l.who == o.who then libres = libres + l.reste - l.enVente end end
+      for _, a in ipairs(annoncesDe(e, o.id, o.who)) do
+        if libres >= q then break end
+        if a.terme <= o.t then
+          for _, p in ipairs(a.parts) do libres = libres + p[2] end
+          fermerAnnonce(e, a)
+        end
+      end
+    end
+    -- Sans identifiant (une ancienne opération) : la règle d'avant, le dépôt jusqu'à tout le reste du lot.
+    local pris, hors = repartir(e, o.id, o.who, q, o.annonce ~= nil)
     for _, p in ipairs(pris) do p[1].depots, p[1].misePrix = p[1].depots - argent * p[2] / q, o.unit end
     if hors > 0 and o.who == e.negoce then e.mise, e.apport = e.mise + argent * hors / q, e.apport + argent * hors / q end
+    if o.annonce then
+      local a = { annonce = o.annonce, id = o.id, who = o.who, reste = q, q0 = q, unit = o.unit, depot = -argent, t = o.t,
+        terme = o.terme or o.t + (HEURES[o.duration or 3] or 24) * 3600, parts = {}, hors = hors }
+      for i, p in ipairs(pris) do p[1].enVente, a.parts[i] = p[1].enVente + p[2], { p[1].cle, p[2] } end
+      e.annonces[o.annonce] = a
+    end
+  elseif k == "retour_hv" and o.annonce and e.annonces[o.annonce] then
+    fermerAnnonce(e, e.annonces[o.annonce])
   elseif k == "retour_hv" and o.id then
-    -- ponytail: le retour va aux plus anciens lots ouverts de l'objet, pas forcément à celui dont l'annonce revient
-    for _, p in ipairs((repartir(e, o.id, o.who, q))) do p[1].retours = p[1].retours + 1 end
+    -- Un retour lu au courrier, sans identifiant : il ferme les annonces de l'objet dont le terme est passé, les plus anciennes
+    -- d'abord, tant que sa quantité les couvre ; aucune (une ancienne opération) : la règle d'avant, aux plus anciens lots ouverts.
+    -- ponytail: la quantité d'un retour de marchandise est celle de sa première pile (Negoce#156).
+    local ferme
+    for _, a in ipairs(annoncesDe(e, o.id, o.who)) do
+      if a.terme <= (o.t or 0) and a.reste <= q then q, ferme = q - a.reste, true; fermerAnnonce(e, a) end
+    end
+    if not ferme then for _, p in ipairs((repartir(e, o.id, o.who, q))) do p[1].retours = p[1].retours + 1 end end
   elseif k == "courrier_envoye" and o.who and o.pour and o.pour ~= o.who then -- pour : le GUID du destinataire s'il est à moi
     if o.who == e.negoce and argent < 0 then
       -- au-delà du mis de côté en attente (les gains des lots soldés pas encore rangés compris), c'est un retrait (12/12)
@@ -159,7 +256,7 @@ end
 local function ranger(e)
   local limite, gardes, hors, repris = e.dernier - GARDE, {}, {}, {}
   for _, l in ipairs(e.lots) do
-    if l.reste <= 0 and (l.fin or 0) < limite then realiser(e, l.ventes - l.cout - l.depots) else gardes[#gardes + 1] = l end
+    if l.reste <= 0 and l.enVente <= 0 and (l.fin or 0) < limite then realiser(e, l.ventes - l.cout - l.depots) else gardes[#gardes + 1] = l end
   end
   for _, h in ipairs(e.horsLot) do if (h.t or 0) >= limite then hors[#hors + 1] = h end end
   for _, r in ipairs(e.repris) do if r.n > 0 and r.t >= limite then repris[#repris + 1] = r end end
@@ -169,7 +266,8 @@ end
 function Lot.calculer(arrete, journal, options)
   local e = copie(arrete or Lot.PREMIER)
   e.mise, e.cote, e.envoye, e.dernier, e.apport = e.mise or 0, e.cote or 0, e.envoye or 0, e.dernier or 0, e.apport or 0
-  e.lots, e.horsLot, e.rejouer, e.repris = e.lots or {}, e.horsLot or {}, e.rejouer or {}, e.repris or {}
+  e.lots, e.horsLot, e.rejouer, e.repris, e.annonces = e.lots or {}, e.horsLot or {}, e.rejouer or {}, e.repris or {}, e.annonces or {}
+  for _, l in ipairs(e.lots) do l.enVente = l.enVente or 0 end -- un arrêté d'avant les annonces
   if options and options.tout then
     e.tous = {}
     for i, l in ipairs(e.lots) do e.tous[i] = l end
@@ -198,7 +296,9 @@ function Lot.calculer(arrete, journal, options)
   end
   ranger(e)
   e.tous = nil
-  local c = { mise = e.mise, cote = e.cote, envoye = e.envoye, apport = e.apport, engage = 0, horsLot = e.horsLot }
+  local c = { mise = e.mise, cote = e.cote, envoye = e.envoye, apport = e.apport, engage = 0, horsLot = e.horsLot, annonces = {} }
+  for _, a in pairs(e.annonces) do c.annonces[#c.annonces + 1] = a end
+  table.sort(c.annonces, function(x, y) if x.t ~= y.t then return x.t < y.t end return x.annonce < y.annonce end)
   for _, l in ipairs(e.lots) do
     l.solde, l.resultat = l.reste <= 0, l.ventes - l.cout - l.depots
     if l.solde then realiser(c, l.resultat) else c.engage = c.engage + math.max(0, -l.resultat) end
@@ -260,6 +360,44 @@ function Lot.sessions(points, cours, cut)
   return r
 end
 
+-- Le relevé de mes annonces à l'HV (Negoce#155, glossaire : Annonce) : ce que la liste complète du jeu dit, en opérations à
+-- inscrire au Journal. annonces : les annonces ouvertes du perso (compte.annonces) ; vues : { [identifiant] = { q, id, unit,
+-- terme } } pour chaque ligne encore en vente de la liste (pas les lignes « vendu ») ; ignorees : { [identifiant] = true }, celles
+-- qu'on vient d'annuler (la liste peut encore les montrer).
+--   une annonce dont la quantité a baissé : la différence est vendue (une marchandise part en plusieurs fois sous le même
+--   identifiant, vu en jeu le 13/12) ; absente avant son terme : vendue pour son reste (une annulation est inscrite au geste) ;
+--   absente après son terme : rien, vendue ou revenue (Negoce#156) ;
+--   une ligne que le Journal ne connaît pas (une pose qu'il a ratée, les annonces d'avant un arrêté) : une mise_hv, sans dépôt.
+-- La recette se calcule de l'annonce : quantité × prix, moins la part de l'HV, plus le dépôt rendu au prorata.
+-- ponytail: une annonce posée depuis moins de 10 s n'est pas jugée (la liste peut dater d'avant la pose).
+function Lot.releverAnnonces(annonces, vues, maintenant, who, ignorees)
+  local ops, connues = {}, {}
+  for _, a in ipairs(annonces) do
+    connues[a.annonce] = true
+    local vu, n = vues[a.annonce], 0
+    if maintenant - a.t >= 10 then
+      if vu then n = a.reste - vu.q elseif maintenant < a.terme then n = a.reste end
+    end
+    if n > 0 then
+      local gross = n * (a.unit or 0)
+      local cut, depot = math.floor(gross * 0.05), math.floor((a.depot or 0) * n / a.q0)
+      ops[#ops + 1] = { kind = "vente_hv", who = a.who, id = a.id, qty = n, money = gross - cut + depot, annonce = a.annonce, unit = a.unit,
+        gross = gross, cut = cut, deposit = depot, src = "releve" }
+    end
+  end
+  local inconnues = {}
+  for annonce in pairs(vues) do if not connues[annonce] and not (ignorees and ignorees[annonce]) then inconnues[#inconnues + 1] = annonce end end
+  table.sort(inconnues)
+  for _, annonce in ipairs(inconnues) do
+    local v = vues[annonce]
+    if v.id and (v.q or 0) > 0 then
+      ops[#ops + 1] = { kind = "mise_hv", who = who, id = v.id, qty = v.q, money = 0, annonce = annonce, unit = v.unit, terme = v.terme, deposit = 0,
+        src = "releve" }
+    end
+  end
+  return ops
+end
+
 -- Les écarts (glossaire : Écart) : pour chaque objet des lots ouverts du perso who, ce qu'ils disent qu'il reste (lots) contre
 -- ce qu'il a vraiment (possede : id → sacs + banque + courrier + annonces en cours) ; { { id, lots, a }, … }, par id.
 -- ponytail: un objet sans lot ouvert n'est jamais un écart (ce qu'on a hors lot, récolte ou fabrication, est normal).
@@ -289,7 +427,7 @@ function Lot.resynchroniser(lots, compte, t, argent, possede, valeur, who, reven
     if v and v > 0 and n > 0 then
       local cout = math.floor(n * v)
       mise = mise + cout
-      reprise[#reprise + 1] = { cle = id .. ":" .. t, id = id, seance = t, who = who, achete = n, reste = n, cout = cout, depots = 0,
+      reprise[#reprise + 1] = { cle = id .. ":" .. t, id = id, seance = t, who = who, achete = n, reste = n, enVente = 0, cout = cout, depots = 0,
         ventes = 0, vendu = 0, retours = 0, revente = revente and revente(id) or v, t0 = t }
     end
   end
