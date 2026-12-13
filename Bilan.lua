@@ -1,6 +1,7 @@
--- Négoce, l'onglet Bilan du mode marchand (Negoce#142) : une petite partie du tableau de bord de l'atelier, en jeu. En tête,
--- le gain des sessions de 17 h à 17 h (Lot.sessions : la marche du bilan, le stock au cours de la coupure tiré du barème,
--- c17 ; maintenant, au moins cher du scan) ; dessous, la courbe de la mise, du disponible et du mis de côté sur 7 jours. Tout
+-- Négoce, l'onglet Bilan du mode marchand (Negoce#142, #151) : une petite partie du tableau de bord de l'atelier, en jeu. En
+-- tête, le réalisé des sessions de 17 h à 17 h (glossaire : Session, Réalisé ; Lot.sessions), puis le latent du stock au moins
+-- cher du scan (glossaire : Latent ; Lot.latent), jamais additionnés ; dessous, la courbe de la mise, du disponible et du mis
+-- de côté sur 7 jours. Tout
 -- est rejoué par Lot.rejouer sur l'arrêté et le Journal (le jeu fait foi), à l'ouverture de l'onglet seulement. Construit et
 -- rafraîchi par Marchand.lua (quatrième onglet).
 local _, ns = ...
@@ -15,7 +16,7 @@ local SERIES = { -- clé du compte, libellé, couleur
   { "cote", "Mis de côté", 0.45, 0.7, 1 },
 }
 
-local COUPURE, COUPURES = 17, 7 -- les mêmes que le barème (Bourselourde, cours_17h)
+local COUPURE, COUPURES = 17, 7 -- les sessions de 17 h à 17 h, sur 7 jours
 
 -- Les COUPURES dernières coupures de 17 h à t ou avant (heure locale : le PC est à l'heure de Paris, comme le barème), de la
 -- plus ancienne à la plus récente.
@@ -38,19 +39,7 @@ function Bilan.debutSession(maintenant)
   return math.max(c[#c], arrete.apres or arrete.dernier or 0)
 end
 
--- Le moins cher de id à l'instant t : maintenant, le scan ; à une coupure du barème, son c17 ; sinon nil (le prix payé).
-local function coursA(maintenant)
-  local b = NegoceDonnees and NegoceDonnees.bareme or {}
-  local rang = {}
-  if b.t then for k, c in ipairs(Bilan.coupures(b.t)) do rang[c] = k end end
-  return function(id, t)
-    if t == maintenant then local c = lib.Cours(id) return c and c.min end
-    local l, k = b[id], rang[t]
-    return l and l.c17 and k and l.c17[k] or nil
-  end
-end
-
--- La phrase du gain : dernière session complète, moyenne des complètes, session en cours.
+-- La phrase du réalisé : dernière session complète, moyenne des complètes, session en cours.
 function Bilan.phrase(sessions)
   local a = lib.ArgentSigne
   if #sessions == 0 then return "Rien à compter : la resynchronisation vient d'avoir lieu." end
@@ -63,7 +52,7 @@ function Bilan.phrase(sessions)
   if n < 1 then return encours end
   local somme = 0
   for i = 1, n do somme = somme + sessions[i].gain end
-  return ("Dernière session, de 17 h à 17 h : %s · moyenne %s sur %d. %s"):format(a(math.floor(sessions[n].gain + 0.5)),
+  return ("Réalisé de la dernière session, de 17 h à 17 h : %s · moyenne %s sur %d. %s"):format(a(math.floor(sessions[n].gain + 0.5)),
     a(math.floor(somme / n + 0.5)), n, encours)
 end
 
@@ -88,8 +77,12 @@ function Bilan.construire(vue)
   vue.phrase:SetPoint("TOPLEFT", 18, -38)
   vue.phrase:SetPoint("RIGHT", -24, 0)
   vue.phrase:SetJustifyH("LEFT")
+  vue.latent = vue:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  vue.latent:SetPoint("TOPLEFT", vue.phrase, "BOTTOMLEFT", 0, -4)
+  vue.latent:SetPoint("RIGHT", -24, 0)
+  vue.latent:SetJustifyH("LEFT")
   vue.graphe = CreateFrame("Frame", nil, vue)
-  vue.graphe:SetPoint("TOPLEFT", 70, -84)
+  vue.graphe:SetPoint("TOPLEFT", 70, -98)
   vue.graphe:SetPoint("BOTTOMRIGHT", -24, 64)
   local fond = vue.graphe:CreateTexture(nil, "BACKGROUND")
   fond:SetAllPoints()
@@ -190,9 +183,14 @@ function Bilan.rafraichir(vue, maintenant)
   if debut < maintenant and (#instants == 0 or instants[#instants] < debut) then instants[#instants + 1] = debut end
   instants[#instants + 1] = maintenant
   local b = NegoceDonnees and NegoceDonnees.bareme
-  vue.sessions = ns.Lot.sessions(ns.Lot.rejouer(arrete, NegoceDB.ledger or {}, instants),
-    coursA(maintenant), b and b.regle and b.regle.cut)
+  local sp = ns.Lot.rejouer(arrete, NegoceDB.ledger or {}, instants)
+  vue.sessions = ns.Lot.sessions(sp)
   vue.phrase:SetText(Bilan.phrase(vue.sessions))
+  -- le latent, maintenant, au moins cher du scan (un objet sans scan ne compte pas)
+  vue.valeurLatent = sp[#sp] and ns.Lot.latent(sp[#sp].lots, function(id) local c = lib.Cours(id) return c and c.min end,
+    b and b.regle and b.regle.cut) or 0
+  vue.latent:SetText("Latent du stock, au cours du moment : " .. lib.ArgentSigne(math.floor(vue.valeurLatent + 0.5)) ..
+    " (pas encore vendu)")
   for _, l in ipairs(vue.lignes) do l:Hide() end
   for _, e in ipairs(vue.etiquettes) do e:Hide() end
   vue.points = pts

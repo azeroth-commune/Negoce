@@ -389,22 +389,30 @@ do
 end
 print("Négoce : Lot.rejouer = Lot.calculer sur le Journal coupé OK")
 
--- Lot.bilan et Lot.sessions (Negoce#142) : 10 achetés 500 (revente 100), vendus 6 à 570 net ; cours 80 à la 1re coupure,
--- 120 (plafonné à la revente 100) à la 2e, inconnu à la 3e (le prix payé, 50).
+-- Le réalisé et le latent (glossaire ; Negoce#151) : 10 achetés 50 (revente 100), 6 posés (dépôt 12) ; 4 vendus : 380 nets +
+-- 8 de dépôt rendu, réalisé 380 − 4 × 50 = 180 (le dépôt rendu ne compte pas) ; 2 revenus : 4 de dépôt perdu, 176 ; 1 vendu
+-- au marchand 30 : −20, 156. Latent des 5 restants : au cours 80, 5 × (80 × 0,95 − 50) = 130 ; sans cours, rien.
 do
-  local J = { achat(1000, A, 10, -500, 1000), op("vente_hv", 2500, A, 6, 570) }
-  local pts = Lot.rejouer(DEPART, J, { 500, 1500, 3000, 4000 })
-  local cours = { [1500] = 80, [3000] = 120 }
-  local s = Lot.sessions(pts, function(_, t) return cours[t] end)
-  -- 500 : 10 000 ; 1500 : 10 000 − 500 + 10 × 80 × 0,95 = 10 260 ; 3000 : 10 000 − 500 + 570 + 4 × 100 × 0,95 = 10 450 ;
-  -- 4000 : 10 000 + 70 + 4 × 50 × 0,95 = 10 260
-  assert(#s == 3 and s[1].debut == 500 and s[1].fin == 1500, "trois sessions")
-  assert(proche(s[1].gain, 260) and proche(s[2].gain, 190) and proche(s[3].gain, -190), "gains " .. s[1].gain .. " " .. s[2].gain .. " " .. s[3].gain)
-  -- un lot soldé : son résultat est dans la mise (moitié de côté), plus de stock
-  local p2 = Lot.rejouer(DEPART, joindre(J, { op("vente_hv", 5000, A, 4, 380) }), { 6000 })
-  assert(proche(Lot.bilan(p2[1].compte, p2[1].lots, function() return 999 end), 10450), "soldé : 10 000 + 450")
+  local J = { achat(100, A, 10, -500, 100), op("mise_hv", 200, A, 6, -12, { annonce = 21, unit = 100, terme = 90000 }),
+    op("vente_hv", 300, A, 4, 388, { annonce = 21, deposit = 8, gross = 400, unit = 100 }),
+    op("retour_hv", 400, A, 2, 0, { annonce = 21 }), op("vente_marchand", 800, A, 1, 30) }
+  local pts = Lot.rejouer(DEPART, J, { 150, 350, 450, 900 })
+  assert(proche(pts[2].compte.realise, 180) and proche(pts[3].compte.realise, 176) and proche(pts[4].compte.realise, 156),
+    "réalisé " .. pts[2].compte.realise .. " " .. pts[3].compte.realise .. " " .. pts[4].compte.realise)
+  local s = Lot.sessions(pts)
+  assert(#s == 3 and s[1].debut == 150 and s[1].fin == 350 and proche(s[1].gain, 180) and proche(s[2].gain, -4) and proche(s[3].gain, -20), "sessions")
+  assert(proche(Lot.latent(pts[4].lots, function() return 80 end), 130), "latent au cours")
+  assert(proche(Lot.latent(pts[4].lots, function() return nil end), 0), "latent sans cours : rien")
+  -- tout vendu : plus de latent, le réalisé reste
+  local p2 = Lot.rejouer(DEPART, joindre(J, { op("vente_marchand", 1000, A, 5, 400) }), { 1100 })
+  assert(proche(p2[1].compte.realise, 156 + 400 - 250) and proche(Lot.latent(p2[1].lots, function() return 80 end), 0), "soldé")
+  -- un repris au-dessus du coût, puis son aller-retour : réalisé + 30 puis − 30
+  local R = { achat(100, A, 10, -500, 100), { kind = "courrier_envoye", t = 200, who = DUR, pour = FAE, money = 0, objets = { { id = A, count = 2, valeur = 65 } } },
+    { kind = "courrier_recu", t = 300, who = DUR, de = "Faelith", money = 0, objets = { { id = A, count = 2 } } } }
+  local p3 = Lot.rejouer(DEPART, R, { 250, 350 })
+  assert(proche(p3[1].compte.realise, 30) and proche(p3[2].compte.realise, 0), "repris " .. p3[1].compte.realise .. " " .. p3[2].compte.realise)
 end
-print("Négoce : Lot.bilan et Lot.sessions OK")
+print("Négoce : réalisé, sessions et latent OK")
 print("Négoce : arrêté, toute coupe = le Journal entier OK")
 
 -- La bascule (#159, d'abord Resynchroniser #115) : l'arrêté neuf ferme les lots, relève la mise, garde le stock de

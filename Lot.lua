@@ -13,7 +13,8 @@
 --             annonces = { les annonces ouvertes, de la plus ancienne à la plus récente (Negoce#155) }, stock, argent = { [who] =
 --             l'or rejoué }, ecartMise = l'écart de l'égalité de la mise (0 attendu ; nil sans or de référence) }
 --   arrete  l'arrêté après ces opérations : Ledger.lua le passe sur les opérations qu'il va oublier et l'enregistre.
---   Lot.rejouer, Lot.bilan, Lot.sessions : le compte à une suite d'instants, le bilan et le gain des sessions (onglet Bilan, Negoce#142).
+--   Lot.rejouer, Lot.sessions, Lot.latent : le compte à une suite d'instants, le réalisé des sessions et le latent du stock (onglet
+--   Bilan, Negoce#142, #151). compte.realise : le réalisé cumulé depuis l'arrêté (glossaire : Réalisé).
 --   Lot.bascule : l'arrêté neuf de la bascule sur l'état réel (Negoce#159, en fin de fichier).
 --   Lot.releverAnnonces : les opérations que dit le relevé de mes annonces à l'HV (ventes, poses qu'on n'avait pas vues, à lire).
 --   Lot.lireLaBoite, Lot.constater : à la boîte ouverte, le sort des annonces à lire et les constats (Negoce#156, #157).
@@ -97,6 +98,9 @@ local function sortir(e, montant)
   e.envoye, e.mise, e.apport = e.envoye + montant - retrait, e.mise - retrait, e.apport - retrait
 end
 
+-- Le coût moyen à l'unité d'un lot (ce qu'ont coûté ses unités : achat, ou valeur de reprise).
+local function cmu(l) return l.achete > 0 and l.cout / l.achete or 0 end
+
 -- L'égalité de la mise : ce que l'or du perso de négoce doit valoir, d'après la mise et les lots (rangés ou non).
 local function orDu(e)
   local s = e.mise + e.cote - e.envoye
@@ -130,7 +134,10 @@ end
 -- d'abord, jamais sa part en annonce.
 local function perdre(e, id, who, q, t)
   local pris, hors = repartir(e, id, who, q, true)
-  for _, p in ipairs(pris) do p[1].reste, p[1].perdu, p[1].fin = p[1].reste - p[2], (p[1].perdu or 0) + p[2], t end
+  for _, p in ipairs(pris) do
+    p[1].reste, p[1].perdu, p[1].fin = p[1].reste - p[2], (p[1].perdu or 0) + p[2], t
+    e.realise = e.realise - cmu(p[1]) * p[2]
+  end
   return pris, hors
 end
 
@@ -156,9 +163,11 @@ end
 -- (un apport si c'est le perso de négoce, et notée hors lot). L'annonce vide se ferme.
 local function vendreAnnonce(e, a, n, argent, o)
   local u, r = argent / n, n
+  local rendu = (a.depot or 0) / a.q0 -- le dépôt rendu à l'unité : payé à la pose, rendu à la vente, il ne compte pas au réalisé
   for _, p in ipairs(a.parts) do
     local m, l = math.min(r, p[2]), lotDeCle(e, p[1])
     if m > 0 and l then
+      e.realise = e.realise + (u - rendu - cmu(l)) * m
       l.reste, l.vendu, l.enVente, l.fin, l.ventes = l.reste - m, l.vendu + m, l.enVente - m, o.t, l.ventes + u * m
       p[2], r = p[2] - m, r - m
     end
@@ -181,7 +190,10 @@ local function revenirAnnonce(e, a, n)
   local r = n
   for _, p in ipairs(a.parts) do
     local m, l = math.min(r, p[2]), lotDeCle(e, p[1])
-    if m > 0 and l then l.enVente, l.retours, p[2], r = l.enVente - m, l.retours + 1, p[2] - m, r - m end
+    if m > 0 and l then
+      e.realise = e.realise - (a.depot or 0) * m / a.q0 -- le dépôt de ces unités est perdu
+      l.enVente, l.retours, p[2], r = l.enVente - m, l.retours + 1, p[2] - m, r - m
+    end
   end
   a.hors, a.reste = a.hors - math.min(r, a.hors), a.reste - n
   bouger(e, a.who, a.id, n)
@@ -242,7 +254,9 @@ local function nature(e, o)
     -- Ce qui ne vient d'aucune annonce sort des sacs (une vente au marchand, une ancienne vente HV sans identifiant).
     if not o.annonce then bouger(e, o.who, o.id, -q) end
     local pris, hors = consommer(e, o.id, o.who, q, o.t)
-    for _, p in ipairs(pris) do p[1].ventes = p[1].ventes + argent * p[2] / q end
+    for _, p in ipairs(pris) do
+      p[1].ventes, e.realise = p[1].ventes + argent * p[2] / q, e.realise + (argent / q - cmu(p[1])) * p[2]
+    end
     if hors > 0 and o.who == e.negoce then e.mise, e.apport = e.mise + argent * hors / q, e.apport + argent * hors / q end
     if hors > 0 and k == "vente_hv" then
       e.horsLot[#e.horsLot + 1] = { t = o.t, id = o.id, name = o.name, who = o.who, qty = hors, money = argent * hors / q,
@@ -251,7 +265,7 @@ local function nature(e, o)
   elseif k == "repris" and o.id and q > 0 then -- payé sur le mis de côté : compté dans l'envoyé
     for _, p in ipairs((consommer(e, o.id, nil, q, o.t))) do
       local v = argent * p[2] / q
-      p[1].ventes, e.envoye = p[1].ventes + v, e.envoye + v
+      p[1].ventes, e.envoye, e.realise = p[1].ventes + v, e.envoye + v, e.realise + v - cmu(p[1]) * p[2]
     end
   elseif k == "apport" then
     e.mise, e.cote, e.apport = e.mise + argent, e.cote - argent, e.apport + argent
@@ -284,7 +298,9 @@ local function nature(e, o)
     for _, x in ipairs(o.pour and {} or o.objets or {}) do
       if x.id and (x.count or 0) > 0 then
         bouger(e, o.who, x.id, -x.count)
-        for _, p in ipairs((perdre(e, x.id, o.who, x.count, o.t))) do p[1].ventes = p[1].ventes + (o.cod or 0) * p[2] / total end
+        for _, p in ipairs((perdre(e, x.id, o.who, x.count, o.t))) do
+          p[1].ventes, e.realise = p[1].ventes + (o.cod or 0) * p[2] / total, e.realise + (o.cod or 0) * p[2] / total
+        end
       end
     end
   elseif k == "courrier_envoye" and o.who then -- à un autre de mes persos
@@ -298,7 +314,7 @@ local function nature(e, o)
       if x.id and (x.count or 0) > 0 then
         for _, p in ipairs((consommer(e, x.id, o.who, x.count, o.t))) do
           local u = x.valeur or p[1].cout / p[1].achete
-          p[1].ventes, e.envoye = p[1].ventes + u * p[2], e.envoye + u * p[2]
+          p[1].ventes, e.envoye, e.realise = p[1].ventes + u * p[2], e.envoye + u * p[2], e.realise + (u - cmu(p[1])) * p[2]
           e.repris[#e.repris + 1] = { cle = p[1].cle, id = x.id, who = o.who, n = p[2], u = u, t = o.t }
         end
       end
@@ -314,6 +330,7 @@ local function nature(e, o)
             if l.cle == r.cle then
               local n = math.min(q, r.n)
               l.reste, l.vendu, l.ventes, e.envoye = l.reste + n, l.vendu - n, l.ventes - r.u * n, e.envoye - r.u * n
+              e.realise = e.realise - (r.u - cmu(l)) * n
               r.n, q = r.n - n, q - n
             end
           end
@@ -353,7 +370,7 @@ function Lot.calculer(arrete, journal, options)
   local e = copie(arrete or Lot.PREMIER)
   e.mise, e.cote, e.envoye, e.dernier, e.apport = e.mise or 0, e.cote or 0, e.envoye or 0, e.dernier or 0, e.apport or 0
   e.lots, e.horsLot, e.rejouer, e.repris, e.annonces = e.lots or {}, e.horsLot or {}, e.rejouer or {}, e.repris or {}, e.annonces or {}
-  e.stock, e.argent = e.stock or {}, e.argent or {}
+  e.stock, e.argent, e.realise = e.stock or {}, e.argent or {}, e.realise or 0
   for _, l in ipairs(e.lots) do l.enVente = l.enVente or 0 end -- un arrêté d'avant les annonces
   if options and options.tout then
     e.tous = {}
@@ -384,7 +401,7 @@ function Lot.calculer(arrete, journal, options)
   ranger(e)
   e.tous = nil
   local c = { mise = e.mise, cote = e.cote, envoye = e.envoye, apport = e.apport, engage = 0, horsLot = e.horsLot, annonces = {},
-    stock = e.stock, argent = e.argent }
+    stock = e.stock, argent = e.argent, realise = e.realise }
   if e.negoce and e.argent[e.negoce] then c.ecartMise = e.argent[e.negoce] - orDu(e) end
   for _, l in ipairs(e.lots) do l.aLire = 0 end
   for _, l in ipairs(tous or {}) do l.aLire = 0 end
@@ -431,28 +448,25 @@ function Lot.rejouer(arrete, journal, instants)
   return r
 end
 
--- Le bilan à un instant (onglet Bilan, Negoce#142 ; celui du tableau de bord de l'atelier) : le réalisé (mise + mis de côté −
--- apports, les lots soldés y sont) plus les lots ouverts, leur résultat et leur reste au cours (cours(id), nil : le prix
--- payé), plafonné à la revente, moins la part de l'HV (cut). À une constante près (la mise de l'arrêté) : seule sa marche compte.
-function Lot.bilan(compte, lots, cours, cut)
-  local b = compte.mise + compte.cote - compte.apport
+-- Le latent (glossaire ; onglet Bilan, Negoce#151) : ce que vaut le stock des lots ouverts au cours (cours(id)), plafonné à
+-- la revente, moins la part de l'HV (cut), moins ce qu'il a coûté ; un gain ou une perte pas encore vendus. Sans cours connu
+-- (nil), l'objet ne compte pas : on ne sait rien de sa valeur.
+function Lot.latent(lots, cours, cut)
+  local v = 0
   for _, l in ipairs(lots) do
-    if not l.solde then
-      local paye = l.achete > 0 and l.cout / l.achete or 0
-      b = b + l.resultat + l.reste * math.min(cours(l.id) or paye, l.revente or paye) * (1 - (cut or 0.05))
-    end
+    local c = not l.solde and l.reste > 0 and cours(l.id)
+    if c then v = v + l.reste * (math.min(c, l.revente or c) * (1 - (cut or 0.05)) - cmu(l)) end
   end
-  return b
+  return v
 end
 
--- Les sessions (17 h → 17 h, onglet Bilan) : entre deux points consécutifs de Lot.rejouer, la marche du bilan ;
--- cours(id, t) le moins cher à l'instant t. { { debut, fin, gain }, … }.
-function Lot.sessions(points, cours, cut)
-  local r, avant = {}, nil
-  for _, p in ipairs(points) do
-    local b = Lot.bilan(p.compte, p.lots, function(id) return cours(id, p.t) end, cut)
-    if avant then r[#r + 1] = { debut = avant.t, fin = p.t, gain = b - avant.b } end
-    avant = { t = p.t, b = b }
+-- Les sessions (glossaire : Session, Réalisé ; onglet Bilan) : entre deux points consécutifs de Lot.rejouer, le réalisé
+-- (compte.realise, cumulé par Lot.calculer : à chaque vente d'un lot, le net reçu sans le dépôt rendu moins le coût moyen des
+-- unités ; un dépôt perdu ; une perte au coût). { { debut, fin, gain }, … }.
+function Lot.sessions(points)
+  local r = {}
+  for i = 2, #points do
+    r[#r + 1] = { debut = points[i - 1].t, fin = points[i].t, gain = points[i].compte.realise - points[i - 1].compte.realise }
   end
   return r
 end

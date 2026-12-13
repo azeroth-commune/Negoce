@@ -180,7 +180,7 @@ test("onglet Bilan (#142) : la courbe de la mise, du disponible et du mis de cô
     assertTrue(#ss >= 3 and #ss <= 4, "sessions : " .. #ss)
     assertEquals(ss[#ss].fin, f.vueBilan.points[#f.vueBilan.points].t)
     local texte = f.vueBilan.phrase:GetText()
-    assertTrue(texte:find("Dernière session, de 17 h à 17 h", 1, true) ~= nil and texte:find("En cours depuis 17 h", 1, true) ~= nil, texte)
+    assertTrue(texte:find("Réalisé de la dernière session, de 17 h à 17 h", 1, true) ~= nil and texte:find("En cours depuis 17 h", 1, true) ~= nil, texte)
     hv(false)
     lever()
 end)
@@ -202,7 +202,9 @@ test("onglet Bilan : sans coupure de 17 h depuis la resynchronisation, la sessio
     assertEquals(#f.vueBilan.points, 2)
     assertEquals(f.vueBilan.points[1].t, t - 60)
     assertTrue(f.vueBilan.lignes[1]:IsShown() and not f.vueBilan.vide:IsShown(), "courbe tracée")
-    assertEquals(ss[1].gain, 9500) -- vendu 28 500 contre un stock compté à son prix payé net de la part de l'HV (19 000)
+    assertEquals(ss[1].gain, 8500) -- le réalisé (#151) : vendu 28 500 contre un coût de 20 000
+    assertEquals(f.vueBilan.valeurLatent, 0) -- tout vendu : plus de latent
+    assertTrue(f.vueBilan.latent:GetText():find("Latent du stock", 1, true) ~= nil, f.vueBilan.latent:GetText())
     local texte = f.vueBilan.phrase:GetText()
     assertTrue(texte:find("(resynchro)", 1, true) ~= nil and texte:find("Dernière session", 1, true) == nil, texte)
     hv(false)
