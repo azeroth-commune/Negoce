@@ -185,6 +185,18 @@ Prendre un arrêté neuf, décidé par le joueur dans les options du Négoce (o�
 L'autre moitié de chaque gain réalisé, retirée du jeu pour de bon. Un envoi d'or du perso de négoce à un de mes persos qui dépasse le mis de côté en attente (pas encore envoyé) est un retrait : l'excès baisse la mise, comme un apport négatif.
 _Avoid_: réserve (le fond de roulement de Mécréant)
 
+**Session**:
+Une journée de négoce, de 17 h à 17 h le lendemain (heure de Paris) : les achats du soir et leurs ventes du lendemain y tombent ensemble. La session en cours part de la dernière coupure de 17 h, ou de la resynchronisation si elle est plus récente.
+_Avoid_: séance (une visite à l'HV), journée
+
+**Réalisé**:
+Ce qu'une session a gagné, compté seulement à la vente : pour chaque vente, le net reçu (après la part de l'HV, sans le dépôt rendu) moins le coût moyen des unités vendues ; moins les dépôts perdus des annonces revenues. Le dépôt d'une annonce vendue ne compte pas : payé à la pose, rendu à la vente. C'est le chiffre « gagné aujourd'hui » du jeu (décidé le 13/12, Negoce#142 ; la marge brute d'un commerçant).
+_Avoid_: bourse (l'or entré moins l'or sorti, achats compris), bilan
+
+**Latent**:
+Ce que vaut le stock au cours du moment (plafonné à la revente, moins la part de l'HV) moins ce qu'il a coûté : un gain ou une perte pas encore vendus. Montré à côté du réalisé, jamais mélangé avec lui, et une perte latente reste visible (on décide sur ce que vaut le stock, jamais sur le prix payé). Réalisé + variation du latent = la marche du bilan du tableau de bord de l'atelier.
+_Avoid_: virtuel
+
 ### La Surveillance
 
 **Surveillance**:
