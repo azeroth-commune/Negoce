@@ -19,9 +19,14 @@
 --     vente_hv         vendu à l'HV : inscrit au relevé de mes annonces (src = "releve", Negoce#155 : la quantité d'une
 --                      annonce a baissé, ou elle a disparu avant son terme), money = quantité × prix − part de l'HV + dépôt
 --                      rendu, calculé de l'annonce ; la facture du courrier corrige ces montants (mail = true) mais
---                      n'inscrit jamais de vente
---     retour_hv        annonce annulée (inscrite au geste, avec son identifiant) ou expirée, revenue par courrier (le dépôt
---                      est perdu : déjà compté à la mise)
+--                      n'inscrit jamais de vente ; src = "boite" : le reste d'une annonce à lire qui n'est pas revenu
+--     retour_hv        annonce revenue, avec son identifiant (le dépôt est perdu : déjà compté à la mise) : annulée, inscrite
+--                      au geste pour son reste ; expirée, inscrite à la boîte ouverte pour ce qui est revenu (src = "boite",
+--                      Negoce#156) ; une lettre de retour n'inscrit rien
+--     annonce_finie    une annonce absente de l'HV après son terme (relevé de mes annonces) : ses unités sont « à lire au
+--                      courrier » (glossaire) jusqu'à ce que la boîte ouverte tranche (retour_hv, vente_hv) ; qty : son reste
+--     constat          le jeu contredit le stock rejoué du perso de négoce (glossaire ; Negoce#157), à la boîte ouverte :
+--                      qty signée (apparu, sorti), jamais d'argent ; sorti d'un lot : une perte du lot (Lot.lua)
 --     fabrication      objet fabriqué (CONTEXT.md) : money = −(valeur des composants consommés), son coût de revient
 --     consommation     composant consommé par une fabrication : money = +sa valeur ; craft = l'objet fabriqué ; own, ownValue :
 --                      la part « utilisé par nous » (au-delà du stock à coût connu), au prix d'achat de la lib ; noPrice : sans prix
@@ -175,10 +180,6 @@ local function idByName(name)
   return lib.TrouverObjet(name) -- le nom d'un objet connu du socle (sans casse), à défaut celui d'une recette (son produit)
 end
 
-local function subjectPattern(fmt)
-  return fmt and ("^" .. fmt:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", "(.+)") .. "$")
-end
-
 -- Le relevé de mes annonces (onglet « Ventes » de l'HV, Negoce#155, ADR 0008 de l'atelier) : la liste complète du jeu fait
 -- foi. Chaque annonce ouverte du Journal y est relue (Lot.releverAnnonces) : une quantité qui a baissé est une vente, une
 -- annonce disparue avant son terme aussi ; une ligne inconnue du Journal est une pose qu'il a ratée. Les lignes « vendu » ne
@@ -255,8 +256,6 @@ local function scanMail()
   NegoceDB.ledger_seen = NegoceDB.ledger_seen or {}
   local seen = NegoceDB.ledger_seen
   local rang = {}
-  -- la cause du retour (#65) : une annonce annulée n'a pas attendu son terme
-  local returned = { { "expire", subjectPattern(AUCTION_EXPIRED_MAIL_SUBJECT) }, { "annule", subjectPattern(AUCTION_REMOVED_MAIL_SUBJECT) } }
   for i = 1, GetInboxNumItems() do
     local _, _, sender, subject, money, _, daysLeft, itemCount, _, wasReturned = GetInboxHeaderInfo(i)
     -- clé stable d'une session à l'autre : sujet, argent et heure d'expiration du courrier
@@ -296,19 +295,8 @@ local function scanMail()
           end
           log("courrier_recu", nil, nil, money or 0, { name = "Courrier de " .. sender, de = sender, objets = objets, sujet = subject })
         end
-      elseif (itemCount or 0) > 0 and (money or 0) == 0 and not kind then
-        -- ponytail: le retour lu au courrier reste inscrit tel quel (objet inconnu et quantité de la première pile pour une
-        -- marchandise) ; Lot.lua ne s'en sert que pour fermer une annonce expirée de l'objet. Negoce#156 le remplace par
-        -- l'équation du stock à la boîte ouverte. Une annulation est déjà inscrite au geste : son courrier ne compte plus.
-        for _, r in ipairs(returned) do
-          local itemName = r[2] and subject:match(r[2])
-          if itemName then
-            seen[key] = time()
-            local _, _, _, qty = GetInboxItem(i, 1)
-            if r[1] ~= "annule" then log("retour_hv", idByName(itemName), qty or 1, 0, { name = itemName, cause = r[1] }) end
-            break
-          end
-        end
+      -- Une lettre de retour de l'HV n'inscrit rien (Negoce#156) : une annulation l'est au geste, et le sort d'une annonce
+      -- expirée est tranché par ce que le perso a en main à la boîte ouverte (Lot.lireLaBoite), pas par le sujet d'une lettre.
       end
     end
   end
@@ -518,7 +506,18 @@ local PERIODS = { { 1, "24 h" }, { 7, "7 jours" }, { 30, "30 jours" }, { nil, "t
 local KIND = { achat_marchand = "Achat marchand", vente_marchand = "Vente marchand", mise_hv = "Mise en vente",
   achat_hv = "Achat HV", vente_hv = "Vente HV", retour_hv = "Retour HV", fabrication = "Fabrication", consommation = "Consommation",
   courrier_envoye = "Courrier envoyé", courrier_recu = "Courrier reçu",
-  apport = "Apport à la mise" }
+  apport = "Apport à la mise", annonce_finie = "À lire au courrier", constat = "Constat" }
+-- Les constats d'une période (glossaire : la mesure de la divergence) : unités apparues et sorties, nombre de constats.
+function ns.constats(days)
+  local since, plus, moins, n = days and (time() - days * 86400) or 0, 0, 0, 0
+  for _, e in ipairs(NegoceDB.ledger or {}) do
+    if e.kind == "constat" and e.t >= since then
+      n = n + 1
+      if (e.qty or 0) > 0 then plus = plus + e.qty else moins = moins - (e.qty or 0) end
+    end
+  end
+  return plus, moins, n
+end
 local function date(t) return t and t > 0 and _G.date("%d/%m %H:%M", t) or "–" end
 local function itemName(e) return e.id and (C_Item.GetItemNameByID(e.id) or e.name) or e.name or "" end
 local function itemText(_, e) return e.id and ns.nomObjet(e.id) or (e.name or "?") end
@@ -553,7 +552,9 @@ local OPS = {
   { key = "t", title = "Date", w = 74, get = function(e) return e.t end, fmt = date },
   { key = "who", title = "Perso", w = 90, asc = true, get = function(e) return ns.nomDuPerso(e.who) end,
     fmt = function(v) return v end },
-  { key = "kind", title = "Opération", w = 96, asc = true, get = function(e) return (KIND[e.kind] or e.kind) .. (e.soi and " (pour soi)" or "") end,
+  { key = "kind", title = "Opération", w = 96, asc = true, get = function(e)
+      return (KIND[e.kind] or e.kind) .. (e.soi and " (pour soi)" or "") .. (e.kind == "constat" and ((e.qty or 0) > 0 and " : apparu" or " : sorti") or "")
+    end,
     fmt = function(v, e) return (e.money or 0) >= 0 and v or ("|cffcccccc" .. v .. "|r") end },
   { key = "item", title = "Objet", w = 170, asc = true, extensible = true, get = itemName, fmt = itemText,
     icon = itemIcon },
@@ -576,8 +577,9 @@ local function refresh()
   local list, total = ns.ledgerSummary(days)
   local since, entries = days and (time() - days * 86400) or 0, {}
   for _, e in ipairs(NegoceDB.ledger or {}) do if e.t >= since then entries[#entries + 1] = e end end
-  frame.status:SetText(("Bilan sur %s : %s — %d objet(s), %d opération(s)"):format(PERIODS[frame.period][2],
-    lib.ArgentSigne(total), #list, #entries))
+  local plus, moins = ns.constats(days)
+  frame.status:SetText(("Bilan sur %s : %s — %d objet(s), %d opération(s) — constats : %d apparu(s), %d sorti(s)"):format(
+    PERIODS[frame.period][2], lib.ArgentSigne(total), #list, #entries, plus, moins))
   if frame.view == 3 then -- tracé : tout l'historique de l'objet, la période ne compte pas
     local s
     entries, s = ns.ledgerTrace(frame.trace)
