@@ -132,6 +132,27 @@ function Conseils.horsLot(h, e)
       Conseils.quandPoser(b, e.offre, e.now)) }
 end
 
+-- L'équipement (13/12 : le matos reçu d'un autre perso n'apparaissait pas dans Vendre ; au barème pour la vente seulement,
+-- Bourselourde#28) : posé au moins cher du moment (1 pc dessous : à l'unité), jamais sous sa revente du barème (b.rv) ni sous
+-- le marchand + marge après part et dépôt, au plus le plafond du barème (3 × le moins cher sans lui) ; revente habituelle
+-- sous le marchand, ou sans revente et l'HV qui ne rapporte pas assez : au marchand.
+-- e = { b = la ligne du barème (ou nil), sell (prix du marchand), regle, actuel }.
+function Conseils.equipement(h, e)
+  local R, actuel, sell, b = e.regle or {}, e.actuel, e.sell or 0, e.b or {}
+  local cut, r24, po = R.cut or 0.05, R.taux_24h or 0.2, Conseils.po
+  if not actuel then return nil end
+  local prix = actuel - 1
+  local pm = plancherVente(sell, r24, cut, MARGE) or 1
+  local marchand = sell > 0 and { genre = "marchand", q = h.tient, plancher = sell,
+    texte = ("au marchand : %d (l'HV ne rapporte pas assez)"):format(h.tient) } or nil
+  if (b.rv and b.rv < pm) or (not b.rv and prix < pm) then return marchand end
+  local plancher = math.max(pm, b.rv or 0)
+  local texte = prix >= plancher and ("mettre en vente %d au moins cher du moment, %s"):format(h.tient, po(prix))
+    or ("mettre en vente %d à la revente, %s (le moins cher est dessous)"):format(h.tient, po(plancher))
+  return { genre = "vendre", q = h.tient, plancher = plancher, plafond = b.pl or 3 * actuel,
+    texte = texte .. (b.rv and "" or " ; hors barème, jamais sous " .. po(plancher)) }
+end
+
 -- Les lots à solder pour la place (glossaire : Solder) : quand les cases où acheter (libres − un tiers de ce qui est en
 -- vente) passent sous CIBLE_PLACE, ceux que la garde des 72 h retient, les plus encombrants d'abord, jusqu'à les retrouver.
 -- lots = { { reste, vente, id }, … }, conseils[k] celui du lot k ; rend { [k] = true }.
