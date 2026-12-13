@@ -208,13 +208,13 @@ do -- L'annonce suivie par son identifiant (Negoce#155, ADR 0008 de l'atelier) :
   -- une vente sans identifiant (une ancienne opération) prend la plus ancienne annonce ouverte de l'objet
   lots = calcul(joindre(deux, { op("vente_hv", 400, A, 5, 475) }))
   assert(lotDe(lots, A, 1).solde and lotDe(lots, A, 2).reste == 5, "sans identifiant : la plus ancienne annonce")
-  -- ce qu'on repose après le terme : l'annonce expirée est revenue (un retour), la nouvelle prend ses unités
+  -- ce qu'on repose après le terme sans que la boîte ait dit le sort de l'annonce expirée : elle garde ses unités (#156), la
+  -- nouvelle pose est hors lot
   lots, c = calcul({ achat(100, A, 5, -250, 100), pose(200, A, 5, 51, { terme = 1000 }), pose(2000, A, 5, 52) })
-  assert(lots[1].retours == 1 and lots[1].enVente == 5 and #c.annonces == 1 and c.annonces[1].annonce == 52 and c.annonces[1].parts[1][2] == 5,
-    "reposé après le terme : l'ancienne annonce fermée")
-  -- un retour lu au courrier, sans identifiant : il ferme l'annonce expirée de l'objet
+  assert(lots[1].retours == 0 and lots[1].enVente == 5 and #c.annonces == 2 and c.annonces[2].hors == 5, "reposé après le terme : rien de supposé")
+  -- un retour sans identifiant (une ancienne opération) : compté au lot, l'annonce n'est pas touchée
   lots, c = calcul({ achat(100, A, 5, -250, 100), pose(200, A, 5, 61, { terme = 1000 }), op("retour_hv", 2000, A, 5, 0) })
-  assert(lots[1].retours == 1 and lots[1].enVente == 0 and #c.annonces == 0, "retour du courrier : l'annonce expirée fermée")
+  assert(lots[1].retours == 1 and lots[1].enVente == 5 and #c.annonces == 1, "ancien retour : l'annonce reste")
   -- un lot tout vendu dont une annonce reste ouverte n'existe pas ; un lot soldé se range comme avant
   local loin = { op("vente_hv", 400 + Lot.GARDE + 1, X, 1, 10) }
   lots = calcul(joindre(deux, { vente(400, A, 5, 12) }, loin))
@@ -225,12 +225,14 @@ do -- L'annonce suivie par son identifiant (Negoce#155, ADR 0008 de l'atelier) :
     { annonce = 2, id = B, who = DUR, reste = 4, q0 = 4, unit = 1000, depot = 40, t = 0, terme = 500 },
     { annonce = 3, id = B, who = DUR, reste = 1, q0 = 1, unit = 1000, depot = 10, t = 995, terme = 5000 } }
   local ops = Lot.releverAnnonces(an, { [1] = { q = 109, id = A }, [9] = { q = 2, id = X, unit = 30, terme = 4000 } }, 1000, DUR, { [8] = true })
-  assert(#ops == 2, "une vente, une pose inconnue : " .. #ops)
+  assert(#ops == 3, "une vente, une annonce finie, une pose inconnue : " .. #ops)
   assert(ops[1].kind == "vente_hv" and ops[1].qty == 17 and ops[1].annonce == 1 and ops[1].money == 2550 - 127 + 51 and ops[1].src == "releve",
     "la quantité a baissé : vendu")
-  assert(ops[2].kind == "mise_hv" and ops[2].annonce == 9 and ops[2].qty == 2 and ops[2].id == X and ops[2].unit == 30 and ops[2].terme == 4000
-    and ops[2].who == DUR, "une ligne inconnue du Journal : une pose")
-  -- l'annonce 2, absente après son terme : rien (vendue ou revenue, Negoce#156) ; la 3, posée il y a 5 s : pas jugée
+  -- l'annonce 2, absente après son terme : à lire au courrier (vendue ou revenue, Negoce#156) ; la 3, posée il y a 5 s : pas jugée
+  assert(ops[2].kind == "annonce_finie" and ops[2].annonce == 2 and ops[2].qty == 4 and ops[2].id == B, "absente après son terme : à lire")
+  assert(ops[3].kind == "mise_hv" and ops[3].annonce == 9 and ops[3].qty == 2 and ops[3].id == X and ops[3].unit == 30 and ops[3].terme == 4000
+    and ops[3].who == DUR, "une ligne inconnue du Journal : une pose")
+  an[2].aLire = true -- déjà marquée : pas une seconde fois
   ops = Lot.releverAnnonces(an, {}, 400, DUR)
   assert(#ops == 2 and ops[1].annonce == 1 and ops[1].qty == 126 and ops[2].annonce == 2 and ops[2].qty == 4 and ops[2].money == 4000 - 200 + 40,
     "absentes avant leur terme : vendues pour leur reste")
@@ -291,10 +293,11 @@ do -- repris par courrier (#103) : 4 objets d'un lot de 10 envoyés à Faelith, 
   local base = achat(100, A, 10, -500, 100)
   local lots, c = calcul({ base, lettre(200, FAE, { { id = A, count = 4, valeur = 120 }, { id = X, count = 2 } }) })
   assert(lots[1].reste == 6 and lots[1].ventes == 480 and lots[1].vendu == 4 and c.envoye == 480, "reste 6, les 4 à 120, payés sur l'envoyé")
-  -- à un perso qui n'est pas à moi, ou sans objet de lot, ou d'un autre perso : aucun lot touché
-  lots, c = calcul({ base, lettre(200, nil, { { id = A, count = 4, valeur = 120 } }), lettre(210, FAE, { { id = X, count = 3 } }),
-    lettre(220, DUR, { { id = A, count = 2, valeur = 1 } }, FAE) })
+  -- sans objet de lot, ou d'un autre perso : aucun lot touché ; à un perso qui n'est pas à moi : une perte du lot (#157)
+  lots, c = calcul({ base, lettre(210, FAE, { { id = X, count = 3 } }), lettre(220, DUR, { { id = A, count = 2, valeur = 1 } }, FAE) })
   assert(lots[1].reste == 10 and lots[1].ventes == 0 and c.envoye == 0, "aucun lot touché")
+  lots, c = calcul({ base, lettre(200, nil, { { id = A, count = 4, valeur = 120 } }) })
+  assert(lots[1].reste == 6 and lots[1].perdu == 4 and lots[1].vendu == 0 and lots[1].ventes == 0 and c.envoye == 0, "à un autre joueur : perdu, pas repris")
   -- sans valeur notée : au prix payé (50 l'unité), résultat nul sur ces unités
   lots, c = calcul({ base, lettre(200, FAE, { { id = A, count = 10 } }) })
   assert(lots[1].solde and lots[1].resultat == 0 and c.envoye == 500, "au prix payé : résultat nul")
@@ -428,19 +431,18 @@ do
   local a7 = Lot.bascule({ { id = 5, reste = 1, who = DUR } }, c, 500, 1000, { [5] = 3 }, {}, function(id) return prix[id] end, DUR)
   assert(a7.lots[1].revente == 2, "sans revente au barème : ce prix")
   assert(c2.mise == arr.mise and c2.engage == 540 and c2.disponible == 1000 and c2.cote == 300, "engagé = le stock, disponible = l'or, plus de mis de côté en attente")
-  assert(#c2.annonces == 0, "les annonces en cours ne sont pas dans l'arrêté")
-  -- Le relevé suivant de l'HV adopte l'annonce en cours (#155) et la rattache au lot de reprise ; une baisse : une vente à ce lot.
-  local poses = Lot.releverAnnonces(c2.annonces, { [71] = { q = 2, id = A, unit = 150, terme = 900 } }, 600, DUR)
-  assert(#poses == 1 and poses[1].kind == "mise_hv" and poses[1].annonce == 71 and poses[1].qty == 2, "annonce adoptée au relevé")
-  poses[1].t = 600
-  local J2 = joindre(J, poses)
-  l2, c2 = Lot.calculer(arr, J2)
-  assert(#c2.annonces == 1 and c2.annonces[1].parts[1][1] == l2[1].cle and l2[1].enVente == 2, "rattachée au lot de reprise")
+  -- Les annonces en cours sont dans l'arrêté, rattachées au lot de reprise (#157 : adoptées au relevé, elles auraient retiré
+  -- du stock en main des unités jamais comptées) ; celle au terme passé n'y est pas. Une baisse au relevé : une vente à ce lot.
+  assert(#c2.annonces == 1 and c2.annonces[1].annonce == 71 and c2.annonces[1].parts[1][1] == l2[1].cle and l2[1].enVente == 2
+    and c2.annonces[1].depot == 0, "l'annonce en cours : ouverte dans l'arrêté, au lot de reprise")
+  assert(#Lot.releverAnnonces(c2.annonces, { [71] = { q = 2, id = A, unit = 150, terme = 900 } }, 600, DUR) == 0, "connue : pas adoptée")
   local ventes = Lot.releverAnnonces(c2.annonces, { [71] = { q = 1, id = A, unit = 150, terme = 900 } }, 700, DUR)
   assert(#ventes == 1 and ventes[1].kind == "vente_hv" and ventes[1].qty == 1, "une baisse : une vente")
   ventes[1].t = 700
-  l2 = Lot.calculer(arr, joindre(J2, ventes))
-  assert(l2[1].reste == 5 and l2[1].vendu == 1 and l2[1].enVente == 1, "vendue au lot de reprise")
+  l2, c2 = Lot.calculer(arr, joindre(J, ventes))
+  assert(l2[1].reste == 5 and l2[1].vendu == 1 and l2[1].enVente == 1 and c2.stock[DUR][A] == 4, "vendue au lot de reprise, le stock en main intact")
+  local horsLot = Lot.bascule(lots, c, 500, 1000, {}, { [73] = { id = X, q = 3, unit = 10, terme = 900 } }, function(id) return prix[id] end, DUR)
+  assert(horsLot.annonces[73].hors == 3 and #horsLot.annonces[73].parts == 0, "une annonce sans lot de reprise : hors lot")
   local suite = joindre(J, { op("vente_hv", 600, A, 6, 660), achat(650, A, 5, -250, 650), op("vente_hv", 700, A, 5, 450) })
   l2, c2 = Lot.calculer(arr, suite)
   assert(#l2 == 2 and l2[1].solde and l2[1].resultat == 120 and l2[2].solde and l2[2].resultat == 200
@@ -448,13 +450,111 @@ do
   local _, _, plie = Lot.calculer(arr, { J[1], J[2] }) -- le Journal qui oublie ses vieilles opérations : l'arrêté reste
   l2 = Lot.calculer(plie, { J[3], J[4] })
   assert(#l2 == 1 and plie.apres == 500 and plie.mise == arr.mise, "plié, l'arrêté neuf tient")
-  local _, _, plie2 = Lot.calculer(plie, suite) -- le stock de référence gardé d'arrêté en arrêté, sans y toucher
-  assert(plie.stock[DUR][A] == 4 and plie2.stock[DUR][A] == 4 and plie2.stock[DUR][5] == 20 and arr.stock[DUR][A] == 4,
-    "stock de référence gardé d'arrêté en arrêté")
+  local _, _, plie2 = Lot.calculer(plie, suite) -- le stock gardé d'arrêté en arrêté, rejoué par les opérations (#157)
+  assert(plie.stock[DUR][A] == 4 and plie2.stock[DUR][5] == 20 and plie2.stock[DUR][A] == 4 - (6 - 2) + 5 - 5 and arr.stock[DUR][A] == 4,
+    "stock gardé d'arrêté en arrêté, rejoué")
   assert(Lot.ecarts == nil and Lot.resynchroniser == nil, "Resynchroniser et les écarts retirés")
 end
 assert(Lot.orDuCourrier({}) == 0 and Lot.orDuCourrier({ 1200, 0, 350 }) == 1550, "l'or du courrier : la somme des lettres")
 print("Négoce : bascule sur l'état réel OK")
+-- Le stock rejoué, le constat et « à lire au courrier » (#157, #156, ADR 0008 de l'atelier) : après la bascule, rejouer le
+-- Journal donne ce que le perso a en main ; la boîte ouverte tranche les annonces à lire et constate le reste.
+do
+  local function pose(t, id, q, annonce, extra)
+    extra = extra or {}
+    extra.annonce = annonce
+    return op("mise_hv", t, id, q, extra.depot or -q, extra)
+  end
+  -- L'arrêté de la bascule : 5 000 de mise, en main 10 A (un lot de reprise à 50 l'unité) et 3 X hors lot.
+  local function depart()
+    return { mise = 5000, cote = 0, envoye = 0, apport = 0, dernier = 500, apres = 500, negoce = DUR, stock = { [DUR] = { [A] = 10, [X] = 3 } },
+      lots = { { cle = A .. ":500", id = A, seance = 500, who = DUR, achete = 10, reste = 10, enVente = 0, cout = 500, depots = 0, ventes = 0,
+        vendu = 0, retours = 0, revente = 80, t0 = 500 } } }
+  end
+  local function jouer(j) return Lot.calculer(depart(), j) end
+  local function suite(j, ops, t) -- les opérations rendues par Lot, datées, à la suite du Journal
+    local r = joindre(j)
+    for _, o in ipairs(ops) do o.t = t; r[#r + 1] = o end
+    return r
+  end
+  -- chaque nature fait bouger le stock en main
+  local J = { achat(600, B, 4, -400, 600), op("achat_marchand", 610, X, 2, -20), op("vente_marchand", 620, X, 1, 5),
+    op("fabrication", 630, 77, 2, -30), op("consommation", 631, X, 1, 15), pose(640, A, 6, 91, { unit = 100, terme = 2000 }),
+    op("vente_hv", 650, A, 2, 190, { annonce = 91 }), op("retour_hv", 660, A, 4, 0, { annonce = 91, cause = "annule" }),
+    op("courrier_envoye", 670, nil, nil, 0, { pour = FAE, objets = { { id = B, count = 1 } } }),
+    op("courrier_recu", 680, nil, nil, 0, { who = FAE, objets = { { id = B, count = 1 } } }),
+    achat(690, A, 1, -40, nil, { who = FAE }) }
+  local lots, c = jouer(J)
+  local s = c.stock[DUR]
+  assert(s[B] == 4 - 1 and s[X] == 3 + 2 - 1 - 1 and s[77] == 2, "achats, marchand, fabrication, consommation, lettre envoyée")
+  assert(s[A] == 10 - 6 + 4, "pose : en annonce ; vente de l'annonce : rien ; retour : revenu en main")
+  assert(c.stock[FAE] == nil, "un perso sans stock de référence n'est pas suivi")
+  -- un objet de lot détruit : constat « sorti », le lot perd ces unités, le hors lot d'abord quand il y en a
+  local ops = Lot.constater({ [A] = 10, [X] = 3 }, { [A] = 7, [X] = 5 }, DUR, 700)
+  assert(#ops == 2 and ops[1].kind == "constat" and ops[1].id == A and ops[1].qty == -3 and ops[2].id == X and ops[2].qty == 2 and ops[1].who == DUR,
+    "un constat par objet qui diffère")
+  lots, c = jouer(ops)
+  assert(lots[1].reste == 7 and lots[1].perdu == 3 and lots[1].vendu == 0 and c.stock[DUR][A] == 7 and c.stock[DUR][X] == 5, "sorti : perte du lot ; apparu : le stock")
+  assert(c.mise == 5000 and c.apport == 0, "apparu : coût nul, hors lot, la mise ne bouge pas")
+  assert(#Lot.constater(c.stock[DUR], { [A] = 7, [X] = 5 }, DUR, 800) == 0, "après le constat, plus d'écart : pas de second constat")
+  lots, c = jouer({ op("constat", 700, A, -10, 0) })
+  assert(lots[1].solde and lots[1].resultat == -500 and c.mise == 4500, "tout le lot sorti : la mise baisse de son coût")
+  lots, c = jouer({ op("constat", 700, X, -2, 0) })
+  assert(lots[1].reste == 10 and c.stock[DUR][X] == 1, "un objet hors lot sorti : aucun lot touché")
+  -- hors lot d'abord : 2 A hors lot en main (12 en stock, 10 au lot), 3 sortent → 1 seule perdue par le lot
+  lots, c = jouer({ op("achat_marchand", 600, A, 2, -10), op("constat", 700, A, -3, 0) })
+  assert(lots[1].reste == 9 and lots[1].perdu == 1 and c.stock[DUR][A] == 9, "le hors lot sort d'abord")
+  -- envoi à un autre joueur : sortie du lot, une perte ; contre remboursement : sa recette
+  lots, c = jouer({ op("courrier_envoye", 600, nil, nil, 0, { objets = { { id = A, count = 4 } } }) })
+  assert(lots[1].reste == 6 and lots[1].perdu == 4 and lots[1].ventes == 0 and c.stock[DUR][A] == 6, "envoyé à un autre joueur : perdu pour le lot")
+  lots = jouer({ op("courrier_envoye", 600, nil, nil, 0, { cod = 900, objets = { { id = A, count = 4 }, { id = X, count = 2 } } }) })
+  assert(lots[1].reste == 6 and lots[1].ventes == 600, "contre remboursement : la recette au prorata des unités")
+
+  -- À lire au courrier : l'annonce absente après son terme
+  local P = { pose(600, A, 6, 92, { unit = 100, depot = -12, terme = 1000 }) }
+  lots, c = jouer(P)
+  local rel = Lot.releverAnnonces(c.annonces, {}, 1500, DUR)
+  assert(#rel == 1 and rel[1].kind == "annonce_finie" and rel[1].annonce == 92, "absente après son terme : à lire")
+  local L = suite(P, rel, 1500)
+  lots, c = jouer(L)
+  assert(lots[1].aLire == 6 and lots[1].reste == 10 and lots[1].enVente == 6 and c.annonces[1].aLire, "le lot dit 6 à lire au courrier")
+  assert(#Lot.releverAnnonces(c.annonces, {}, 1600, DUR) == 0, "marquée une fois")
+  -- boîte ouverte, tout est revenu (dans les lettres ou les sacs) : un retour, les unités redeviennent à vendre
+  ops = Lot.lireLaBoite(c, { [A] = 10, [X] = 3 }, DUR, 1700)
+  assert(#ops == 1 and ops[1].kind == "retour_hv" and ops[1].qty == 6 and ops[1].annonce == 92 and ops[1].src == "boite", "tout revenu")
+  local l2, c2 = jouer(suite(L, ops, 1700))
+  assert(l2[1].aLire == 0 and l2[1].enVente == 0 and l2[1].reste == 10 and l2[1].retours == 1 and #c2.annonces == 0 and c2.stock[DUR][A] == 10, "revenu : à vendre")
+  assert(#Lot.lireLaBoite(c2, { [A] = 10, [X] = 3 }, DUR, 1800) == 0, "boîte rouverte : rien de plus")
+  -- rien n'est revenu : vendues, la recette au lot
+  ops = Lot.lireLaBoite(c, { [A] = 4, [X] = 3 }, DUR, 1700)
+  assert(#ops == 1 and ops[1].kind == "vente_hv" and ops[1].qty == 6 and ops[1].money == 600 - 30 + 12 and ops[1].annonce == 92, "rien revenu : vendu")
+  l2, c2 = jouer(suite(L, ops, 1700))
+  assert(l2[1].vendu == 6 and l2[1].ventes == 582 and l2[1].reste == 4 and l2[1].aLire == 0 and c2.stock[DUR][A] == 4, "la recette au lot")
+  -- retour partiel : 2 revenues, 4 vendues ; et un objet ramassé en même temps (constat)
+  ops = Lot.lireLaBoite(c, { [A] = 6, [X] = 4 }, DUR, 1700)
+  assert(#ops == 3 and ops[1].kind == "retour_hv" and ops[1].qty == 2 and ops[2].kind == "vente_hv" and ops[2].qty == 4
+    and ops[3].kind == "constat" and ops[3].id == X and ops[3].qty == 1, "retour partiel, vente du reste, constat")
+  l2, c2 = jouer(suite(L, ops, 1700))
+  assert(l2[1].reste == 6 and l2[1].vendu == 4 and l2[1].enVente == 0 and c2.stock[DUR][A] == 6 and c2.stock[DUR][X] == 4, "partiel")
+  assert(#Lot.lireLaBoite(c2, { [A] = 6, [X] = 4 }, DUR, 1800) == 0, "rejoué, le stock égale ce que le jeu montre")
+  -- un retour de marchandise en plusieurs piles (203 unités) : compté 203
+  local gros = depart()
+  gros.stock[DUR][B], gros.annonces = 0, { [93] = { annonce = 93, id = B, who = DUR, reste = 203, q0 = 203, unit = 10, depot = 0, t = 500, terme = 900, parts = {}, hors = 203, aLire = true } }
+  local _, cg = Lot.calculer(gros, {})
+  ops = Lot.lireLaBoite(cg, { [A] = 10, [X] = 3, [B] = 203 }, DUR, 1700)
+  assert(#ops == 1 and ops[1].kind == "retour_hv" and ops[1].qty == 203, "203 revenues en plusieurs piles : 203")
+  -- une annonce au terme passé que l'HV n'a pas relue : revenue, elle est fermée ; pas revenue, elle reste ouverte (l'HV la marquera)
+  lots, c = jouer(P)
+  ops = Lot.lireLaBoite(c, { [A] = 10, [X] = 3 }, DUR, 1700)
+  assert(#ops == 1 and ops[1].kind == "retour_hv" and ops[1].qty == 6, "terme passé, revenue : un retour sans attendre l'HV")
+  assert(#Lot.lireLaBoite(c, { [A] = 4, [X] = 3 }, DUR, 1700) == 0, "terme passé, pas revenue : rien, l'HV dira")
+  assert(#Lot.lireLaBoite(c, { [A] = 10, [X] = 3 }, DUR, 900) == 1 and Lot.lireLaBoite(c, { [A] = 10, [X] = 3 }, DUR, 900)[1].kind == "constat",
+    "avant son terme, une annonce n'est pas revenue : ce qui dépasse est un constat")
+  -- sans stock de référence (avant la bascule) : la boîte ne constate rien d'un perso inconnu… tout serait « apparu »
+  local _, c0 = Lot.calculer(nil, {})
+  assert(c0.stock[DUR] == nil and #Lot.lireLaBoite(c0, { [A] = 3 }, DUR, 100) == 0, "avant la bascule : pas de stock, rien de constaté")
+end
+print("Négoce : stock rejoué, constat et à lire au courrier OK")
 -- Ordres.lua (Negoce#113) : barème + scan + lots + mise + sacs → ordres d'achat classés ; on ne teste que ce qu'il rend.
 load("Ordres")
 do
@@ -1017,22 +1117,18 @@ buys = {}
 for _, e in ipairs(NegoceDB.ledger) do if e.kind == "achat_hv" and e.name == "Carquois" then buys[#buys + 1] = e end end
 assert(#buys == 3, "courriers identiques : un achat chacun, " .. #buys)
 GetInboxNumItems = function() return 1 end
--- Annonce revenue (#7) : le sujet suit AUCTION_EXPIRED_MAIL_SUBJECT, pas de facture, l'objet joint ; inscrite une fois.
+-- Une lettre de retour de l'HV (expirée, annulée) n'inscrit rien (Negoce#156) : l'annulation l'est au geste, et le sort d'une
+-- annonce expirée est tranché à la boîte ouverte par ce que le perso a en main (Lot.lireLaBoite), pas par une lettre.
 AUCTION_EXPIRED_MAIL_SUBJECT = "Vente aux enchères expirée : %s"
-GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente aux enchères expirée : Charbon", 0, 0, 29.6, 1 end
+GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente aux enchères expirée : Charbon (203)", 0, 0, 29.6, 1 end
 GetInboxInvoiceInfo = function() return nil end
-GetInboxItem = function() return "Charbon", 3857, nil, 7 end
-lf.fn(lf, "MAIL_INBOX_UPDATE")
-lf.fn(lf, "MAIL_INBOX_UPDATE")
-local rets = {}
-for _, e in ipairs(NegoceDB.ledger) do if e.kind == "retour_hv" and e.name == "Charbon" then rets[#rets + 1] = e end end
-assert(#rets == 1 and rets[1].qty == 7, "annonce revenue inscrite une fois : " .. #rets)
-assert(rets[1].cause == "expire", "retour d'une annonce expirée : cause notée (#65)")
-AUCTION_REMOVED_MAIL_SUBJECT = "Vente aux enchères annulée : %s"
-GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente aux enchères annulée : Charbon", 0, 0, 29.5, 1 end
+GetInboxItem = function() return "Charbon", 3857, nil, 20 end
 local nRetours = #NegoceDB.ledger
 lf.fn(lf, "MAIL_INBOX_UPDATE")
-assert(#NegoceDB.ledger == nRetours, "le courrier d'une annonce annulée n'inscrit rien : le retour l'est au geste (Negoce#155)")
+AUCTION_REMOVED_MAIL_SUBJECT = "Vente aux enchères annulée : %s"
+GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente aux enchères annulée : Charbon", 0, 0, 29.5, 1 end
+lf.fn(lf, "MAIL_INBOX_UPDATE")
+assert(#NegoceDB.ledger == nRetours, "une lettre de retour n'inscrit rien")
 GetInboxHeaderInfo = function() return nil, nil, "Hôtel des ventes", "Vente aux enchères expirée : Charbon", 0, 0, 29.6, 1 end
 print("Négoce : annonce revenue inscrite OK")
 -- Objet en lot : déjà inscrit à la confirmation d'achat, son courrier le confirme sans doublon.

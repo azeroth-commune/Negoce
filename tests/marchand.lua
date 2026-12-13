@@ -1879,3 +1879,73 @@ test("achat pour un autre perso : à envoyer, lettre préparée d'un clic, envoi
     finir()
     assertEquals("ok", ok and "ok" or tostring(err))
 end)
+
+test("Boîte lue (#156, #157) : l'annonce finie est à lire, la boîte tranche et constate, une fois par ouverture", function()
+    local moi = UnitGUID("player")
+    local avant, arrete, faite, owned = NegoceDB.ledger, NegoceDB.arrete, NegoceDB.bascule, NegoceDB.owned
+    local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
+        local t0 = time() - 1000
+        -- Après la bascule : un lot de reprise de 10 A (4 en main, 6 dans l'annonce 81 au terme passé) et 2 B_ hors lot en main.
+        NegoceDB.ledger, NegoceDB.bascule, NegoceDB.owned = {}, t0, nil
+        NegoceDB.arrete = { mise = 5000, cote = 0, envoye = 0, apport = 0, dernier = t0, apres = t0, negoce = moi,
+            stock = { [moi] = { [A] = 4, [B_] = 2 } },
+            lots = { { cle = A .. ":1", id = A, seance = 1, who = moi, achete = 10, reste = 10, enVente = 6, cout = 500, depots = 0, ventes = 0,
+                vendu = 0, retours = 0, revente = 150, t0 = t0 } },
+            annonces = { [81] = { annonce = 81, id = A, who = moi, reste = 6, q0 = 6, unit = 100, depot = 0, t = t0, terme = time() - 500,
+                parts = { { A .. ":1", 6 } }, hors = 0 } } }
+        local function ops(kind)
+            local r = {}
+            for _, e in ipairs(NegoceDB.ledger) do if e.kind == kind and (e.id == A or e.id == B_) then r[#r + 1] = e end end
+            return r
+        end
+        -- Le relevé de l'HV : l'annonce 81 n'y est plus, après son terme → à lire au courrier
+        bouchon(C_AuctionHouse, "GetNumOwnedAuctions", function() return 0 end)
+        bouchon(C_AuctionHouse, "HasFullOwnedAuctionResults", function() return true end)
+        mode(true)
+        monde({}, {}) -- rien dans les sacs
+        hv(true)
+        FireEvent("OWNED_AUCTIONS_UPDATED")
+        assertEquals(1, #ops("annonce_finie"), "absente après son terme : une annonce finie")
+        assertEquals(0, #ops("vente_hv") + #ops("retour_hv"), "ni vendue ni revenue : rien de supposé")
+        FireEvent("OWNED_AUCTIONS_UPDATED")
+        assertEquals(1, #ops("annonce_finie"), "marquée une fois")
+        FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        reponseMarchandise(A, { { 180, 20 } })
+        assertEquals(gris("6 à lire au courrier"), texte(A), "l'onglet Vendre ne propose pas de les vendre")
+        hv(false)
+        -- La boîte : une lettre porte 6 A (les 4 attendus + 2 revenus) ; les 2 B_ ne sont plus nulle part
+        local plusTard
+        bouchon(_G, "GetInboxNumItems", function() return 1, 1 end)
+        bouchon(_G, "GetInboxHeaderInfo", function() return nil, nil, "Hôtel des ventes", "Vente expirée", 0, 0, 29, 1 end)
+        bouchon(_G, "GetInboxItemLink", function(_, a) return a == 1 and "|cffffffff|Hitem:" .. A .. "::::::::1:::::|h[Étoffe de lin]|h|r" or nil end)
+        bouchon(_G, "GetInboxItem", function(_, a) if a == 1 then return "Étoffe de lin", A, nil, 6 end end)
+        bouchon(C_Timer, "After", function(_, fn) plusTard = fn end)
+        local function boite() plusTard = nil; FireEvent("MAIL_INBOX_UPDATE"); if plusTard then plusTard() end end
+        boite()
+        assertEquals(0, #ops("constat") + #ops("retour_hv"), "boîte fermée : rien n'est lu ni constaté")
+        MailFrame:Show()
+        boite()
+        local r, v, c = ops("retour_hv"), ops("vente_hv"), ops("constat")
+        assertEquals(1, #r, "un retour")
+        assertEquals(2, r[1].qty, "2 revenues")
+        assertEquals(81, r[1].annonce)
+        assertEquals(1, #v, "le reste de l'annonce à lire : vendu")
+        assertEquals(4, v[1].qty)
+        assertEquals(400 - 20, v[1].money, "au prix de l'annonce, moins la part de l'HV")
+        assertEquals(1, #c, "un constat")
+        assertEquals(B_, c[1].id)
+        assertEquals(-2, c[1].qty, "2 B_ sortis")
+        local n = #NegoceDB.ledger
+        boite()
+        assertEquals(n, #NegoceDB.ledger, "une fois par ouverture")
+        MailFrame:Hide(); MailFrame:Show()
+        boite()
+        assertEquals(n, #NegoceDB.ledger, "rouverte : le stock rejoué égale ce que le jeu montre, plus de constat")
+        MailFrame:Hide()
+    end)
+    NegoceDB.ledger, NegoceDB.arrete, NegoceDB.bascule, NegoceDB.owned = avant, arrete, faite, owned
+    AC.remplir{}
+    finir()
+    if not ok then error(err, 0) end
+end)

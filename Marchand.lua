@@ -195,7 +195,9 @@ local function lots()
     mis[l.id] = mis[l.id] or enVente(l.id)
     o.enVente = math.min(mis[l.id], l.reste)
     mis[l.id] = mis[l.id] - o.enVente
-    o.plancher, o.reste, o.qte, o.lotReste = l.revente, l.reste - o.enVente, l.reste, l.reste
+    -- À lire au courrier (Negoce#156) : les unités d'une annonce finie dont la boîte n'a pas dit le sort ne sont pas à vendre.
+    o.aLire = l.aLire or 0
+    o.plancher, o.reste, o.qte, o.lotReste = l.revente, math.max(0, l.reste - o.enVente - o.aLire), l.reste, l.reste
     o.retours, o.misePrix = l.retours, l.misePrix
     auSac[l.id] = auSac[l.id] or sacs(l.id) -- les sacs se partagent entre les lots de l'objet, le plus ancien d'abord
     o.sac = math.min(o.reste, auSac[l.id])
@@ -789,6 +791,7 @@ local function etatLot(o)
     return d.marchandise and ("%s %d"):format(verbe, d.q) or ("%s 1 / %d"):format(verbe, o.reste), d
   end
   if d then return texte, d end
+  if (o.aLire or 0) > 0 then return GRIS:format(("%d à lire au courrier"):format(o.aLire)) end
   if texte == FAIT and o.lotReste and o.lotReste > (o.enVente or 0) then
     return GRIS:format(("attend : %d en vente"):format(enVente(o.id)))
   end
@@ -1549,7 +1552,16 @@ local function orCompte()
   for i = 1, GetInboxNumItems() do m[i] = select(5, GetInboxHeaderInfo(i)) or 0 end
   return GetMoney() + ns.Lot.orDuCourrier(m)
 end
+local function enMain()
+  local t = {}
+  for id, o in pairs(lib.Inventaire()) do
+    local n = o.sacs + o.banque + o.courrier
+    if n > 0 then t[id] = n end
+  end
+  return t
+end
 local dit -- « passe à l'HV » : une fois par ouverture de la boîte
+local lue -- cette ouverture de la boîte a déjà été lue, ou a fait la bascule
 function ns.basculer()
   if NegoceDB.bascule or not (actif() and boiteOuverte()) then return end
   local moi = UnitGUID("player")
@@ -1558,13 +1570,9 @@ function ns.basculer()
     if not dit then dit = true; print("Négoce : passe à l'HV puis rouvre la boîte, pour la bascule.") end
     return
   end
-  local enMain = {}
-  for id, o in pairs(lib.Inventaire()) do
-    local n = o.sacs + o.banque + o.courrier
-    if n > 0 then enMain[id] = n end
-  end
   local lots, c = ns.calculerLots()
-  NegoceDB.arrete = ns.Lot.bascule(lots, c, time(), orCompte(), enMain, vu.a, function(id)
+  lue = true
+  NegoceDB.arrete = ns.Lot.bascule(lots, c, time(), orCompte(), enMain(), vu.a, function(id)
     local x = lib.Cours(id)
     return x and x.min and math.floor(x.min * 0.95)
   end, moi, function(id) local l = (bareme())[id] return l and l.rv end)
@@ -1573,11 +1581,31 @@ function ns.basculer()
     lib.Argent(NegoceDB.arrete.mise), #NegoceDB.arrete.lots))
   if ns.rafraichirMarchand then ns.rafraichirMarchand() end
 end
--- Le courrier relevé d'abord (le socle, sur ce même évènement) : la bascule passe juste après.
+-- La boîte lue (Negoce#156, #157, glossaire : À lire au courrier, Constat ; Lot.lireLaBoite) : après la bascule, une fois par
+-- ouverture de la boîte, sur le perso de négoce. Ce qu'il a en main (sacs, banque, lettres) contre le stock rejoué du
+-- Journal : les annonces à lire sont tranchées (revenues ou vendues), puis ce qui diffère encore est inscrit en constats.
+-- Boîte fermée, les lettres ne sont pas relevées : rien n'est constaté. Une boîte qui ne montre pas toutes ses lettres (plus
+-- de 50) non plus : ce qui n'est pas montré passerait pour vendu ou sorti.
+function ns.lireLaBoite()
+  if lue or not NegoceDB.bascule or not (actif() and boiteOuverte()) then return end
+  local montrees, total = GetInboxNumItems()
+  if (total or montrees) > montrees then return end
+  lue = true
+  local _, c = ns.calculerLots()
+  for _, o in ipairs(ns.Lot.lireLaBoite(c, enMain(), UnitGUID("player"), time())) do
+    local kind, id, qty, money = o.kind, o.id, o.qty, o.money
+    o.kind, o.id, o.qty, o.money, o.who = nil, nil, nil, nil, nil
+    ns.ledgerLog(kind, id, qty, money, o)
+  end
+  if ns.rafraichirMarchand then ns.rafraichirMarchand() end
+end
+-- Le courrier relevé d'abord (le socle, sur ce même évènement) : la bascule ou la lecture passe juste après.
 local boite = CreateFrame("Frame")
 boite:RegisterEvent("MAIL_INBOX_UPDATE")
-boite:SetScript("OnEvent", function() if not NegoceDB.bascule then C_Timer.After(0.5, ns.basculer) end end)
-if MailFrame then MailFrame:HookScript("OnHide", function() dit = nil end) end
+boite:SetScript("OnEvent", function()
+  if not lue then C_Timer.After(0.5, function() if NegoceDB.bascule then ns.lireLaBoite() else ns.basculer() end end) end
+end)
+if MailFrame then MailFrame:HookScript("OnHide", function() dit, lue = nil, nil end) end
 
 -- Le réglage des options (champ reglages de lib.Regrouper, posé une fois à l'entrée en jeu) : la case du mode marchand.
 function ns.reglagesMarchand(page, ancre)
