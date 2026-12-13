@@ -58,7 +58,13 @@ local function achats(liste)
 end
 
 -- Les lignes d'ordre montrées, dans l'ordre.
+-- Seul l'onglet affiché est à jour (13/12) : les aides passent sur leur onglet avant de lire.
+local function surOnglet(i)
+    local f = NegoceMarchandFrame
+    if f and f:IsShown() and f.onglet ~= i and f.Tabs[i]:IsShown() then f.Tabs[i]:Click() end
+end
 local function lignes()
+    surOnglet(2)
     local t = {}
     for _, l in ipairs(NegoceMarchandFrame.lignes) do if l:IsShown() and not l.ordre.soi then t[#t + 1] = l end end
     return t
@@ -72,6 +78,7 @@ end
 
 -- Onglet Vendre (#57, #129) : les lots relus du Journal et le hors lot, un tableau trié, un bouton par ligne.
 local function lotsAffiches()
+    surOnglet(1)
     local t = {}
     for _, r in ipairs(NegoceMarchandFrame.vendre.rows) do if r:IsShown() then t[#t + 1] = r end end
     table.sort(t, function(a, b) return a:GetTop() > b:GetTop() end)
@@ -1343,6 +1350,7 @@ end)
 -- Les lignes de la Surveillance dans l'onglet Acheter (#138) : { item = la ligne surveillée, cells = { [4] = quantité,
 -- [5] = seuil, [6] = bouton }, nom, clicDroit(), bulle() }.
 local function survAffichees()
+    surOnglet(2)
     local t = {}
     for _, l in ipairs(NegoceMarchandFrame.lignes) do
         if l:IsShown() and l.ordre.soi then
