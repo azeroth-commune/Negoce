@@ -149,7 +149,8 @@ function Conseils.equipement(h, e)
   if (b.n72 or b.rv or prix) < pm then return marchand end
   local plancher = math.max(pm, b.rv or 0)
   local texte = prix >= plancher and ("mettre en vente %d au moins cher du moment, %s"):format(h.tient, po(prix))
-    or ("mettre en vente %d à la revente, %s (le moins cher est dessous)"):format(h.tient, po(plancher))
+    or ("mettre en vente %d %s, %s (le moins cher est dessous)"):format(h.tient,
+      plancher == b.rv and "à la revente" or "au plancher du marchand", po(plancher))
   return { genre = "vendre", q = h.tient, plancher = plancher, plafond = b.pl or 3 * actuel,
     texte = texte .. (b.rv and "" or " ; hors barème, jamais sous " .. po(plancher)) }
 end
