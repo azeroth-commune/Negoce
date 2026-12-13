@@ -382,6 +382,16 @@ do
   o = O.calculer(entree({ [1] = ligne({ rv = 400 }), [2] = ligne({ rv = 300, fam = "Reagent/0/0" }) },
     { [1] = paliers(50, 40), [2] = paliers(50, 40) }, { mise = 20000, disponible = 6000 }))
   assert(ids(o) == "1:40,2:20", "total au prix max ≤ disponible ; " .. ids(o))
+  -- La réserve (Negoce#137) : ce que la mise ne couvre plus ; une annonce partie (palier au-dessus du prix max, lu par la
+  -- recherche de la séance) libère la mise au suivant.
+  local B = { [1] = ligne({ rv = 400 }), [2] = ligne({ rv = 300, fam = "A" }), [3] = ligne({ rv = 250, fam = "B" }) }
+  local res
+  o, refus, res = O.calculer(entree(B, { [1] = paliers(50, 40), [2] = paliers(50, 40), [3] = paliers(50, 40) },
+    { mise = 20000, disponible = 4000 }))
+  assert(ids(o) == "1:40" and ids(res) == "2:40,3:40" and res[1].reserve and not o[1].reserve, ids(o) .. " | " .. ids(res))
+  o, refus, res = O.calculer(entree(B, { [1] = paliers(150, 40), [2] = paliers(50, 40), [3] = paliers(50, 40) },
+    { mise = 20000, disponible = 4000 }))
+  assert(ids(o) == "2:40" and ids(res) == "3:40" and refus[1] == "pas sous le prix max", ids(o) .. " | " .. ids(res))
   -- Place : les premiers ne tiennent pas → rendement de la place (gain par case et par jour), le débordant réduit, le reste
   -- sans place (proposé quand même, après) ; un tiers de nos annonces revient.
   local pile = function(id) return id == 1 and 20 or 1 end
