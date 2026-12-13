@@ -228,13 +228,16 @@ do -- L'annonce suivie par son identifiant (Negoce#155, ADR 0008 de l'atelier) :
   assert(#ops == 3, "une vente, une annonce finie, une pose inconnue : " .. #ops)
   assert(ops[1].kind == "vente_hv" and ops[1].qty == 17 and ops[1].annonce == 1 and ops[1].money == 2550 - 127 + 51 and ops[1].src == "releve",
     "la quantité a baissé : vendu")
-  -- l'annonce 2, absente après son terme : à lire au courrier (vendue ou revenue, Negoce#156) ; la 3, posée il y a 5 s : pas jugée
+  -- l'annonce 2, absente après son terme : à lire au courrier (vendue ou revenue, Negoce#156) ; la 3, jamais vue à un relevé : pas jugée
   assert(ops[2].kind == "annonce_finie" and ops[2].annonce == 2 and ops[2].qty == 4 and ops[2].id == B, "absente après son terme : à lire")
   assert(ops[3].kind == "mise_hv" and ops[3].annonce == 9 and ops[3].qty == 2 and ops[3].id == X and ops[3].unit == 30 and ops[3].terme == 4000
     and ops[3].who == DUR, "une ligne inconnue du Journal : une pose")
   an[2].aLire = true -- déjà marquée : pas une seconde fois
-  ops = Lot.releverAnnonces(an, {}, 400, DUR)
-  assert(#ops == 2 and ops[1].annonce == 1 and ops[1].qty == 126 and ops[2].annonce == 2 and ops[2].qty == 4 and ops[2].money == 4000 - 200 + 40,
+  -- absente avant son terme sans avoir été vue au relevé d'avant (la liste du jeu date d'avant la pose, 13/12) : pas jugée
+  assert(#Lot.releverAnnonces(an, {}, 400, DUR) == 0 and #Lot.releverAnnonces(an, {}, 400, DUR, nil, { [1] = true }) == 1,
+    "absente avant son terme : vendue seulement si le relevé d'avant la montrait")
+  ops = Lot.releverAnnonces(an, {}, 400, DUR, nil, { [1] = true, [2] = true, [3] = true })
+  assert(#ops == 3 and ops[3].annonce == 3 and ops[1].annonce == 1 and ops[1].qty == 126 and ops[2].annonce == 2 and ops[2].qty == 4 and ops[2].money == 4000 - 200 + 40,
     "absentes avant leur terme : vendues pour leur reste")
   ops = Lot.releverAnnonces(an, { [1] = { q = 126, id = A }, [8] = { q = 1, id = X } }, 1000, DUR, { [8] = true })
   assert(#ops == 0, "rien n'a bougé ; une annonce annulée encore montrée n'est pas une pose")

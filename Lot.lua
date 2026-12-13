@@ -466,7 +466,7 @@ end
 --   absente après son terme : une annonce_finie, elle est à lire au courrier (vendue ou revenue : Lot.lireLaBoite, Negoce#156) ;
 --   une ligne que le Journal ne connaît pas (une pose qu'il a ratée, les annonces d'avant un arrêté) : une mise_hv, sans dépôt.
 -- La recette se calcule de l'annonce : quantité × prix, moins la part de l'HV, plus le dépôt rendu au prorata.
--- ponytail: une annonce posée depuis moins de 10 s n'est pas jugée (la liste peut dater d'avant la pose).
+-- dejaVues : les identifiants du relevé précédent ({ [identifiant] = … }).
 local function vente(a, n, src)
   local gross = n * (a.unit or 0)
   local cut, depot = math.floor(gross * 0.05), math.floor((a.depot or 0) * n / a.q0)
@@ -474,16 +474,19 @@ local function vente(a, n, src)
     gross = gross, cut = cut, deposit = depot, src = src }
 end
 
-function Lot.releverAnnonces(annonces, vues, maintenant, who, ignorees)
+function Lot.releverAnnonces(annonces, vues, maintenant, who, ignorees, dejaVues)
   local ops, connues = {}, {}
   for _, a in ipairs(annonces) do
     connues[a.annonce] = true
     local vu, n = vues[a.annonce], 0
-    if maintenant - a.t >= 10 then
-      if vu then n = a.reste - vu.q elseif maintenant < a.terme then n = a.reste
-      elseif not a.aLire then -- absente après son terme : vendue ou revenue, la boîte le dira (Negoce#156)
-        ops[#ops + 1] = { kind = "annonce_finie", who = a.who, id = a.id, qty = a.reste, money = 0, annonce = a.annonce, src = "releve" }
-      end
+    if vu then n = a.reste - vu.q
+    elseif maintenant < a.terme then
+      -- Absente avant son terme : vendue, mais seulement si le relevé d'avant la montrait (dejaVues). Juste après une pose, le
+      -- jeu sert d'abord sa liste d'avant la pose, puis la bonne (vu en jeu le 13/12 : une potion et un boudin posés, pris
+      -- pour vendus 72 s et 10 s après). Jamais vue et vendue : son terme passé, elle est à lire, la boîte tranche.
+      if dejaVues and dejaVues[a.annonce] then n = a.reste end
+    elseif not a.aLire then -- absente après son terme : vendue ou revenue, la boîte le dira (Negoce#156)
+      ops[#ops + 1] = { kind = "annonce_finie", who = a.who, id = a.id, qty = a.reste, money = 0, annonce = a.annonce, src = "releve" }
     end
     if n > 0 then ops[#ops + 1] = vente(a, n, "releve") end
   end

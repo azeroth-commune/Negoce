@@ -188,12 +188,13 @@ end
 -- comptent plus (elles ne disaient qu'une fois une marchandise vendue en plusieurs fois : les lots fantômes du 13/12).
 local annulees = {} -- { [identifiant] = true } : annulées dans cette session, que la liste peut encore montrer
 local function scanOwned()
-  local moi, q, vues, enRoute = UnitGUID("player"), {}, {}, 0
+  local moi, q, vues, enRoute, vendues = UnitGUID("player"), {}, {}, 0, {}
   for i = 1, C_AuctionHouse.GetNumOwnedAuctions() do
     local a = C_AuctionHouse.GetOwnedAuctionInfo(i)
     local id = a and a.itemKey and a.itemKey.itemID
     -- Une ligne « vendu » vit jusqu'à ce que son or arrive au courrier (1 h, vu en jeu le 13/12) : d'ici là, l'or du perso
     -- n'est pas vérifié (enRoute : l'instant où le dernier or en route sera arrivé).
+    if a and a.status == Enum.AuctionStatus.Sold and a.auctionID then vendues[a.auctionID] = true end
     if a and a.status == Enum.AuctionStatus.Sold then enRoute = math.max(enRoute, time() + (a.timeLeftSeconds or 3600)) end
     if id and a.status ~= Enum.AuctionStatus.Sold then
       local n = a.quantity or 1
@@ -204,17 +205,30 @@ local function scanOwned()
   end
   -- Ce qui est vraiment en vente, par objet (q), et le détail de chaque annonce (a : la bascule compte celles en cours, #159).
   NegoceDB.owned = NegoceDB.owned or {}
+  -- Une annonce absente n'est vendue que si le relevé d'avant la montrait, ou si la liste a sa ligne « vendu ».
+  local dejaVues = vendues
+  for k in pairs(NegoceDB.owned[moi] and NegoceDB.owned[moi].a or {}) do dejaVues[k] = true end
   NegoceDB.owned[moi] = { t = time(), q = q, a = vues, enRoute = enRoute }
   NegoceDB.ledger_sold = nil -- les lignes « vendu » déjà inscrites : plus tenues
   -- Une liste incomplète ferait prendre pour vendue une annonce pas encore chargée.
   if C_AuctionHouse.HasFullOwnedAuctionResults and not C_AuctionHouse.HasFullOwnedAuctionResults() then return end
   local miennes = {}
   for _, a in ipairs(select(2, ns.calculerLots()).annonces) do if a.who == moi then miennes[#miennes + 1] = a end end
-  for _, o in ipairs(ns.Lot.releverAnnonces(miennes, vues, time(), moi, annulees)) do
+  for _, o in ipairs(ns.Lot.releverAnnonces(miennes, vues, time(), moi, annulees, dejaVues)) do
     local kind, id, qty, money = o.kind, o.id, o.qty, o.money
     o.kind, o.id, o.qty, o.money, o.who = nil, nil, nil, nil, nil
     -- Une pose en attente de sa création : la liste peut la montrer avant l'évènement, qui l'inscrira avec son dépôt.
-    if kind ~= "mise_hv" or #poses == 0 then log(kind, id, qty, money, o) end
+    -- Une annonce que le Journal a déjà posée (puis fermée : vendue, annulée) n'est jamais adoptée : le jeu sert parfois
+    -- une liste plus vieille que la précédente (vu en jeu le 13/12 : une annonce vendue, adoptée la seconde d'après).
+    local dejaPosee = false
+    if kind == "mise_hv" then
+      for i = #NegoceDB.ledger, 1, -1 do
+        local e = NegoceDB.ledger[i]
+        if e.t < time() - 3 * 86400 then break end
+        if e.kind == "mise_hv" and e.annonce == o.annonce then dejaPosee = true break end
+      end
+    end
+    if kind ~= "mise_hv" or (#poses == 0 and not dejaPosee) then log(kind, id, qty, money, o) end
   end
 end
 
