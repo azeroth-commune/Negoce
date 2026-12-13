@@ -791,6 +791,11 @@ do
   hb = C.equipement({ tient = 1 }, { b = { rv = 4000, pl = 9000 }, sell = 1000, regle = R, actuel = 3000 })
   assert(hb.genre == "vendre" and hb.plancher == 4000 and hb.plafond == 9000, "jamais sous la revente du barème : " .. hb.texte)
   assert(C.equipement({ tient = 1 }, { b = { rv = 1100 }, sell = 1000, regle = R, actuel = 3000 }).genre == "marchand", "revente sous le marchand")
+  -- jugé sur le niveau 72 h quand le barème l'a (13/12) : revente prudente sous le seuil, niveau au-dessus → en vente,
+  -- jamais sous le seuil du marchand
+  hb = C.equipement({ tient = 1 }, { b = { rv = 1100, n72 = 3000 }, sell = 1000, regle = R, actuel = 2900 })
+  assert(hb.genre == "vendre" and hb.plancher == pmq, "niveau 72 h au-dessus : " .. hb.texte)
+  assert(C.equipement({ tient = 1 }, { b = { rv = 4000, n72 = 1300 }, sell = 1000, regle = R, actuel = 3000 }).genre == "marchand", "niveau 72 h sous le seuil")
   local b = { sell = 10, d = 100 }
   local v = hl(50, 130, b)
   assert(v.genre == "vendre" and v.q == 50 and v.plancher == 15, v.plancher) -- (1,15 × 10 + 2) / 0,95 = 14,2 → 15
