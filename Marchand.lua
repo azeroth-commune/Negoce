@@ -1350,9 +1350,32 @@ end
 -- L'onglet Annonces (Negoce#172, PRD #171) : une ligne par annonce en cours du relevé de mes annonces (onglet Ventes de
 -- l'HV, Ledger.lua), lots et hors lot. La quantité posée : celle de la mise_hv de l'annonce au Journal, à défaut le reste.
 -- ponytail: le Journal parcouru en entier à chaque rafraîchissement de l'onglet (5 000 opérations au plus).
+-- La chance de vente et le conseil (#174, Conseils.chance et Conseils.annonce) : la chance de la dernière unité à
+-- l'échéance, contre celle d'une neuve posée maintenant au prix du mode marchand (plancher du lot de l'objet, sinon le
+-- marchand), devant nous de la même recherche (l'annonce actuelle retirée), même durée que l'actuelle (24 h à défaut).
+-- Le dépôt perdu : celui du Journal pour le reste, sinon recalculé. Sans mu au barème ni moments à la règle : rien.
+local HEURES = { 2, 8, 24 }
+local function chanceEtConseil(l, a, mise, m, lotDe)
+  local b, regle = bareme()
+  local bo, moments, now = b[a.id], regle and regle.moments, time()
+  if not (bo and bo.mu and moments) then return end
+  l.chance = ns.Conseils.chance(l.devant + a.q, bo, moments, now, ((a.terme or now) - now) / 3600)
+  local o = lotDe[a.id]
+  local plancher = o and o.plancher or bo.sell or 1
+  local autre -- le moins cher hors les nôtres
+  for _, x in ipairs(m.annonces) do if x.q > (x.miens or (x.aMoi and x.q) or 0) then autre = x.prix; break end end
+  local prix = ns.prixPose(a.id, plancher, autre and (m.marchandise and autre or autre - 1), o and o.revente, o and o.plafond)
+  local devant = ns.Conseils.devant(m.annonces, prix, a.q, math.huge) - (a.unit < prix and a.q or 0)
+  local h = HEURES[mise.duration] or 24
+  local depot = mise.deposit and mise.deposit * a.q / math.max(1, mise.qty or a.q) or lib.Depot(a.id, a.q, h) or 0
+  l.conseil = ns.Conseils.annonce{ chance = l.chance, neuve = ns.Conseils.chance(math.max(0, devant) + a.q, bo, moments, now, h),
+    q = a.q, net = prix * (1 - (regle.cut or 0.05)), depot = depot }
+end
 function annonces()
   local vu, mises, t = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")], {}, {}
   for _, e in ipairs(NegoceDB.ledger or {}) do if e.kind == "mise_hv" and e.annonce then mises[e.annonce] = e end end
+  local lotDe = {} -- le plus ancien lot de chaque objet (son plancher pour la neuve)
+  if vu and vu.a and next(vu.a) then for _, o in ipairs(lots()) do lotDe[o.id] = lotDe[o.id] or o end end
   for aid, a in pairs(vu and vu.a or {}) do
     local mise = mises[aid] or {}
     local l = { annonce = aid, id = a.id, q = a.q, posee = math.max(a.q, mise.qty or 0), unit = a.unit, terme = a.terme }
@@ -1361,6 +1384,7 @@ function annonces()
     if m and m.annonces and a.unit then
       l.devant, l.depassee = ns.Conseils.devant(m.annonces, a.unit, a.q, mise.memePrix)
       l.attente, l.age = ns.Conseils.attente(l.devant, (bareme())[a.id] and (bareme())[a.id].d), GetTime() - m.t
+      chanceEtConseil(l, a, mise, m, lotDe)
     end
     t[#t + 1] = l
   end
@@ -1406,6 +1430,12 @@ local COLS_ANNONCES = {
     fmt = function(v) return v and duree(v) or "–" end, tip = "L'âge de la recherche de l'objet ; survoler la ligne la refait en tête de file." },
   { key = "terme", title = "Échéance", w = 60, align = "RIGHT", asc = true, get = function(a) return a.terme end,
     fmt = function(v) return v and duree(v - time()) or "–" end, tip = "Le temps qui reste avant que l'annonce revienne au courrier." },
+  { key = "chance", title = "Chance", w = 50, align = "RIGHT", asc = true, get = function(a) return a.chance end,
+    fmt = function(v) return v and ("%d %%"):format(math.floor(v * 100 + 0.5)) or "–" end,
+    tip = "La chance que la dernière unité soit partie à l'échéance (Bourselourde : débit et Moment)." },
+  -- Le conseil (#174) : « garder » écrit, sans effet au clic ; « Annuler » annule l'annonce (le Journal suit l'annulation).
+  { key = "conseil", title = "", w = 64, button = function(a) return a.conseil and (a.conseil == "annuler" and "Annuler" or GRIS:format("garder")) end,
+    click = function(a) if a.conseil == "annuler" then C_AuctionHouse.CancelAuction(a.annonce) end end },
 }
 local function decompte(sec) return ("%d:%02d"):format(math.floor(sec / 60), sec % 60) end
 local synchroAvant
@@ -1530,9 +1560,10 @@ local function construire()
   f.vendreVide:SetPoint("RIGHT", -30, 0)
   f.vendreVide:SetJustifyH("LEFT")
   f.vendreVide:SetText("Rien à vendre : ni lot en cours, ni objet du barème dans les sacs.")
-  f.annonces = lib.Tableau(f.vueAnnonces, COLS_ANNONCES, { store = NegoceDB.sort, name = "marchand_annonces", sort = "terme",
+  f.annonces, largeur = lib.Tableau(f.vueAnnonces, COLS_ANNONCES, { store = NegoceDB.sort, name = "marchand_annonces", sort = "chance",
     desc = false, bottom = 56, rowH = 22, tooltip = function(a, tip) tip:SetItemByID(a.id); rechercher(a.id, true) end,
     onClick = function(a) HandleModifiedItemClick(lienObjet(a.id)) end })
+  f:SetWidth(math.max(f:GetWidth(), largeur + 50))
   f.annoncesVide = f.vueAnnonces:CreateFontString(nil, "OVERLAY", "GameFontDisable")
   f.annoncesVide:SetPoint("TOPLEFT", 18, -66)
   f.annoncesVide:SetPoint("RIGHT", -30, 0)

@@ -608,9 +608,9 @@ test("onglet Annonces (#172) : une ligne par annonce du relevé, le pied En vent
         assertTrue(f.vueAnnonces:IsShown() and not f.vueVendre:IsShown())
         local r = {}
         for _, x in ipairs(f.annonces.rows) do if x:IsShown() then r[#r + 1] = x end end
-        table.sort(r, function(a, b) return a:GetTop() > b:GetTop() end)
+        table.sort(r, function(a, b) return a.item.terme < b.item.terme end) -- sans chance (#174) : l'ordre n'est pas dit
         assertEquals(2, #r, "une ligne par annonce")
-        assertEquals(B_, r[1].item.id, "la plus proche de l'échéance d'abord")
+        assertEquals(B_, r[1].item.id)
         assertEquals("2/3", r[1].cells[2]:GetText(), "restante / posée (mise_hv du Journal)")
         assertEquals(AzerothCommune.ArgentCourt(300), r[1].cells[3]:GetText())
         assertEquals("10 min", r[1].cells[6]:GetText())
@@ -666,6 +666,49 @@ test("onglet Annonces (#173) : recherches à l'ouverture, devant nous en jauge d
         -- l'attente plus longue que le temps restant : rouge
         reponseMarchandise(A, { { 110, 30 }, { 120, 6, true } })
         assertTrue(ligne(A).cells[4]:GetText():find(":176:48:48|t", 1, true) ~= nil, "15 h d'attente pour 5 h : rouge")
+    end)
+    finir()
+    assertEquals("", ok and "" or tostring(err))
+end)
+
+test("onglet Annonces (#174) : chance à l'échéance triée croissante, garder ou Annuler (CancelAuction) ; rien sans mu ni moments", function()
+    local ok, err = pcall(function()
+        preparer()
+        local moi, f = UnitGUID("player"), NegoceMarchandFrame
+        -- A : 6 à 120 derrière 300 à 110 (5 par heure, 5 h : chance ≈ 0) ; au prix du mode marchand (110, aligné),
+        -- une neuve n'a que nos 0 devant : chance ≈ 1 → Annuler. B_ : seule, 2 unités : chance ≈ 1 → garder.
+        NegoceDonnees.bareme[A] = { d = 120, mu = 5, var = 5 }
+        NegoceDonnees.bareme[B_] = { d = 120, mu = 5, var = 5 }
+        NegoceDonnees.bareme.regle = { moments = { 1, 1, 1, 1, 1, 1 } }
+        NegoceDB.owned = { [moi] = { t = time(), q = { [A] = 6, [B_] = 2 }, a = {
+            [501] = { q = 6, id = A, unit = 120, terme = time() + 5 * 3600 + 60 },
+            [502] = { q = 2, id = B_, unit = 300, terme = time() + 5 * 3600 } } } }
+        local annule
+        bouchon(C_AuctionHouse, "CancelAuction", function(id) annule = id end)
+        f.Tabs[3]:Click()
+        reponseMarchandise(A, { { 110, 300 }, { 120, 6, true } })
+        reponseMarchandise(B_, { { 300, 2, true } })
+        local r = {}
+        for _, x in ipairs(f.annonces.rows) do if x:IsShown() then r[#r + 1] = x end end
+        table.sort(r, function(a, b) return a:GetTop() > b:GetTop() end)
+        assertEquals(A, r[1].item.id, "la chance la plus basse d'abord")
+        assertEquals("0 %", r[1].cells[7]:GetText())
+        assertEquals("100 %", r[2].cells[7]:GetText())
+        assertEquals("Annuler", r[1].cells[8]:GetText())
+        assertEquals("|cff9d9d9dgarder|r", r[2].cells[8]:GetText())
+        r[2].cells[8]:Click()
+        assertEquals(nil, annule, "garder : le clic ne fait rien")
+        r[1].cells[8]:Click()
+        assertEquals(501, annule, "Annuler : CancelAuction de l'annonce")
+        -- un vieux Negoce_Donnees (sans moments) : ni chance ni conseil
+        NegoceDonnees.bareme.regle = {}
+        FireEvent("BAG_UPDATE_DELAYED")
+        for _, x in ipairs(f.annonces.rows) do
+            if x:IsShown() then
+                assertEquals("–", x.cells[7]:GetText())
+                assertTrue(not x.cells[8]:IsShown(), "pas de bouton")
+            end
+        end
     end)
     finir()
     assertEquals("", ok and "" or tostring(err))

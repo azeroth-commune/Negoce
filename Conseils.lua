@@ -175,5 +175,40 @@ function Conseils.attente(devant, d)
   return devant / (d / 24)
 end
 
+-- La chance de vente (glossaire ; Negoce#174) : port de Bourselourde (macros/chance.sql, chances() de question.py). En t
+-- heures le marché achète ~ N(mu·F, var·F), lam·t se placent devant ; P(t) = Φ((mu·F − lam·t − k) / √(var·F + |lam|·t)),
+-- Φ logistique, F(t) = Σ (i < t) min(1, t − i) × le facteur du Moment de l'heure t0 + i (tranches de 4 h, moments[1..6]).
+-- La chance à l'échéance : le maximum courant sur la grille de Bourselourde, bornée au temps restant (reste, en heures).
+-- b = la ligne du barème (mu, var, lam ; sans mu : nil) ; k = devant + quantité (la dernière unité).
+-- ponytail: l'heure du Moment est l'heure locale du joueur (Paris pour Bourselourde) ; ailleurs, les tranches glissent.
+local GRILLE = { 5 / 60, 10 / 60, 0.25, 0.5, 1, 2, 3, 4, 6, 8, 12, 16, 24, 36, 48 }
+function Conseils.p(k, mu, var, lam, f, t)
+  local z = (mu * f - lam * t - k) / math.sqrt(math.max(var * f + math.abs(lam) * t, 1e-9))
+  return 1 / (1 + math.exp(-1.702 * math.max(-30, math.min(30, z))))
+end
+function Conseils.chance(k, b, moments, t0, reste)
+  if not (b and b.mu and b.var and moments and reste and reste > 0) then return end
+  reste = math.min(reste, 48)
+  local meilleure = 0
+  local function a(t)
+    local f = 0
+    for i = 0, math.ceil(t) - 1 do f = f + math.min(1, t - i) * (moments[math.floor(date("*t", t0 + i * 3600).hour / 4) + 1] or 1) end
+    meilleure = math.max(meilleure, Conseils.p(k, b.mu, b.var, b.lam or 0, f, t))
+  end
+  for _, t in ipairs(GRILLE) do if t < reste then a(t) end end
+  a(reste)
+  return meilleure
+end
+
+-- Le conseil d'une annonce (Negoce#174) : « annuler » quand une neuve, posée maintenant au prix du mode marchand, aurait à
+-- son échéance au moins SEUIL de chance en plus et que ce gain (Δchance × reste × net à l'unité de la neuve) paie le dépôt
+-- perdu ; sinon « garder ». a = { chance, neuve, q, net, depot } ; nil sans les deux chances.
+Conseils.SEUIL = 0.25 -- ponytail: se règlera au rejeu (PRD #171)
+function Conseils.annonce(a)
+  if not (a.chance and a.neuve) then return end
+  local d = a.neuve - a.chance
+  return d >= Conseils.SEUIL and d * a.q * a.net > (a.depot or 0) and "annuler" or "garder"
+end
+
 if ns then ns.Conseils = Conseils end
 return Conseils
