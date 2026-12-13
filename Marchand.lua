@@ -358,8 +358,17 @@ function veiller()
     pompe()
   end)
 end
+-- Pendant la synchro de l'HV (le scan complet du socle : arrivée puis lecture, ~20-40 s), les recherches attendent : le
+-- serveur en laisse sans réponse pendant l'arrivée, et la lecture prend déjà l'image (13/12, voile de la fenêtre). Pas
+-- pendant la demande : le serveur peut mettre jusqu'à 3 min à commencer d'envoyer, la fenêtre reste utilisable.
+local function bloque(e) return e and (e.synchro == "arrivee" or e.synchro == "lecture") end
+local function enSynchro() return bloque(lib.EtatHV and lib.EtatHV()) end
 function pompe()
   if not hvOuverte or enCours then return end
+  if enSynchro() then
+    if file[1] and not relance then relance = true; C_Timer.After(1, function() relance = false; pompe() end) end
+    return
+  end
   if C_AuctionHouse.IsThrottledMessageSystemReady and not C_AuctionHouse.IsThrottledMessageSystemReady() then
     -- Bloqué « Recherche... » le 29/11 : AUCTION_HOUSE_THROTTLED_SYSTEM_READY n'arrive pas toujours après la liste (ou
     -- arrive avant sa réponse). On ne dépend plus de lui : on réessaie seul.
@@ -1045,12 +1054,6 @@ function rafraichir()
   if not (f and f:IsShown()) then return end
   local t0 = debugprofilestop()
   local debut = t0
-  -- L'âge du barème sur l'onglet Acheter, rouge au-delà de 2 h (ses ordres en dépendent).
-  local b = NegoceDonnees and NegoceDonnees.bareme
-  local age = b and b.t and math.max(0, time() - b.t)
-  f.Tabs[2]:SetText(age and (age > 2 * 3600 and "Acheter |cffff4040%s|r" or "Acheter %s"):format(age < 3600 and
-    math.floor(age / 60) .. " min" or math.floor(age / 3600) .. " h") or "Acheter |cffff4040sans barème|r")
-  if PanelTemplates_TabResize then PanelTemplates_TabResize(f.Tabs[2], 0) end
   t0 = chrono("onglet", t0)
   -- Seul l'onglet affiché se recalcule (scénario negoce-chrono-3, 13/12 : Vendre coûtait 45 ms à chaque réponse de
   -- recherche, onglet Acheter ouvert) ; changer d'onglet rafraîchit.
@@ -1313,14 +1316,113 @@ function bulleSurveillance(l, tip)
   else tip:AddLine("Clic droit : quantité, perso, prix fixé, retirer.", 0.8, 0.8, 0.8) end
 end
 
+-- L'en-tête (13/12, à la place du bouton du socle sous l'HV) : deux boutons, l'état dessus (skill ui-addon).
+--   Scan de l'HV : le scan complet du socle (AzerothCommune.EtatHV) : sa synchro, puis Recharger (l'écrire sur le disque),
+--     Scanner l'HV quand un nouveau est permis, sinon le décompte des 15 min.
+--   Barème : l'âge du barème chargé (Negoce_Donnees, lu au /reload) ; plus d'une heure : Recharger le relit.
+-- Le voile, sur la fenêtre seule (pas l'HV du jeu) pendant la synchro : la progression devant, plus de clic derrière, et
+-- les recherches attendent (pompe) ; à la fin, tout se rafraîchit.
+local ENTETE, BAREME_VIEUX = 26, 3600
+local function duree(sec)
+  sec = math.max(0, math.floor(sec))
+  return sec < 3600 and math.floor(sec / 60) .. " min" or math.floor(sec / 3600) .. " h"
+end
+local function decompte(sec) return ("%d:%02d"):format(math.floor(sec / 60), sec % 60) end
+local synchroAvant
+local function majEntete()
+  local e = lib.EtatHV and lib.EtatHV() or {}
+  local b, act = f.boutonScan, nil
+  if e.synchro == "lecture" then b:SetText(("2/2 Lecture %d %%"):format(e.lecture * 100))
+  elseif e.synchro == "arrivee" then b:SetText(("1/2 Arrivée %d"):format(e.recu))
+  elseif e.synchro == "demande" then b:SetText(("1/2 Demande… %d s"):format(e.demandeDepuis or 0))
+  elseif e.prochain == 0 then b:SetText("Scanner l'HV"); act = "scan"
+  elseif e.aEcrire then b:SetText("Recharger · " .. decompte(e.prochain or 0)); act = "reload"
+  elseif e.prochain then b:SetText("Scan dans " .. decompte(e.prochain))
+  else b:SetText("Scan : socle trop ancien") end
+  b.action = act
+  b:SetEnabled(act ~= nil)
+  local bar = NegoceDonnees and NegoceDonnees.bareme
+  local age = bar and bar.t and time() - bar.t
+  local r = f.boutonBareme
+  if not age then r:SetText("|cffff4040Sans barème|r"); r.action = "reload"
+  elseif age > BAREME_VIEUX then r:SetText("Recharger · barème " .. duree(age)); r.action = "reload"
+  else r:SetText("Barème " .. duree(age)); r.action = nil end
+  r:SetEnabled(r.action ~= nil)
+  -- le voile
+  local v, voile = f.voile, bloque(e)
+  v:SetShown(voile)
+  if voile then
+    v.detail:SetText(e.synchro == "lecture" and ("Lecture des annonces : %d %%"):format(e.lecture * 100)
+      or ("Le serveur envoie les annonces : %d reçues"):format(e.recu))
+  elseif synchroAvant then
+    rechercher() -- la synchro finie : les cours ont changé, les recherches reprennent
+    rafraichir()
+  end
+  synchroAvant = voile
+end
+local function bulleEntete(self)
+  GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+  GameTooltip:SetText(self.titre)
+  GameTooltip:AddLine(self.aide, 1, 1, 1, true)
+  GameTooltip:Show()
+end
+local function construireEntete()
+  local function bouton(titre, aide)
+    local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    b:SetSize(170, 22)
+    b.titre, b.aide = titre, aide
+    b:SetMotionScriptsWhileDisabled(true)
+    b:SetScript("OnEnter", bulleEntete)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return b
+  end
+  f.boutonScan = bouton("Scan complet de l'HV",
+    "Un toutes les 15 min, demandé seul à l'ouverture de l'HV : les cours du Négoce en viennent. Pendant sa synchro, la fenêtre attend. Lu : recharger l'interface l'écrit sur le disque.")
+  f.boutonScan:SetPoint("TOPLEFT", 14, -30)
+  f.boutonScan:SetScript("OnClick", function(b)
+    if b.action == "reload" then return ReloadUI() end
+    if b.action == "scan" and lib.ScannerHV then lib.ScannerHV(); majEntete() end
+  end)
+  f.boutonBareme = bouton("Barème", "Les ordres d'achat et les conseils viennent du barème de Bourselourde (Negoce_Donnees, relu au /reload). Plus d'une heure : recharger l'interface le relit.")
+  f.boutonBareme:SetPoint("LEFT", f.boutonScan, "RIGHT", 6, 0)
+  f.boutonBareme:SetScript("OnClick", function(b) if b.action == "reload" then ReloadUI() end end)
+  -- le voile : sous l'en-tête, sur les vues et les onglets du bas ; il prend les clics
+  local v = CreateFrame("Frame", nil, f)
+  v:SetPoint("TOPLEFT", 4, -(ENTETE + 30))
+  v:SetPoint("BOTTOMRIGHT", -4, 4)
+  v:SetFrameLevel(f:GetFrameLevel() + 50)
+  v:EnableMouse(true)
+  v.fond = v:CreateTexture(nil, "BACKGROUND")
+  v.fond:SetAllPoints()
+  v.fond:SetColorTexture(0, 0, 0, 0.8)
+  v.titre = v:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  v.titre:SetPoint("CENTER", 0, 14)
+  v.titre:SetText("Synchronisation de l'HV")
+  v.detail = v:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  v.detail:SetPoint("TOP", v.titre, "BOTTOM", 0, -8)
+  v.note = v:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  v.note:SetPoint("TOP", v.detail, "BOTTOM", 0, -6)
+  v.note:SetText("Achats et ventes reprennent à la fin.")
+  v:Hide()
+  f.voile, f.majEntete = v, majEntete
+  local acc = 1
+  f:HookScript("OnUpdate", function(_, dt) -- chaque seconde, chaque demi-seconde pendant la synchro
+    acc = acc + dt
+    if acc >= (synchroAvant and 0.5 or 1) then acc = 0; majEntete() end
+  end)
+end
+
 local function construire()
-  f = lib.Fenetre("NegoceMarchandFrame", "Mode marchand", L_OBJET + L_QTE + L_PRIX + L_BOUTON + 64, 340)
-  f.vueVendre = CreateFrame("Frame", nil, f)
-  f.vueVendre:SetAllPoints()
-  f.vueAcheter = CreateFrame("Frame", nil, f)
-  f.vueAcheter:SetAllPoints()
-  f.vueBilan = CreateFrame("Frame", nil, f)
-  f.vueBilan:SetAllPoints()
+  f = lib.Fenetre("NegoceMarchandFrame", "Mode marchand", L_OBJET + L_QTE + L_PRIX + L_BOUTON + 64, 340 + ENTETE)
+  local function vue()
+    local v = CreateFrame("Frame", nil, f)
+    v:SetPoint("TOPLEFT", 0, -ENTETE)
+    v:SetPoint("BOTTOMRIGHT")
+    return v
+  end
+  f.vueVendre = vue()
+  f.vueAcheter = vue()
+  f.vueBilan = vue()
   ns.Bilan.construire(f.vueBilan)
   local largeur
   f.vendre, largeur = lib.Tableau(f.vueVendre, COLS_VENDRE, { store = NegoceDB.sort, name = "marchand_lots", sort = "ecart",
@@ -1387,15 +1489,6 @@ local function construire()
     t:SetID(i)
     t:SetText(texte)
     t:SetScript("OnClick", function() onglet(i); rafraichir() end)
-    if i == ACHETER then
-      t:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText("Âge du barème")
-        GameTooltip:AddLine("Les ordres d'achat viennent du barème de Bourselourde (Negoce_Donnees, lu au /reload) : rouge au-delà de 2 h.", 1, 1, 1, true)
-        GameTooltip:Show()
-      end)
-      t:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    end
     f.Tabs[i] = t
   end
   f.Tabs[1]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2)
@@ -1405,8 +1498,9 @@ local function construire()
   f.compte:SetPoint("RIGHT", -50, 0)
   f.compte:SetJustifyH("LEFT")
   f.compte:SetWordWrap(false)
+  construireEntete()
   onglet(VENDRE)
-  f:SetScript("OnShow", rafraichir)
+  f:SetScript("OnShow", function() rafraichir(); majEntete() end)
 end
 
 -- Montrée à l'HV, sur tous les persos, collée à droite du cadre de l'HV : les deux onglets sur le perso de négoce,
