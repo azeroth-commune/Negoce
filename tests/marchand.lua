@@ -817,7 +817,7 @@ test("achat d'objet : une erreur libère le bouton et relance la recherche, rien
     local ok, err = pcall(function()
         NegoceDonnees = nil -- rendu par finir()
         preparerAchat(("%d:3:900:4000"):format(C))
-        reponseObjet(C, { { 870, 1, false, 77 } })
+        reponseObjet(C, { { 870, 1, false, 77 }, { 880, 1, false, 78 } }) -- l'ordre : 2, figé au clic
         bouton(C):Click()
         assertEquals(1, #bids)
         FireEvent("AUCTION_HOUSE_SHOW_ERROR", 1)
@@ -829,7 +829,7 @@ test("achat d'objet : une erreur libère le bouton et relance la recherche, rien
         -- l'achat envoyé reste retiré de ce qui reste à acheter (une erreur étrangère ne fait pas racheter au-delà)
         assertEquals("Acheter 1 à " .. P(870) .. " (2 / 2)", bouton(C):GetText())
         FireEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 77) -- en retard : compté quand même
-        assertEquals("2 / 3", ligne(C).qte:GetText())
+        assertEquals("1 / 2", ligne(C).qte:GetText(), "l'ordre reste à 2 (figé au clic)")
     end)
     finir()
     assertEquals("ok", ok and "ok" or tostring(err))
@@ -931,9 +931,9 @@ test("marchandise : clic 1 = un StartCommoditiesPurchase du bon N ; devis ≤ N 
         assertTrue(not bouton(E):IsEnabled(), "en attente de l'achat")
         bouton(E):Click()
         assertEquals(1, #confirms, "un seul appel par clic")
-        assertEquals("10", ligne(E).qte:GetText(), "reste inchangé avant la réponse du jeu")
+        assertEquals("7", ligne(E).qte:GetText(), "l'ordre figé au clic (7), reste inchangé avant la réponse du jeu")
         FireEvent("COMMODITY_PURCHASE_SUCCEEDED")
-        assertEquals("3 / 10", ligne(E).qte:GetText(), "reste baissé à la confirmation du jeu")
+        assertEquals("fait", bouton(E):GetText():sub(1, 4), "7 sur 7 à la confirmation du jeu : fini, le scan n'en refait pas 3")
         pret()
         assertEquals(E, requetes[#requetes], "recherché aussitôt")
         reponseMarchandise(E, { { 120, 50 } })
@@ -961,7 +961,7 @@ test("marchandise : N limité par l'or ; pas assez d'or ; un échec relance la r
         FireEvent("COMMODITY_PRICE_UPDATED", 95, 665)
         bouton(E):Click()
         FireEvent("COMMODITY_PURCHASE_FAILED")
-        assertEquals("10", ligne(E).qte:GetText(), "rien compté")
+        assertEquals("7", ligne(E).qte:GetText(), "rien compté (l'ordre figé au clic : 7)")
         pret()
         assertEquals(E, requetes[#requetes], "recherché à nouveau")
         reponseMarchandise(E, COURS)
@@ -1062,7 +1062,7 @@ test("marchandise : confirmée, ni une erreur étrangère ni l'HV fermée ne la 
         hv(false)
         FireEvent("COMMODITY_PURCHASE_SUCCEEDED") -- la réponse arrive HV fermée : comptée
         hv(true)
-        assertEquals("3 / 10", ligne(E).qte:GetText())
+        assertEquals("fait", bouton(E):GetText():sub(1, 4), "7 sur 7, comptés HV fermée")
     end)
     finir()
     assertTrue(ok, tostring(err))
@@ -1613,7 +1613,8 @@ test("séance : l'achat porte séance, revente et prix max ; le lot les fige ; n
         assertEquals(S, e.seance, "l'achat porte la séance")
         assertEquals(5000, e.revente)
         assertEquals(100, e.pm, "et le prix max")
-        assertEquals("2 / 5", ligne(E).qte:GetText(), "3 achetés sur 5")
+        assertEquals(3, e.qo, "la quantité de l'ordre, figée au premier clic (13/12)")
+        assertEquals("fait", bouton(E):GetText():sub(1, 4), "3 achetés sur 3 : fini, même si le scan (aveugle à nos achats) en propose encore")
         -- le barème change (un /reload) : l'ordre garde le prix max et la revente du lot
         NegoceDonnees.bareme[E].pm, NegoceDonnees.bareme[E].rv = 80, 6000
         FireEvent("BAG_UPDATE_DELAYED")
@@ -1621,7 +1622,7 @@ test("séance : l'achat porte séance, revente et prix max ; le lot les fige ; n
         -- un achat de cette séance inscrit au Journal par un autre chemin (l'HV du jeu) compte aussi : le Journal fait foi
         NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time(), who = g, kind = "achat_hv", id = E, qty = 1, money = -90, revente = 5000, seance = S, pm = 100 }
         FireEvent("BAG_UPDATE_DELAYED")
-        assertEquals("1 / 5", ligne(E).qte:GetText(), "lu au Journal")
+        assertEquals("fait", bouton(E):GetText():sub(1, 4), "lu au Journal : toujours fini")
         hv(false); hv(true)
         assertEquals(S, NegoceDB.marchand[g].seance, "rouverte avant 4 h : la même séance")
         NegoceDB.marchand[g].seance = time() - 4 * 3600 - 1

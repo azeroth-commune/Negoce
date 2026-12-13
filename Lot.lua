@@ -5,7 +5,7 @@
 --   lots, compte, arrete = Lot.calculer(arrete, journal, options)
 -- arrete : l'état de la mise à un instant passé (NegoceDB.arrete, sinon Lot.PREMIER) ; journal : les opérations qui suivent,
 -- dans l'ordre (NegoceDB.ledger, Ledger.lua) ; options = { tout = true } : l'historique (tous les lots de l'appel). Rend :
---   lots    { { cle, id, seance, who, achete, reste, enVente, cout, depots, ventes, vendu, retours, revente, prixMax, t0, fin,
+--   lots    { { cle, id, seance, who, achete, reste, enVente, cout, depots, ventes, vendu, retours, revente, prixMax, qteOrdre (la quantité de l'ordre, figée au premier clic : qo), t0, fin,
 --             misePrix, solde, resultat }, … }, du plus ancien au plus récent : les ouverts, et les soldés depuis moins de GARDE
 --             (au-delà, leur résultat est déjà dans la mise), ou avec tout, aussi tous les soldés pendant l'appel ;
 --             reste = ni vendu ni repris (où il est : l'état du jeu le dit)
@@ -202,7 +202,7 @@ local function nature(e, o)
     for _, x in ipairs(e.lots) do if x.cle == cle then l = x end end
     if not l then
       l = { cle = cle, id = o.id, seance = seance, who = o.who, achete = 0, reste = 0, enVente = 0, cout = 0, depots = 0, ventes = 0,
-        vendu = 0, retours = 0, revente = o.revente, prixMax = o.pm, t0 = o.t }
+        vendu = 0, retours = 0, revente = o.revente, prixMax = o.pm, qteOrdre = o.qo, t0 = o.t }
       e.lots[#e.lots + 1] = l
       if e.tous then e.tous[#e.tous + 1] = l end
       e.negoce = e.negoce or o.who -- le perso de négoce : celui qui achète les lots

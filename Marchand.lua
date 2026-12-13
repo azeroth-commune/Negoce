@@ -35,6 +35,9 @@ local function donnee(cle, id) local t = NegoceDonnees and NegoceDonnees[cle] re
 -- ponytail: un achat confirmé que le socle n'a pas inscrit est oublié au /reload : ses unités redeviennent à acheter (au
 -- plus la quantité de l'ordre) ; une trace en SavedVariables si ça arrive en jeu.
 local comptes = {} -- "séance:id" → quantité confirmée par le jeu depuis le chargement
+-- "séance:id" → la quantité de l'ordre au premier clic (13/12) : figée comme son prix max, notée au Journal (qo) avec
+-- l'achat, puis tenue par le lot (qteOrdre) ; d'ici là, elle borne l'ordre (Ordres.lua, figees).
+local figees = {}
 local achats -- plus bas : les ordres d'achat de la séance (Ordres.lua)
 local cache -- leur dernier calcul, oublié à chaque événement, rafraîchissement ou achat compté
 local DUREE_SEANCE = 4 * 3600 -- une ouverture de l'HV plus de 4 h après le début de la séance en commence une autre
@@ -55,7 +58,9 @@ function ns.ordreAchat(id)
   soiCompte[id] = nil
   if t and GetTime() - t < 60 then return nil, nil, true end
   cache = nil
-  for _, o in ipairs(achats()) do if o.id == id then return o.revente, perso().seance, nil, o.prixMax end end
+  for _, o in ipairs(achats()) do
+    if o.id == id then return o.revente, perso().seance, nil, o.prixMax, figees[perso().seance .. ":" .. id] end
+  end
 end
 -- Les lots en cours (onglet Vendre, Negoce#57, #129), calculés par Lot.lua à chaque rafraîchissement ; le même objet Lua d'une
 -- fois à l'autre pour un même lot (la pose en attente le reconnaît), avec ce qu'un ordre de vente porte : plancher = la
@@ -142,9 +147,10 @@ function achats()
   for _, l in ipairs(tous) do
     if l.who == moi then mes[#mes + 1] = l; if l.reste > 0 then enV[l.id] = enVente(l.id) end end
   end
-  local pre = p.seance .. ":"
+  local pre, fig = p.seance .. ":", {}
   for k, q in pairs(comptes) do if k:sub(1, #pre) == pre then deja[tonumber(k:sub(#pre + 1))] = q end end
-  local t, ordres, _, reserve = {}, ns.Ordres.calculer{ bareme = b, scan = scan, lots = mes, seance = p.seance, comptes = deja,
+  for k, q in pairs(figees) do if k:sub(1, #pre) == pre then fig[tonumber(k:sub(#pre + 1))] = q end end
+  local t, ordres, _, reserve = {}, ns.Ordres.calculer{ bareme = b, scan = scan, lots = mes, seance = p.seance, comptes = deja, figees = fig,
     mise = math.max(0, compte.mise), disponible = compte.disponible, libres = libres(), enVente = enV, pile = pile }
   local function vu(x)
     local o = ordresVus[x.id] or {}
@@ -928,6 +934,8 @@ local function acheter(o)
   if o.reserve then return end
   local _, d, suite = etatAchat(o)
   if not d or (attente and not suite) then return end
+  local k = cleAchat(o)
+  if k and not figees[k] then figees[k] = o.qte end -- la quantité de l'ordre, figée au premier clic
   if suite then -- le devis est là : confirmer, s'il vaut encore
     if C_AuctionHouse.GetQuoteDurationRemaining() <= 0 then return abandonner("Devis expiré : redemande-le.") end
     attente.confirme, envoyes.marchandise = true, { o = o, q = attente.q, t = GetTime(), cle = cleAchat(o) }

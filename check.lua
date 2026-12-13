@@ -692,6 +692,13 @@ do
   o, refus, res = O.calculer(entree(B, { [1] = paliers(50, 40), [2] = paliers(50, 40), [3] = paliers(50, 40) },
     { mise = 20000, disponible = 0, comptes = { [1] = 3 } }))
   assert(ids(o) == "1:0" and o[1].pris == 3 and not o[1].reserve and ids(res) == "2:40,3:40", ids(o) .. " | " .. ids(res))
+  -- La quantité de l'ordre, figée au premier clic (13/12) : le lot (qteOrdre) ou, pas encore au Journal, figees ; le scan,
+  -- aveugle à nos achats, ne la fait plus remonter.
+  local L = { { id = 1, seance = 500, reste = 3, achete = 3, cout = 150, depots = 0, ventes = 0, prixMax = 100, revente = 200, qteOrdre = 5 } }
+  o = O.calculer(entree({ [1] = ligne({ rv = 2000 }) }, { [1] = paliers(50, 40) }, { lots = L }))
+  assert(ids(o) == "1:2" and o[1].pris == 3, "figée par le lot : 5 − 3 ; " .. ids(o))
+  o = O.calculer(entree({ [1] = ligne({ rv = 2000 }) }, { [1] = paliers(50, 40) }, { comptes = { [1] = 4 }, figees = { [1] = 5 } }))
+  assert(ids(o) == "1:1", "figée au clic, pas encore au Journal : 5 − 4 ; " .. ids(o))
   -- Place : les premiers ne tiennent pas → rendement de la place (gain par case et par jour), le débordant réduit, le reste
   -- sans place (proposé quand même, après) ; un tiers de nos annonces revient.
   local pile = function(id) return id == 1 and 20 or 1 end

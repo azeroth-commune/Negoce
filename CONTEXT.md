@@ -97,7 +97,7 @@ Les candidats suivants d'une séance, jusqu'à 5, que la mise (ou la famille, ou
 _Avoid_: liste d'attente
 
 **Lot**:
-Les unités d'un objet achetées à l'HV pour l'ordre d'achat d'une séance : un objet et une séance font un lot, chaque achat confirmé en jeu le fait grossir, jusqu'à la quantité de l'ordre, et il garde la revente que l'ordre a fixée : jamais vendues au-dessous. Les données du jeu font foi : un clic dont l'achat ne passe pas n'en fait pas partie. Ce qu'on en pose à l'HV part en annonces, chacune rattachée à son lot (le plus ancien d'abord) : la vente d'une annonce consomme son lot, pas un autre ; une vente au marchand ou ce qui en est repris consomme ce qui n'est pas en annonce, le plus ancien lot d'abord ; tout parti, il est fermé. Son résultat : ce que rapportent ces ventes, moins l'achat et les dépôts. Seuls le résultat d'un lot et les apports font bouger la mise.
+Les unités d'un objet achetées à l'HV pour l'ordre d'achat d'une séance : un objet et une séance font un lot, chaque achat confirmé en jeu le fait grossir, jusqu'à la quantité de l'ordre (celle affichée au premier clic, figée comme le prix max : le scan, aveugle à nos achats, ne la fait pas remonter), et il garde la revente que l'ordre a fixée : jamais vendues au-dessous. Les données du jeu font foi : un clic dont l'achat ne passe pas n'en fait pas partie. Ce qu'on en pose à l'HV part en annonces, chacune rattachée à son lot (le plus ancien d'abord) : la vente d'une annonce consomme son lot, pas un autre ; une vente au marchand ou ce qui en est repris consomme ce qui n'est pas en annonce, le plus ancien lot d'abord ; tout parti, il est fermé. Son résultat : ce que rapportent ces ventes, moins l'achat et les dépôts. Seuls le résultat d'un lot et les apports font bouger la mise.
 
 **Repris**:
 Des unités d'un lot envoyées par courrier à un autre de mes persos (pour ses métiers) : elles sortent du lot comme vendues, au moins cher du moment net de la part de l'HV, payées sur le mis de côté. C'est l'envoi qui le dit, pas une décision à part.
@@ -130,6 +130,10 @@ _Avoid_: tranche (la montée de Maîtrise), sous-lot
 **Devant nous**:
 Pour une annonce, les unités de l'objet qu'un acheteur prendra avant les siennes : toutes les moins chères, et, au même prix, celles posées après elle (à prix égal, la plus récente part la première ; c'est ce que gagne une remise en vente, et une annonce neuve passe aussi devant nos anciennes).
 _Avoid_: pile, file d'attente
+
+**Dépassée**:
+Une annonce dont quelqu'un d'autre est moins cher : un drapeau, pas une mesure ; ce qu'il coûte se lit dans devant nous et l'attente.
+_Avoid_: undercut, sous-cotée
 
 **Débit**:
 Les unités d'un objet achetées par heure ; les annonces retirées puis reposées ne sont pas des ventes.
