@@ -402,6 +402,7 @@ do
   local s = Lot.sessions(pts)
   assert(#s == 3 and s[1].debut == 150 and s[1].fin == 350 and proche(s[1].gain, 180) and proche(s[2].gain, -4) and proche(s[3].gain, -20), "sessions")
   assert(proche(Lot.latent(pts[4].lots, function() return 80 end), 130), "latent au cours")
+  assert(proche(Lot.latent(pts[4].lots, function() return 120 end), 5 * (120 * 0.95 - 50)), "latent : pas de plafond à la revente")
   assert(proche(Lot.latent(pts[4].lots, function() return nil end), 0), "latent sans cours : rien")
   -- tout vendu : plus de latent, le réalisé reste
   local p2 = Lot.rejouer(DEPART, joindre(J, { op("vente_marchand", 1000, A, 5, 400) }), { 1100 })
@@ -413,6 +414,22 @@ do
   assert(proche(p3[1].compte.realise, 30) and proche(p3[2].compte.realise, 0), "repris " .. p3[1].compte.realise .. " " .. p3[2].compte.realise)
 end
 print("Négoce : réalisé, sessions et latent OK")
+
+-- La réparation des coûts de la bascule (13/12) : un lot de reprise (t0 = la bascule) coûté au cours, 10 × 95 ; deux achats
+-- avant la bascule, 10 à 40 et 10 à 60 : prix moyen 50, coût 500, mise − 450 ; un achat pour soi et un achat d'après ne
+-- comptent pas ; un lot d'un objet jamais acheté garde le cours.
+do
+  local arr = { mise = 5000, cote = 0, envoye = 0, apres = 1000, dernier = 1000, lots = {
+    { cle = "1:1000", id = A, seance = 1000, who = DUR, achete = 10, reste = 10, enVente = 0, cout = 950, depots = 0, ventes = 0, vendu = 0, retours = 0, revente = 100, t0 = 1000 },
+    { cle = "2:1000", id = B, seance = 1000, who = DUR, achete = 2, reste = 2, enVente = 0, cout = 300, depots = 0, ventes = 0, vendu = 0, retours = 0, revente = 200, t0 = 1000 } } }
+  local J = { achat(100, A, 10, -400, 100), achat(200, A, 10, -600, 200), achat(300, A, 5, -5000, 300, { soi = true }), achat(1200, A, 5, -5000, 1200) }
+  assert(Lot.reparerCouts(arr, J) == 1, "un lot réparé")
+  assert(arr.lots[1].cout == 500 and arr.lots[2].cout == 300 and arr.mise == 4550, "coût " .. arr.lots[1].cout .. " mise " .. arr.mise)
+  -- vendu ensuite 10 à 95 nets : le réalisé compte la vraie marge, 950 − 500
+  local p = Lot.rejouer(arr, { op("vente_marchand", 1500, A, 10, 950) }, { 2000 })
+  assert(proche(p[1].compte.realise, 450), "réalisé après réparation")
+end
+print("Négoce : coûts de la bascule réparés OK")
 print("Négoce : arrêté, toute coupe = le Journal entier OK")
 
 -- La bascule (#159, d'abord Resynchroniser #115) : l'arrêté neuf ferme les lots, relève la mise, garde le stock de

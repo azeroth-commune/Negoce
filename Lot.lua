@@ -15,7 +15,8 @@
 --   arrete  l'arrêté après ces opérations : Ledger.lua le passe sur les opérations qu'il va oublier et l'enregistre.
 --   Lot.rejouer, Lot.sessions, Lot.latent : le compte à une suite d'instants, le réalisé des sessions et le latent du stock (onglet
 --   Bilan, Negoce#142, #151). compte.realise : le réalisé cumulé depuis l'arrêté (glossaire : Réalisé).
---   Lot.bascule : l'arrêté neuf de la bascule sur l'état réel (Negoce#159, en fin de fichier).
+--   Lot.bascule : l'arrêté neuf de la bascule sur l'état réel (Negoce#159, en fin de fichier) ; Lot.reparerCouts : ses lots de
+--   reprise au prix moyen réellement payé (13/12).
 --   Lot.releverAnnonces : les opérations que dit le relevé de mes annonces à l'HV (ventes, poses qu'on n'avait pas vues, à lire).
 --   Lot.lireLaBoite, Lot.constater : à la boîte ouverte, le sort des annonces à lire et les constats (Negoce#156, #157).
 -- Le stock rejoué (glossaire : Nature, Constat ; ADR 0008 de l'atelier, Negoce#157) : pour un perso qui a un stock de référence
@@ -448,14 +449,15 @@ function Lot.rejouer(arrete, journal, instants)
   return r
 end
 
--- Le latent (glossaire ; onglet Bilan, Negoce#151) : ce que vaut le stock des lots ouverts au cours (cours(id)), plafonné à
--- la revente, moins la part de l'HV (cut), moins ce qu'il a coûté ; un gain ou une perte pas encore vendus. Sans cours connu
--- (nil), l'objet ne compte pas : on ne sait rien de sa valeur.
+-- Le latent (glossaire ; onglet Bilan, Negoce#151) : ce que vaut le stock des lots ouverts au cours (cours(id)), moins la
+-- part de l'HV (cut), moins ce qu'il a coûté ; un gain ou une perte pas encore vendus. Sans cours connu (nil), l'objet ne
+-- compte pas : on ne sait rien de sa valeur. Pas de plafond à la revente (13/12 : il faisait perdre au stock repris à la
+-- bascule, coûté au cours, dès qu'elle était sous le cours).
 function Lot.latent(lots, cours, cut)
   local v = 0
   for _, l in ipairs(lots) do
     local c = not l.solde and l.reste > 0 and cours(l.id)
-    if c then v = v + l.reste * (math.min(c, l.revente or c) * (1 - (cut or 0.05)) - cmu(l)) end
+    if c then v = v + l.reste * (c * (1 - (cut or 0.05)) - cmu(l)) end
   end
   return v
 end
@@ -469,6 +471,27 @@ function Lot.sessions(points)
     r[#r + 1] = { debut = points[i - 1].t, fin = points[i].t, gain = points[i].compte.realise - points[i - 1].compte.realise }
   end
   return r
+end
+
+-- La réparation des coûts de la bascule (13/12, Negoce#142) : la bascule a coûté chaque lot de reprise au moins cher du moment,
+-- ce qui effaçait la marge de tout le stock d'avant elle. Chaque lot de reprise (t0 = l'instant de la bascule) dont l'objet a
+-- des achats HV au Journal avant la bascule (pas pour soi) prend leur prix moyen ; la mise bouge d'autant (elle compte le stock
+-- à son coût), l'égalité de la mise tient. Rend le nombre de lots réparés. Les autres gardent le cours de la bascule.
+-- ponytail: prix moyen de tous les achats connus de l'objet, pas ceux des seules unités restantes (FIFO) : un ordre de grandeur.
+function Lot.reparerCouts(arrete, journal)
+  local t, q, c, n = arrete.apres or arrete.dernier or 0, {}, {}, 0
+  for _, o in ipairs(journal) do
+    if o.kind == "achat_hv" and o.id and (o.qty or 0) > 0 and not o.soi and (o.t or 0) < t then
+      q[o.id], c[o.id] = (q[o.id] or 0) + o.qty, (c[o.id] or 0) - (o.money or 0)
+    end
+  end
+  for _, l in ipairs(arrete.lots or {}) do
+    if l.t0 == t and q[l.id] and l.achete > 0 then
+      local cout = math.floor(c[l.id] / q[l.id] * l.achete + 0.5)
+      arrete.mise, l.cout, n = arrete.mise + cout - l.cout, cout, n + 1
+    end
+  end
+  return n
 end
 
 -- Le relevé de mes annonces à l'HV (Negoce#155, glossaire : Annonce) : ce que la liste complète du jeu dit, en opérations à
