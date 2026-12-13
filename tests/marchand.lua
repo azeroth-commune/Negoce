@@ -616,14 +616,15 @@ test("onglet Annonces (#172) : une ligne par annonce du relevé, le pied En vent
         assertEquals("10 min", r[1].cells[6]:GetText())
         assertEquals("6", r[2].cells[2]:GetText(), "sans mise_hv au Journal : posée = restante")
         assertEquals("5 h", r[2].cells[6]:GetText())
-        assertEquals("En vente : 2 annonces · 8 unités · net " .. AzerothCommune.ArgentCourt(6 * 114 + 2 * 285), f.enVente:GetText())
+        assertEquals("En vente : 2 annonces · 8 unités · net " .. AzerothCommune.ArgentCourt(6 * 114 + 2 * 285)
+            .. "     Vendu : 0 unité · net " .. AzerothCommune.ArgentCourt(0), f.enVente:GetText())
         assertTrue(not f.annoncesVide:IsShown())
         NegoceDB.owned = nil
         FireEvent("BAG_UPDATE_DELAYED")
         assertTrue(f.annoncesVide:IsShown(), "sans relevé : aucune annonce")
     end)
     finir()
-    assertTrue(ok, tostring(err))
+    assertEquals("", ok and "" or tostring(err))
 end)
 
 test("onglet Annonces (#173) : recherches à l'ouverture, devant nous en jauge de l'attente, Dépassée, survol en tête, âge", function()
@@ -709,6 +710,51 @@ test("onglet Annonces (#174) : chance à l'échéance triée croissante, garder 
                 assertTrue(not x.cells[8]:IsShown(), "pas de bouton")
             end
         end
+    end)
+    finir()
+    assertEquals("", ok and "" or tostring(err))
+end)
+
+test("onglet Annonces (#175) : Vendu depuis 17 h sous les annonces, grisé ; une vente d'avant absente ; pied Vendu", function()
+    local ok, err = pcall(function()
+        preparer()
+        local moi, f = UnitGUID("player"), NegoceMarchandFrame
+        -- B_ posé 3, 1 vendu dans la session (reste 2 en vente) ; A vendu 2 avant la coupure : absent
+        local L = NegoceDB.ledger
+        L[#L + 1] = { t = time() - 60, who = moi, kind = "mise_hv", id = B_, qty = 3, money = -36, unit = 300,
+            terme = time() + 3600, annonce = 502, deposit = 36 }
+        L[#L + 1] = { t = time(), who = moi, kind = "vente_hv", id = B_, qty = 1, money = 285 + 12, unit = 300, gross = 300,
+            cut = 15, deposit = 12, annonce = 502, src = "releve" }
+        L[#L + 1] = { t = time() - 2 * 86400, who = moi, kind = "vente_hv", id = A, qty = 2, money = 228, unit = 120, deposit = 0 }
+        NegoceDB.owned = { [moi] = { t = time(), q = { [B_] = 2 }, a = {
+            [502] = { q = 2, id = B_, unit = 300, terme = time() + 3600 } } } }
+        f.Tabs[3]:Click()
+        local r = {}
+        for _, x in ipairs(f.annonces.rows) do if x:IsShown() then r[#r + 1] = x end end
+        table.sort(r, function(a, b) return a:GetTop() > b:GetTop() end)
+        assertEquals(3, #r, "l'annonce, l'intertitre, une vente")
+        assertEquals("2/3", r[1].cells[2]:GetText(), "le reste en haut")
+        assertTrue(r[2].cells[1]:GetText():find("Vendu depuis", 1, true) ~= nil, "l'intertitre : " .. r[2].cells[1]:GetText())
+        assertEquals(B_, r[3].item.id, "la part vendue en bas")
+        assertEquals("|cff9d9d9d1|r", r[3].cells[2]:GetText())
+        assertEquals("|cff9d9d9d" .. AzerothCommune.ArgentCourt(300) .. "|r", r[3].cells[3]:GetText())
+        assertEquals("|cff9d9d9dnet reçu " .. AzerothCommune.ArgentCourt(285) .. "|r", r[3].cells[4]:GetText())
+        assertTrue(not r[3].cells[8]:IsShown(), "pas de bouton")
+        assertTrue(f.enVente:GetText():find("Vendu : 1 unité · net " .. AzerothCommune.ArgentCourt(285), 1, true) ~= nil, f.enVente:GetText())
+        -- trié par une autre colonne : les vendues restent dessous
+        f.annonces.sort = { key = "q", desc = false }
+        f.annonces:Refresh()
+        r = {}
+        for _, x in ipairs(f.annonces.rows) do if x:IsShown() then r[#r + 1] = x end end
+        table.sort(r, function(a, b) return a:GetTop() > b:GetTop() end)
+        assertEquals("2/3", r[1].cells[2]:GetText(), "l'annonce reste en tête")
+        -- sans annonce en cours : « Aucune annonce » garde sa place, les ventes dessous
+        NegoceDB.owned = nil
+        FireEvent("BAG_UPDATE_DELAYED")
+        assertTrue(f.annoncesVide:IsShown())
+        r = {}
+        for _, x in ipairs(f.annonces.rows) do if x:IsShown() then r[#r + 1] = x end end
+        assertEquals(3, #r, "la place du texte vide, l'intertitre, la vente")
     end)
     finir()
     assertEquals("", ok and "" or tostring(err))

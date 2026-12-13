@@ -1063,7 +1063,7 @@ end
 -- Les onglets (Negoce#129, #138, #142, #172) : Acheter (seul hors perso de négoce, la Surveillance seule), Vendre, Annonces,
 -- Bilan (Bilan.lua). Le compte de la mise est celui de la séance : pas hors perso de négoce.
 local ACHETER, VENDRE, ANNONCES, BILAN = 1, 2, 3, 4
-local annonces, texteEnVente -- plus bas
+local annonces, texteEnVente, ventes, lignesVendues -- plus bas
 function rafraichir()
   cache = nil
   if not (f and f:IsShown()) then return end
@@ -1075,9 +1075,11 @@ function rafraichir()
   local surVendre, surAcheter = f.onglet == VENDRE, f.onglet == ACHETER
   if f.onglet == ANNONCES then
     local a = annonces()
-    f.annonces:SetData(a)
     f.annoncesVide:SetShown(#a == 0)
-    f.enVente:SetText(texteEnVente(a))
+    local v, debut = ventes()
+    f.enVente:SetText(texteEnVente(a, v))
+    lignesVendues(a, v, debut)
+    f.annonces:SetData(a)
   end
   if surVendre then
     local v = aVendre()
@@ -1407,12 +1409,41 @@ local function jaugeAttente(a)
   return a.age > VIEILLE and GRIS:format(texte) or texte
 end
 local function net(a) return a.q * math.floor((a.unit or 0) * 0.95) end
--- Le pied : En vente = annonces, unités, net à mon prix (part de l'HV, 5 %, déduite).
-function texteEnVente(t)
+-- Vendu depuis 17 h (#175) : les vente_hv de ce perso au Journal depuis le début de la session (Bilan.debutSession), la
+-- plus récente d'abord ; net reçu = ce qui entre moins le dépôt rendu (glossaire : Réalisé). Aucun réalisé ici (Bilan).
+function ventes()
+  local moi, debut, t = UnitGUID("player"), ns.Bilan.debutSession(time()), {}
+  local led = NegoceDB.ledger or {}
+  for i = #led, 1, -1 do
+    local e = led[i]
+    if e.kind == "vente_hv" and e.who == moi and e.id and (e.t or 0) >= debut then
+      t[#t + 1] = { id = e.id, q = e.qty or 0, unit = e.unit or (e.gross and e.qty and e.qty > 0 and math.floor(e.gross / e.qty)),
+        net = (e.money or 0) - (e.deposit or 0) }
+    end
+  end
+  return t, debut
+end
+-- Le pied : En vente = annonces, unités, net à mon prix (part de l'HV, 5 %, déduite) ; Vendu = unités, net reçu.
+function texteEnVente(t, v)
   local u, n = 0, 0
   for _, a in ipairs(t) do u, n = u + a.q, n + net(a) end
-  return ("En vente : %d annonce%s · %d unité%s · net %s"):format(#t, #t > 1 and "s" or "", u, u > 1 and "s" or "",
-    lib.ArgentCourt(n))
+  local uv, nv = 0, 0
+  for _, a in ipairs(v or {}) do uv, nv = uv + a.q, nv + a.net end
+  return ("En vente : %d annonce%s · %d unité%s · net %s     Vendu : %d unité%s · net %s"):format(#t, #t > 1 and "s" or "",
+    u, u > 1 and "s" or "", lib.ArgentCourt(n), uv, uv > 1 and "s" or "", lib.ArgentCourt(nv))
+end
+-- Les lignes vendues sous les annonces : l'intertitre puis une ligne grisée par vente, jamais triées avec les annonces (toutes
+-- leurs valeurs de tri sont vides : le tri du socle les laisse en bas, dans l'ordre donné). vendu = le texte de chaque colonne.
+function lignesVendues(t, v, debut)
+  if #v == 0 then return end
+  if #t == 0 then t[1] = { vendu = {} } end -- la place de « Aucune annonce en cours »
+  local d = date("*t", debut)
+  t[#t + 1] = { vendu = { objet = "|cffffd100Vendu depuis " .. (d.hour == 17 and d.min == 0 and "17 h"
+    or date("%H h %M", debut) .. " (resynchro)") .. "|r" } }
+  for _, a in ipairs(v) do
+    t[#t + 1] = { id = a.id, vendu = { objet = GRIS:format(ns.nomObjet(a.id)), q = GRIS:format(a.q),
+      unit = GRIS:format(a.unit and lib.ArgentCourt(a.unit) or "–"), attente = GRIS:format("net reçu " .. lib.ArgentCourt(a.net)) } }
+  end
 end
 local COLS_ANNONCES = {
   { key = "objet", title = "Objet", w = 150, extensible = true, asc = true, get = function(a) return ns.nomObjet(a.id) end,
@@ -1437,6 +1468,14 @@ local COLS_ANNONCES = {
   { key = "conseil", title = "", w = 64, button = function(a) return a.conseil and (a.conseil == "annuler" and "Annuler" or GRIS:format("garder")) end,
     click = function(a) if a.conseil == "annuler" then C_AuctionHouse.CancelAuction(a.annonce) end end },
 }
+for _, c in ipairs(COLS_ANNONCES) do -- les lignes vendues (#175) : sans valeur de tri, leur texte tout fait
+  local get, fmt, icon = c.get, c.fmt, c.icon
+  if get then
+    c.get = function(a) if not a.vendu then return get(a) end end
+    c.fmt = function(v, a) if a.vendu then return a.vendu[c.key] or "" end return fmt(v, a) end
+  end
+  if icon then c.icon = function(a) return a.id and icon(a) end end
+end
 local function decompte(sec) return ("%d:%02d"):format(math.floor(sec / 60), sec % 60) end
 local synchroAvant
 local function majEntete()
@@ -1561,8 +1600,9 @@ local function construire()
   f.vendreVide:SetJustifyH("LEFT")
   f.vendreVide:SetText("Rien à vendre : ni lot en cours, ni objet du barème dans les sacs.")
   f.annonces, largeur = lib.Tableau(f.vueAnnonces, COLS_ANNONCES, { store = NegoceDB.sort, name = "marchand_annonces", sort = "chance",
-    desc = false, bottom = 56, rowH = 22, tooltip = function(a, tip) tip:SetItemByID(a.id); rechercher(a.id, true) end,
-    onClick = function(a) HandleModifiedItemClick(lienObjet(a.id)) end })
+    desc = false, bottom = 56, rowH = 22,
+    tooltip = function(a, tip) if a.id then tip:SetItemByID(a.id) end; if not a.vendu then rechercher(a.id, true) end end,
+    onClick = function(a) if a.id then HandleModifiedItemClick(lienObjet(a.id)) end end })
   f:SetWidth(math.max(f:GetWidth(), largeur + 50))
   f.annoncesVide = f.vueAnnonces:CreateFontString(nil, "OVERLAY", "GameFontDisable")
   f.annoncesVide:SetPoint("TOPLEFT", 18, -66)
