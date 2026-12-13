@@ -1029,27 +1029,43 @@ local function nouvelleLigne()
   return l
 end
 
+-- Le chrono du rafraîchissement, par partie (13/12 : 46 ms par rafraîchissement, un accroc à chaque réponse de recherche) :
+-- NegoceChrono[partie] = { n, ms (total), pire, dernier }, en mémoire seulement, lu par un scénario de Diagnostic.
+-- ponytail: à retirer avec le scénario qui le lit une fois le coût trouvé.
+NegoceChrono = {}
+local function chrono(nom, t0)
+  local d, c = debugprofilestop() - t0, NegoceChrono[nom] or { n = 0, ms = 0, pire = 0 }
+  c.n, c.ms, c.pire, c.dernier, NegoceChrono[nom] = c.n + 1, c.ms + d, math.max(c.pire, d), d, c
+  return debugprofilestop()
+end
 function rafraichir()
   cache = nil
   if not (f and f:IsShown()) then return end
+  local t0 = debugprofilestop()
+  local debut = t0
   -- L'âge du barème sur l'onglet Acheter, rouge au-delà de 2 h (ses ordres en dépendent).
   local b = NegoceDonnees and NegoceDonnees.bareme
   local age = b and b.t and math.max(0, time() - b.t)
   f.Tabs[2]:SetText(age and (age > 2 * 3600 and "Acheter |cffff4040%s|r" or "Acheter %s"):format(age < 3600 and
     math.floor(age / 60) .. " min" or math.floor(age / 3600) .. " h") or "Acheter |cffff4040sans barème|r")
   if PanelTemplates_TabResize then PanelTemplates_TabResize(f.Tabs[2], 0) end
+  t0 = chrono("onglet", t0)
   local v = aVendre()
+  t0 = chrono("vendre : lots et hors lot", t0)
   f.vendre:SetData(v)
+  t0 = chrono("vendre : tableau", t0)
   f.vendreVide:SetShown(#v == 0)
   f.survEnvoi:SetText(ns.texteAEnvoyer() or "")
   local compte = select(2, ns.calculerLots())
   f.compte:SetText(ns.texteCompte(compte))
+  t0 = chrono("compte", t0)
   local marchand = actif()
   local liste = {}
   if marchand then
     for i, o in ipairs(achats()) do liste[i] = o end
     for _, o in ipairs(enReserve) do liste[#liste + 1] = o end -- grisée, sans achat (Negoce#137)
   end
+  t0 = chrono("acheter : ordres", t0)
   f.vide:SetText(not marchand and "" or compte.disponible <= 0 and
     "Pas d'ordre : la mise disponible est à zéro (tout est engagé ou mis de côté)."
     or "Pas d'ordre : rien sous le prix max du barème en ce moment.")
@@ -1059,6 +1075,7 @@ function rafraichir()
   for _, l in ipairs(ns.surveillance()) do surv[#surv + 1] = l end
   for _, l in ipairs(ns.lignesProjets()) do surv[#surv + 1] = l end -- relues de Composants à chaque fois
   table.sort(surv, function(a, b) return ns.nomObjet(a.id) < ns.nomObjet(b.id) end)
+  t0 = chrono("acheter : surveillance", t0)
   local saut = marchand and 1 + (nOrdres == 0 and 1 or 0) or 0 -- lignes de place avant la Surveillance
   f.intertitre:ClearAllPoints()
   f.intertitre:SetPoint("TOPLEFT", 4, -(nOrdres + saut - 1) * HAUT - 4)
@@ -1092,6 +1109,8 @@ function rafraichir()
   end
   for j = #liste + 1, #f.lignes do f.lignes[j]:Hide() end
   f.contenu:SetHeight(math.max(1, (#liste + saut + (#surv == 0 and 1 or 0)) * HAUT))
+  chrono("acheter : lignes", t0)
+  chrono("tout", debut)
 end
 ns.rafraichirMarchand = rafraichir
 -- Le compte de la mise (Lot.lua), en bas des onglets Vendre et Acheter : le même que celui de la séance d'origine.
