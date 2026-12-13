@@ -802,6 +802,25 @@ do
   assert(C.devant(rep, 100, 5, 20) == 3, "jamais moins que les moins chères")
   -- l'attente : 6 devant, 48 par jour = 2 par heure → 3 h ; sans débit : rien
   assert(C.attente(6, 48) == 3 and C.attente(6, nil) == nil and C.attente(6, 0) == nil)
+  -- La chance de vente (#174) : les cas de Bourselourde/check.py, chance()
+  local P = C.p
+  assert(P(10, 100, 100, 0, 8, 8) > 0.99 and P(10, 0, 0, 0, 8, 8) < 0.01, "le débit couvre largement / rien ne se vend")
+  assert(P(50, 10, 20, 2, 1, 1) < P(50, 10, 20, 2, 4, 4) and P(50, 10, 20, 2, 4, 4) < P(50, 10, 20, 2, 8, 8), "croissante dans le temps")
+  assert(P(20, 10, 20, 2, 4, 4) > P(40, 10, 20, 2, 4, 4), "plus de monde devant : moins de chance")
+  -- à l'échéance : 5 par heure (var 5), Moment à 1 ; 24 h devant
+  local M1, b5, t0 = { 1, 1, 1, 1, 1, 1 }, { mu = 5, var = 5 }, 1700000000
+  assert(C.chance(0 + 3, b5, M1, t0, 24) > 0.99, "devant 0 : ≈ 1")
+  assert(C.chance(30 + 3, b5, M1, t0, 24) > C.chance(100 + 3, b5, M1, t0, 24), "plus de monde devant : moins de chance")
+  assert(C.chance(150 + 3, b5, M1, t0, 24) < 0.5 and C.chance(100 + 3, b5, M1, t0, 2) < C.chance(100 + 3, b5, M1, t0, 24), "plus loin : plus de chance")
+  assert(C.chance(3, b5, { 0, 0, 0, 0, 0, 0 }, t0, 24) < 0.01, "Moment à 0 : rien ne part")
+  assert(C.chance(3, {}, M1, t0, 24) == nil and C.chance(3, b5, nil, t0, 24) == nil and C.chance(3, b5, M1, t0, -1) == nil, "sans mu, moments ou temps : rien")
+  -- Le conseil (#174) : 25 points de plus au moins, et le gain (Δ × reste × net) au-dessus du dépôt perdu
+  local A_ = C.annonce
+  assert(A_{ chance = 0.5, neuve = 0.75, q = 10, net = 100, depot = 50 } == "annuler", "25 points, 250 > 50")
+  assert(A_{ chance = 0.5, neuve = 0.7, q = 10, net = 100, depot = 0 } == "garder", "sous le seuil")
+  assert(A_{ chance = 0.2, neuve = 0.9, q = 1, net = 100, depot = 80 } == "garder", "70 de gain ne paie pas 80 de dépôt")
+  assert(A_{ chance = 0.2, neuve = 0.9, q = 2, net = 100, depot = 80 } == "annuler", "140 > 80")
+  assert(A_{ chance = 0.5, q = 1, net = 1 } == nil, "sans chance de la neuve : pas de conseil")
   print("Négoce : conseils de vente OK")
 end
 
