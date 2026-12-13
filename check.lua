@@ -429,6 +429,10 @@ do
   o, refus, res = O.calculer(entree(B, { [1] = paliers(150, 40), [2] = paliers(50, 40), [3] = paliers(50, 40) },
     { mise = 20000, disponible = 4000 }))
   assert(ids(o) == "2:40" and ids(res) == "3:40" and refus[1] == "pas sous le prix max", ids(o) .. " | " .. ids(res))
+  -- Un lot commencé que la mise ne couvre plus : fini (qte 0), jamais en réserve (vu en jeu le 13/12).
+  o, refus, res = O.calculer(entree(B, { [1] = paliers(50, 40), [2] = paliers(50, 40), [3] = paliers(50, 40) },
+    { mise = 20000, disponible = 0, comptes = { [1] = 3 } }))
+  assert(ids(o) == "1:0" and o[1].pris == 3 and not o[1].reserve and ids(res) == "2:40,3:40", ids(o) .. " | " .. ids(res))
   -- Place : les premiers ne tiennent pas → rendement de la place (gain par case et par jour), le débordant réduit, le reste
   -- sans place (proposé quand même, après) ; un tiers de nos annonces revient.
   local pile = function(id) return id == 1 and 20 or 1 end

@@ -122,7 +122,10 @@ function Ordres.calculer(e)
     if c.fam then libre = math.min(libre, FAMILLE * e.mise - (fam[c.fam] or 0)) end
     local q = math.min(c.qte, math.floor(libre / c.prixMax))
     if q < c.qte and q >= 1 then reduire(c, q) end
-    if q < 1 or (c.gain < GAIN_MIN and c.pris == 0) or #ordres >= TOP then
+    if c.pris > 0 and (q < 1 or #ordres >= TOP) then -- un lot commencé : fini pour la séance, jamais en réserve (vu le 13/12)
+      c.qte, c.cout, c.gain = 0, 0, 0
+      faits[#faits + 1] = c
+    elseif q < 1 or (c.gain < GAIN_MIN and c.pris == 0) or #ordres >= TOP then
       refus[c.id] = "trop réduit (place, famille ou mise)"
       if #reserve < RESERVE then c.reserve, reserve[#reserve + 1] = true, c end
     else

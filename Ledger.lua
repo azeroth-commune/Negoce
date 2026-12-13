@@ -44,6 +44,7 @@ local function log(kind, id, qty, money, extra)
   for k, v in pairs(extra or {}) do e[k] = v end
   local l = NegoceDB.ledger
   l[#l + 1] = e
+  ns.journalChange()
   -- Le Journal oublie ses plus vieilles opérations, reportées d'abord dans l'arrêté (Lot.lua, Negoce#101) : la mise ne change
   -- pas. NegoceDB.journalMax : une limite abaissée, pour les tests seulement.
   -- ponytail: la facture d'une vente déjà passée dans l'arrêté (plus de 5 000 opérations avant le courrier) ne la retrouve plus
@@ -263,7 +264,7 @@ local function scanMail()
         seen[key] = time()
         local id = idByName(name)
         local e = matchSale(id, name, count or 1)
-        if e then e.money, e.gross, e.cut, e.deposit, e.mail = money or 0, bid, cut, dep, true
+        if e then e.money, e.gross, e.cut, e.deposit, e.mail = money or 0, bid, cut, dep, true; ns.journalChange()
         else log("vente_hv", id, count or 1, money or 0, { name = name, gross = bid, cut = cut, deposit = dep, mail = true }) end
       elseif kind == "buyer" and (bid or 0) > 0 then
         seen[key] = time()
@@ -350,7 +351,21 @@ end
 
 -- Les lots et le compte (Lot.lua, ADR 0006 de l'atelier de l'auteur) : l'arrêté enregistré, sinon le premier, puis le Journal, rejoués
 -- à chaque appel (rien de calculé n'est gardé). Rend lots, compte (voir Lot.lua).
-function ns.calculerLots() return ns.Lot.calculer(NegoceDB.arrete or ns.Lot.PREMIER, NegoceDB.ledger or {}) end
+-- Rejouer le Journal (5 000 opérations) coûte ~10 ms et le mode marchand le demandait plusieurs fois à chaque
+-- rafraîchissement, donc à chaque clic d'achat et chaque réponse de recherche (scénario negoce-boutons-achat, 13/12 :
+-- 38 ms par rafraîchissement, un accroc de ~77 ms par réponse). Gardé tant que le Journal et l'arrêté sont les mêmes :
+-- même table, même longueur, aucune opération corrigée (ns.journalChange, appelé par log() et les corrections en place).
+-- ponytail: une opération du Journal modifiée en place ailleurs sans ns.journalChange() garderait un résultat périmé.
+local version, memo = 0, {}
+function ns.journalChange() version = version + 1 end
+function ns.calculerLots()
+  local a, j = NegoceDB.arrete or ns.Lot.PREMIER, NegoceDB.ledger or {}
+  if memo.a ~= a or memo.j ~= j or memo.n ~= #j or memo.v ~= version then
+    memo.a, memo.j, memo.n, memo.v = a, j, #j, version
+    memo.lots, memo.compte, memo.arrete = ns.Lot.calculer(a, j)
+  end
+  return memo.lots, memo.compte, memo.arrete
+end
 
 -- Une fabrication : qty × l'objet id, à partir des composants consommés { { id, qty }, … }. Chaque composant puise
 -- d'abord dans son stock à coût connu ; le reste est utilisé par nous, au prix d'achat de la lib à cet instant.
