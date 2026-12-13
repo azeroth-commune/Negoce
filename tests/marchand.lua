@@ -163,6 +163,17 @@ test("onglet Bilan (#142) : la courbe de la mise, du disponible et du mis de cô
     assertTrue(#pts >= 20 and #pts <= 26, "un point toutes les 3 h depuis l'arrêté : " .. #pts)
     assertEquals(pts[#pts].compte.mise, 104250) -- + la moitié du gain de 8 500
     assertTrue(not f.vueBilan.vide:IsShown() and f.vueBilan.lignes[1]:IsShown(), "les lignes tracées")
+    -- le survol : le point le plus proche de la souris, sa bulle (date, mise, disponible, mis de côté, engagé), le trait vertical
+    local v = f.vueBilan
+    assertEquals(v.plusProche(v.echelle.w), #pts)
+    assertEquals(v.plusProche(-50), 1)
+    v.bulle(#pts)
+    assertTrue(GameTooltip:IsShown() and v.repere:IsShown(), "bulle et trait")
+    assertEquals(GameTooltip:NumLines(), 5)
+    assertEquals(_G["GameTooltipTextLeft2"]:GetText(), "Mise")
+    assertEquals(_G["GameTooltipTextRight2"]:GetText(), AzerothCommune.Argent(104250))
+    v.bulle(nil)
+    assertTrue(not GameTooltip:IsShown() and not v.repere:IsShown(), "survol fini")
     -- #144 : les sessions de 17 h à 17 h depuis l'arrêté (3 jours : 2 ou 3 complètes), puis celle en cours ; somme = le gain
     -- depuis la première coupure (le stock au prix payé sans barème ni scan : 10 achetés à 20 pa, vendus 28 po 50 net)
     local ss = f.vueBilan.sessions
