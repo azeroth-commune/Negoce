@@ -28,9 +28,10 @@ local Ordres = {}
 
 -- Constantes de la séance d'origine : part max de la mise par objet, plafond par objet, gain mini d'un ordre, part
 -- max de la mise par famille (lots compris), part du front, ordres montrés au plus.
--- GAIN_CASE : gain mini par case de sac (5 pa, demandé le 15/12 : 134 fusées prenaient 28 cases pour 91 pa). Rejeu
--- (atelier, etude-rejeu/reglages.py) : 35 à 50 % de cases en moins pour 4 à 14 % de gain en moins.
-local GAIN_CASE = 500
+-- GAIN_CASE : gain mini par case de sac (10 pa, demandé le 15/12 : 134 fusées prenaient 28 cases pour 91 pa). Rejeu
+-- (atelier, etude-rejeu/reglages.py) avec deux jours de ventes par objet (barème, pd) : ~25 à 45 % de cases en moins qu'avant
+-- le 15/12, et plus de gain.
+local GAIN_CASE = 1000
 local PART, PLAFOND_OBJET, GAIN_MIN, FAMILLE, F_FRONT, TOP, RESERVE = 0.20, 200000, 2000, 0.40, 0.44, 25, 5
 Ordres.GAIN_MIN = GAIN_MIN
 
@@ -63,7 +64,7 @@ function Ordres.calculer(e)
       elseif c.aff and (cur.qty or 0) >= c.aff then motif = "afflux"
       elseif cur.min > o.prixMax then motif = "pas sous le prix max" end
       if not motif then
-        -- Paliers du scan sous le prix max, bornés par le plafond de débit (une journée à notre part du front, une pile si
+        -- Paliers du scan sous le prix max, bornés par le plafond de débit (deux journées à notre part du front, une pile si
         -- débit non démontré : Bourselourde) et par le budget de l'objet, moins ce que la séance en a déjà acheté.
         local fige = lot and lot.qteOrdre or e.figees and e.figees[id]
         local plafond = math.min(c.pd or 0, fige or math.huge) - pris

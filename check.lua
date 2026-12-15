@@ -739,7 +739,7 @@ do
   o = O.calculer(entree({ [1] = ligne(), [2] = ligne({ rv = 1200 }) }, { [1] = paliers(50, 40), [2] = paliers(50, 5) },
     { pile = pile, libres = 5 }))
   assert(ids(o) == "1:40,2:3" and o[2].reduit, "le débordant réduit à ses cases ; " .. ids(o))
-  -- Trop encombrant (15/12) : sous 5 pa de gain par case, rien ; un lot commencé continue ; sans place comptée, pas de règle.
+  -- Trop encombrant (15/12) : sous 10 pa de gain par case, rien ; un lot commencé continue ; sans place comptée, pas de règle.
   local gros = { [1] = ligne() } -- 40 unités à 50 : 40 cases sans pile, 2 par piles de 20
   gros[1].rv = 110 -- gain 40 × 104,5 − 2000 = 2180 : 54 par case sans pile, 1090 par pile
   o, refus = O.calculer(entree(gros, { [1] = paliers(50, 40) }, { libres = 100 }))

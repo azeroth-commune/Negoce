@@ -178,9 +178,16 @@ test("onglet Bilan (#142) : la courbe de la mise, du disponible et du mis de cô
     -- depuis la première coupure (le stock au prix payé sans barème ni scan : 10 achetés à 20 pa, vendus 28 po 50 net)
     local ss = f.vueBilan.sessions
     assertTrue(#ss >= 3 and #ss <= 4, "sessions : " .. #ss)
+    assertEquals(ss[1].debut, t - 3 * 86400) -- la première session part de la resynchronisation, jamais oubliée (15/12)
+    local somme = 0
+    for _, s in ipairs(ss) do somme = somme + s.gain end
+    assertEquals(somme, 8500)
+    assertEquals(f.vueBilan.total, 8500)
+    assertEquals(f.vueBilan.colonnes[#ss].jours:GetText(), "En cours")
+    assertTrue((f.vueBilan.colonnes[#ss + 1].jours:GetText() or "") == "", "pas de colonne de trop")
     assertEquals(ss[#ss].fin, f.vueBilan.points[#f.vueBilan.points].t)
     local texte = f.vueBilan.phrase:GetText()
-    assertTrue(texte:find("Réalisé de la dernière session, de 17 h à 17 h", 1, true) ~= nil and texte:find("En cours depuis 17 h", 1, true) ~= nil, texte)
+    assertTrue(texte:find("Gain réalisé depuis le", 1, true) ~= nil and texte:find("moyenne", 1, true) ~= nil, texte)
     hv(false)
     lever()
 end)
@@ -206,7 +213,8 @@ test("onglet Bilan : sans coupure de 17 h depuis la resynchronisation, la sessio
     assertEquals(f.vueBilan.valeurLatent, 0) -- tout vendu : plus de latent
     assertTrue(f.vueBilan.latent:GetText():find("Latent du stock", 1, true) ~= nil, f.vueBilan.latent:GetText())
     local texte = f.vueBilan.phrase:GetText()
-    assertTrue(texte:find("(resynchro)", 1, true) ~= nil and texte:find("Dernière session", 1, true) == nil, texte)
+    assertTrue(texte:find("Gain réalisé depuis le", 1, true) ~= nil and texte:find("moyenne", 1, true) == nil, texte)
+    assertEquals(f.vueBilan.colonnes[1].gain:GetText(), AzerothCommune.ArgentSigne(8500))
     hv(false)
     lever()
 end)
@@ -963,7 +971,7 @@ end)
 test("ne s'empile pas : une ligne de l'HV = des annonces identiques d'une unité, un clic en achète une au buyoutAmount", function()
     local ok, err = pcall(function()
         NegoceDonnees = nil -- rendu par finir()
-        preparerAchat(("%d:20:900:1800"):format(C), 1)
+        preparerAchat(("%d:20:900:2400"):format(C), 1)
         -- 35 annonces d'une unité à 879 regroupées (Negoce#45) : plus que le reste, achetables quand même
         reponseObjet(C, { { 879, 35, false, 90 }, { 950, 4 } })
         assertEquals("Acheter 1 à " .. P(879) .. " (20 / 20)", bouton(C):GetText())
