@@ -28,6 +28,9 @@ local Ordres = {}
 
 -- Constantes de la séance d'origine : part max de la mise par objet, plafond par objet, gain mini d'un ordre, part
 -- max de la mise par famille (lots compris), part du front, ordres montrés au plus.
+-- GAIN_CASE : gain mini par case de sac (5 pa, demandé le 15/12 : 134 fusées prenaient 28 cases pour 91 pa). Rejeu
+-- (atelier, etude-rejeu/reglages.py) : 35 à 50 % de cases en moins pour 4 à 14 % de gain en moins.
+local GAIN_CASE = 500
 local PART, PLAFOND_OBJET, GAIN_MIN, FAMILLE, F_FRONT, TOP, RESERVE = 0.20, 200000, 2000, 0.40, 0.44, 25, 5
 Ordres.GAIN_MIN = GAIN_MIN
 
@@ -74,7 +77,8 @@ function Ordres.calculer(e)
         local unite = o.revente * (1 - cut) - dep24 * (c.sell or 0)
         o.gain = math.floor(o.qte * unite - o.cout)
         if o.qte < 1 then motif = "débit ou mise"
-        elseif o.gain < GAIN_MIN and pris == 0 then motif = "gain trop petit" end -- un lot commencé s'achète jusqu'au bout
+        elseif pris == 0 and o.gain < GAIN_MIN then motif = "gain trop petit" -- un lot commencé s'achète jusqu'au bout
+        elseif pris == 0 and e.libres and o.gain < GAIN_CASE * math.ceil(o.qte / o.pile) then motif = "trop encombrant" end
       end
       if not motif then
         local qty = cur.qty or 0

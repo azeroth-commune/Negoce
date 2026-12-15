@@ -732,13 +732,22 @@ do
   -- Place : les premiers ne tiennent pas → rendement de la place (gain par case et par jour), le débordant réduit, le reste
   -- sans place (proposé quand même, après) ; un tiers de nos annonces revient.
   local pile = function(id) return id == 1 and 20 or 1 end
-  o = O.calculer(entree({ [1] = ligne(), [2] = ligne({ rv = 1000 }), [3] = ligne({ rv = 1000 }) },
+  o = O.calculer(entree({ [1] = ligne(), [2] = ligne({ rv = 1200 }), [3] = ligne({ rv = 1200 }) },
     { [1] = paliers(50, 40), [2] = paliers(50, 5), [3] = paliers(50, 5) }, { pile = pile, libres = 8, enVente = { [1] = 60 } }))
-  -- place = 8 − ceil(3 / 3) = 7 ; rendement : 1 = 5600 / 2 cases, 2 et 3 = 4500 / 5 cases → 1 (2 cases), 2 (5), 3 sans place
+  -- place = 8 − ceil(3 / 3) = 7 ; rendement : 1 = 5600 / 2 cases, 2 et 3 = 5450 / 5 cases → 1 (2 cases), 2 (5), 3 sans place
   assert(ids(o) == "1:40,2:5,3:5" and o[3].sansPlace and not o[2].sansPlace, ids(o))
-  o = O.calculer(entree({ [1] = ligne(), [2] = ligne({ rv = 1000 }) }, { [1] = paliers(50, 40), [2] = paliers(50, 5) },
+  o = O.calculer(entree({ [1] = ligne(), [2] = ligne({ rv = 1200 }) }, { [1] = paliers(50, 40), [2] = paliers(50, 5) },
     { pile = pile, libres = 5 }))
   assert(ids(o) == "1:40,2:3" and o[2].reduit, "le débordant réduit à ses cases ; " .. ids(o))
+  -- Trop encombrant (15/12) : sous 5 pa de gain par case, rien ; un lot commencé continue ; sans place comptée, pas de règle.
+  local gros = { [1] = ligne() } -- 40 unités à 50 : 40 cases sans pile, 2 par piles de 20
+  gros[1].rv = 110 -- gain 40 × 104,5 − 2000 = 2180 : 54 par case sans pile, 1090 par pile
+  o, refus = O.calculer(entree(gros, { [1] = paliers(50, 40) }, { libres = 100 }))
+  assert(#o == 0 and refus[1] == "trop encombrant", tostring(refus[1]))
+  o = O.calculer(entree(gros, { [1] = paliers(50, 40) }, { libres = 100, pile = pile }))
+  assert(ids(o) == "1:40", "deux piles : 10 pa 90 par case ; " .. ids(o))
+  o = O.calculer(entree(gros, { [1] = paliers(50, 40) }, { libres = 100, comptes = { [1] = 4 } }))
+  assert(ids(o) == "1:36", "un lot commencé s'achète jusqu'au bout ; " .. ids(o))
   -- La séance : son lot fige prix max et revente, ce qu'il a acheté (ou ce que le jeu a confirmé) s'ôte ; tout acheté : au bout, à 0.
   lots = { { id = 1, seance = 500, reste = 30, achete = 30, cout = 1500, depots = 0, ventes = 0, prixMax = 80, revente = 150 },
     { id = 2, seance = 500, reste = 40, achete = 40, cout = 2000, depots = 0, ventes = 0, prixMax = 100, revente = 200 } }
@@ -1348,6 +1357,7 @@ local LOT1, LOT2 = 7001, 7002
 -- Les ordres d'achat viennent du barème et du scan (Ordres.lua, Negoce#113) : ordreAchat(id, qté, prix max, revente)
 -- pose un barème et un scan dont le calcul rend cet ordre (le scan à 1 pc, autant que la quantité), et une séance commencée
 -- il y a « depuis » secondes.
+C_Item.GetItemMaxStackSizeByID = C_Item.GetItemMaxStackSizeByID or function() return 20 end -- par piles : pas « trop encombrant »
 local function ordreAchat(id, q, pm, rv, depuis)
   NegoceDonnees = { bareme = { t = time(), regle = {}, [id] = { pm = pm, rv = rv, pd = q, d = q } } }
   AC.remplir{ cours = { [id] = { min = 1, qty = q, tiers = { { price = 1, qty = q } } } } }
