@@ -1,6 +1,6 @@
 -- Négoce, l'onglet Bilan du mode marchand (Negoce#142, #151) : une petite partie du tableau de bord de l'atelier, en jeu. En
--- tête, le gain réalisé total depuis la resynchronisation, celui de chaque session de 17 h à 17 h, une colonne chacune
--- (glossaire : Session, Réalisé ; Lot.sessions), puis le latent du stock au moins
+-- tête, le gain réalisé total depuis la resynchronisation, celui de chaque session de 17 h à 17 h, une barre
+-- chacune derrière la courbe, comme au tableau de bord (glossaire : Session, Réalisé ; Lot.sessions), puis le latent du stock au moins
 -- cher du scan (glossaire : Latent ; Lot.latent), jamais additionnés ; dessous, la courbe de la mise, du disponible et du mis
 -- de côté sur 7 jours. Tout
 -- est rejoué par Lot.rejouer sur l'arrêté et le Journal (le jeu fait foi), à l'ouverture de l'onglet seulement. Construit et
@@ -18,7 +18,7 @@ local SERIES = { -- clé du compte, libellé, couleur
 }
 
 local COUPURE, COUPURES = 17, 7 -- les sessions de 17 h à 17 h, sur 7 jours
-local COLONNE = 100 -- largeur d'une colonne de session
+local PART_BARRE = 0.45 -- la plus haute barre de session, en part de la hauteur de la courbe (comme au tableau de bord)
 
 -- Les COUPURES dernières coupures de 17 h à t ou avant (heure locale : le PC est à l'heure de Paris, comme le barème), de la
 -- plus ancienne à la plus récente.
@@ -51,9 +51,9 @@ function Bilan.phrase(sessions, total, debut)
   return ("%s · moyenne par session : %s"):format(texte, a(math.floor(somme / n + 0.5)))
 end
 
--- L'en-tête de la colonne d'une session : ses deux jours (« 13-14/12 »), « En cours » pour la dernière.
+-- Le nom d'une session : ses deux jours (« 13-14/12 »), « en cours » pour la dernière.
 function Bilan.nomSession(s, enCours)
-  if enCours then return "En cours" end
+  if enCours then return "en cours" end
   local d, f = date("%d", s.debut), date("%d/%m", s.fin)
   return d == f:sub(1, 2) and f or d .. "-" .. f
 end
@@ -80,19 +80,11 @@ function Bilan.construire(vue)
   vue.phrase:SetPoint("RIGHT", -24, 0)
   vue.phrase:SetJustifyH("LEFT")
   vue.latent = vue:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  vue.latent:SetPoint("TOPLEFT", 18, -94)
+  vue.latent:SetPoint("TOPLEFT", vue.phrase, "BOTTOMLEFT", 0, -4)
   vue.latent:SetPoint("RIGHT", -24, 0)
   vue.latent:SetJustifyH("LEFT")
-  -- Une colonne par session : ses jours, son gain dessous (COUPURES au plus, sur la largeur de la fenêtre).
-  vue.colonnes = {}
-  for i = 1, COUPURES do
-    local c = { jours = vue:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"), gain = vue:CreateFontString(nil, "OVERLAY", "GameFontHighlight") }
-    c.jours:SetPoint("TOPLEFT", 18 + (i - 1) * COLONNE, -60)
-    c.gain:SetPoint("TOPLEFT", c.jours, "BOTTOMLEFT", 0, -2)
-    vue.colonnes[i] = c
-  end
   vue.graphe = CreateFrame("Frame", nil, vue)
-  vue.graphe:SetPoint("TOPLEFT", 70, -134)
+  vue.graphe:SetPoint("TOPLEFT", 70, -98)
   vue.graphe:SetPoint("BOTTOMRIGHT", -24, 64)
   local fond = vue.graphe:CreateTexture(nil, "BACKGROUND")
   fond:SetAllPoints()
@@ -107,10 +99,14 @@ function Bilan.construire(vue)
     x = x + l:GetStringWidth() + 16
     vue.legende[i] = l
   end
+  local gain = vue:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  gain:SetPoint("BOTTOMLEFT", vue.graphe, "TOPLEFT", x, 6)
+  gain:SetText("Barres : gain réalisé de chaque session, de 17 h à 17 h")
+  gain:SetTextColor(0.6, 0.6, 0.6)
   vue.vide = vue:CreateFontString(nil, "OVERLAY", "GameFontDisable")
   vue.vide:SetPoint("CENTER", vue.graphe)
   vue.vide:SetText("Pas encore de point : la courbe commence à la dernière resynchronisation.")
-  vue.lignes, vue.etiquettes = {}, {}
+  vue.lignes, vue.etiquettes, vue.barres = {}, {}, {}
   -- Le survol : un trait vertical sur le point le plus proche de la souris, et sa bulle (Bilan.bulle).
   vue.repere = vue.graphe:CreateTexture(nil, "OVERLAY")
   vue.repere:SetColorTexture(1, 1, 1, 0.5)
@@ -157,6 +153,12 @@ function Bilan.bulle(vue, i)
     GameTooltip:AddDoubleLine(s[2], lib.Argent(math.floor((p.compte[s[1]] or 0) + 0.5)), s[3], s[4], s[5], 1, 1, 1)
   end
   GameTooltip:AddDoubleLine("Engagé", lib.Argent(math.floor((p.compte.engage or 0) + 0.5)), 0.8, 0.8, 0.8, 1, 1, 1)
+  for k, s in ipairs(vue.sessions) do
+    if p.t > s.debut and p.t <= s.fin then
+      GameTooltip:AddDoubleLine(("Gain de la session (%s)"):format(Bilan.nomSession(s, k == #vue.sessions)),
+        lib.ArgentSigne(math.floor(s.gain + 0.5)), 0.8, 0.8, 0.8, 1, 1, 1)
+    end
+  end
   GameTooltip:Show()
 end
 
@@ -169,6 +171,40 @@ local function ligne(vue, n, epaisseur)
   l:SetThickness(epaisseur)
   l:Show()
   return l
+end
+
+-- La barre k : son rectangle (sous les courbes) et son montant.
+local function barre(vue, k)
+  local b = vue.barres[k]
+  if not b then
+    b = { fond = vue.graphe:CreateTexture(nil, "BORDER"), gain = vue.graphe:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") }
+    vue.barres[k] = b
+  end
+  b.fond:ClearAllPoints()
+  b.gain:ClearAllPoints()
+  b.fond:Show()
+  b.gain:Show()
+  return b
+end
+
+-- Une barre par session, sur son temps : verte ou rouge, plus pâle pour celle en cours, son montant au bout. Y0 : la hauteur du
+-- zéro ; parGain : pixels par cuivre de gain. Un montant qui toucherait le précédent (session en cours étroite) passe au-dessus.
+local function barres(vue, X, Y0, parGain, w)
+  local droite, niveau = -math.huge, 0 -- le bord droit et la hauteur du montant précédent
+  for k, s in ipairs(vue.sessions) do
+    local b, x0, x1 = barre(vue, k), math.max(0, X(s.debut)), math.min(w, X(s.fin))
+    local h, plus = math.max(1, math.abs(s.gain) * parGain), s.gain >= 0
+    b.fond:SetPoint(plus and "BOTTOMLEFT" or "TOPLEFT", vue.graphe, "BOTTOMLEFT", x0 + 2, Y0)
+    b.fond:SetSize(math.max(1, x1 - x0 - 4), h)
+    b.fond:SetColorTexture(plus and 0.35 or 0.9, plus and 0.8 or 0.3, plus and 0.45 or 0.3, k == #vue.sessions and 0.2 or 0.4)
+    b.gain:SetText(lib.ArgentSigne(math.floor(s.gain + 0.5)))
+    local l = b.gain:GetStringWidth()
+    local x = math.min(w - l, math.max(0, (x0 + x1 - l) / 2))
+    local y = plus and Y0 + h + 3 or Y0 - h - 13
+    if x < droite + 4 and math.abs(y - niveau) < 12 then y = niveau + 12 end
+    b.gain:SetPoint("BOTTOMLEFT", vue.graphe, "BOTTOMLEFT", x, y)
+    droite, niveau = x + l, y
+  end
 end
 
 local function etiquette(vue, n)
@@ -200,11 +236,6 @@ function Bilan.rafraichir(vue, maintenant)
   -- le total : compte.realise est cumulé depuis la resynchronisation, aussi au-delà des 7 jours montrés
   vue.total = sp[#sp] and sp[#sp].compte.realise or 0
   vue.phrase:SetText(Bilan.phrase(vue.sessions, vue.total, debut))
-  for i, c in ipairs(vue.colonnes) do
-    local s = vue.sessions[i]
-    c.jours:SetText(s and Bilan.nomSession(s, i == #vue.sessions) or "")
-    c.gain:SetText(s and lib.ArgentSigne(math.floor(s.gain + 0.5)) or "")
-  end
   -- le latent, maintenant, au moins cher du scan (un objet sans scan ne compte pas)
   vue.valeurLatent = sp[#sp] and ns.Lot.latent(sp[#sp].lots, function(id) local c = lib.Cours(id) return c and c.min end,
     b and b.regle and b.regle.cut) or 0
@@ -212,6 +243,7 @@ function Bilan.rafraichir(vue, maintenant)
     " (pas encore vendu)")
   for _, l in ipairs(vue.lignes) do l:Hide() end
   for _, e in ipairs(vue.etiquettes) do e:Hide() end
+  for _, b in ipairs(vue.barres) do b.fond:Hide() b.gain:Hide() end
   vue.points = pts
   vue.vide:SetShown(#pts < 2)
   if #pts < 2 then return end
@@ -221,7 +253,16 @@ function Bilan.rafraichir(vue, maintenant)
   local t0, t1 = pts[1].t, pts[#pts].t
   vue.echelle = { t0 = t0, t1 = t1, w = w }
   local function X(t) return (t - t0) / math.max(1, t1 - t0) * w end
-  local function Y(v) return math.max(0, v) / haut * h end
+  -- Les barres ont leur échelle, au même zéro : la plus haute à PART_BARRE de la courbe. Une session perdante descend sous le
+  -- zéro, qui remonte d'autant (et de la place de son montant).
+  local gainMax, perteMax = 1, 0
+  for _, s in ipairs(vue.sessions) do gainMax, perteMax = math.max(gainMax, math.abs(s.gain)), math.max(perteMax, -s.gain) end
+  local sous = perteMax / gainMax * PART_BARRE -- la part sous le zéro, pour 1 au-dessus
+  local marge = perteMax > 0 and 14 or 0
+  local dessus = (h - marge) / (1 + sous)
+  local Y0 = h - dessus
+  local function Y(v) return Y0 + math.max(0, v) / haut * dessus end
+  barres(vue, X, Y0, PART_BARRE * dessus / gainMax, w)
   local n = 0
   for j = #SERIES, 1, -1 do -- la mise en dernier, par-dessus le disponible quand ils sont égaux
     local s = SERIES[j]
@@ -238,7 +279,7 @@ function Bilan.rafraichir(vue, maintenant)
   e:SetPoint("RIGHT", vue.graphe, "TOPLEFT", -6, 0)
   e:SetText(lib.ArgentCourt(math.floor(haut + 0.5)))
   e = etiquette(vue, 2)
-  e:SetPoint("RIGHT", vue.graphe, "BOTTOMLEFT", -6, 0)
+  e:SetPoint("RIGHT", vue.graphe, "BOTTOMLEFT", -6, Y0)
   e:SetText("0")
   local k, d = 2, date("*t", t0)
   d.hour, d.min, d.sec = 0, 0, 0

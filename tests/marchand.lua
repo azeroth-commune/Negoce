@@ -169,7 +169,8 @@ test("onglet Bilan (#142) : la courbe de la mise, du disponible et du mis de cô
     assertEquals(v.plusProche(-50), 1)
     v.bulle(#pts)
     assertTrue(GameTooltip:IsShown() and v.repere:IsShown(), "bulle et trait")
-    assertEquals(GameTooltip:NumLines(), 5)
+    assertEquals(GameTooltip:NumLines(), 6)
+    assertEquals(_G["GameTooltipTextLeft6"]:GetText(), "Gain de la session (en cours)")
     assertEquals(_G["GameTooltipTextLeft2"]:GetText(), "Mise")
     assertEquals(_G["GameTooltipTextRight2"]:GetText(), AzerothCommune.Argent(104250))
     v.bulle(nil)
@@ -183,8 +184,9 @@ test("onglet Bilan (#142) : la courbe de la mise, du disponible et du mis de cô
     for _, s in ipairs(ss) do somme = somme + s.gain end
     assertEquals(somme, 8500)
     assertEquals(f.vueBilan.total, 8500)
-    assertEquals(f.vueBilan.colonnes[#ss].jours:GetText(), "En cours")
-    assertTrue((f.vueBilan.colonnes[#ss + 1].jours:GetText() or "") == "", "pas de colonne de trop")
+    local montrees = 0
+    for _, b in ipairs(f.vueBilan.barres) do if b.fond:IsShown() then montrees = montrees + 1 end end
+    assertEquals(montrees, #ss) -- une barre par session
     assertEquals(ss[#ss].fin, f.vueBilan.points[#f.vueBilan.points].t)
     local texte = f.vueBilan.phrase:GetText()
     assertTrue(texte:find("Gain réalisé depuis le", 1, true) ~= nil and texte:find("moyenne", 1, true) ~= nil, texte)
@@ -214,7 +216,7 @@ test("onglet Bilan : sans coupure de 17 h depuis la resynchronisation, la sessio
     assertTrue(f.vueBilan.latent:GetText():find("Latent du stock", 1, true) ~= nil, f.vueBilan.latent:GetText())
     local texte = f.vueBilan.phrase:GetText()
     assertTrue(texte:find("Gain réalisé depuis le", 1, true) ~= nil and texte:find("moyenne", 1, true) == nil, texte)
-    assertEquals(f.vueBilan.colonnes[1].gain:GetText(), AzerothCommune.ArgentSigne(8500))
+    assertEquals(f.vueBilan.barres[1].gain:GetText(), AzerothCommune.ArgentSigne(8500))
     hv(false)
     lever()
 end)
