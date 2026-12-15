@@ -468,6 +468,22 @@ local function etiageDe(id)
   if l and l.e and l.c then return l end
   return donnee("etiage", id)
 end
+-- La courbe de l'offre d'un objet, { t = la dernière heure, q = { quantités }, p = { prix les plus bas } }, et ses bornes :
+-- tout objet du barème (champ cb, « q,q,…;p,p,… », lu à la demande), lot ou pas ; sinon Donnees.lua. Sans étiage habituel
+-- connu, les bornes sont le plus bas et le plus haut de la courbe (sans h). Rien sous deux relevés.
+local function courbeDe(id)
+  local b = bareme()
+  local cb, l = donnee("courbe", id), b[id]
+  if l and l.cb then
+    cb = { t = b.t, q = {}, p = {} }
+    local q, p = l.cb:match("^(.-);(.*)$")
+    for x in (q or ""):gmatch("%d+") do cb.q[#cb.q + 1] = tonumber(x) end
+    for x in (p or ""):gmatch("%d+") do cb.p[#cb.p + 1] = tonumber(x) end
+  end
+  if not (cb and cb.q and #cb.q >= 2) then return end
+  cb.id = id
+  return cb, etiageDe(id) or { e = math.min(unpack(cb.q)), c = math.max(unpack(cb.q)) }
+end
 -- La position d'une quantité entre étiage (0) et crue (1), non bornée.
 local function position(e, q) return e.c > e.e and (q - e.e) / (e.c - e.e) or 0 end
 -- Clé de tri de la colonne Offre : la position (étiage connu), sinon l'évolution depuis le relevé de référence.
@@ -641,22 +657,21 @@ end
 -- sur deux lignes réservées (des textures en ligne sont centrées sur la ligne : test en jeu du 12/12) ; donc appelée en
 -- dernier, une fois toutes les lignes de la bulle écrites.
 function ns.courbeOffre(id, tip)
-  local e, cb = etiageDe(id), donnee("courbe", id)
-  if not (e and cb and cb.q and #cb.q >= 2) then return end
+  local cb, e = courbeDe(id)
+  if not cb then return end
   tip:AddLine(("Offre heure par heure, %d h jusqu'à %s (vert : étiage, rouge : crue ; clic : le détail) :"):format(#cb.q, date("%Hh", cb.t)), 0.8, 0.8, 0.8)
   tip:AddLine(" ")
   tip:AddLine(" ")
   tip:AddLine(" ")
-  cb.id = id
   ns.dessinerCourbe(tip, e, cb)
 end
 -- Le détail de l'offre d'un objet (clic sur sa ligne) : le grand graphique des 24 h, offre en barres à l'échelle, prix le
 -- plus bas en points, étiage et crue en traits, l'heure toutes les 3 barres.
 local detail
 function ns.detailOffre(id)
-  local e, cb = etiageDe(id), donnee("courbe", id)
-  if not (e and cb and cb.q and #cb.q >= 2) then
-    return print(("Négoce : pas de courbe de l'offre pour %s (objet hors lots, ou sans étiage connu)."):format(ns.nomObjet(id)))
+  local cb, e = courbeDe(id)
+  if not cb then
+    return print(("Négoce : pas de courbe de l'offre pour %s (absent du barème, ou moins de deux relevés en 24 h)."):format(ns.nomObjet(id)))
   end
   if not detail then
     detail = lib.Fenetre("NegoceOffreFrame", "Offre", 560, 264, { redimensionnable = false })
@@ -675,8 +690,9 @@ function ns.detailOffre(id)
   end
   detail:SetTitle(ns.nomObjet(id))
   local der = ns.offre(id)
-  detail.texte:SetText(("Offre heure par heure jusqu'à %s (Bourselourde) ; étiage habituel %d vers %dh, crue %d%s."):format(
-    date("%Hh", cb.t), e.e, e.h, e.c, der and (" ; maintenant %d en vente"):format(der.q) or ""))
+  detail.texte:SetText(("Offre heure par heure jusqu'à %s (Bourselourde) ; %s%s."):format(date("%Hh", cb.t),
+    e.h and ("étiage habituel %d vers %dh, crue %d"):format(e.e, e.h, e.c)
+      or ("pas encore d'étiage habituel ; sur ces heures, de %d à %d"):format(e.e, e.c), der and (" ; maintenant %d en vente"):format(der.q) or ""))
   local L = math.floor(24 * 16 / #cb.q)
   detail.graphe:SetSize((#cb.q + 2) * L, 130)
   ns.grapheOffre(detail.graphe, e, cb, { L = L, H = 130, pas = 3, prix = true, traits = true, echelle = "quantite", police = "GameFontHighlightSmall", id = id })
@@ -816,11 +832,11 @@ end
 -- grise pas ses boutons ; le clic ne fait alors rien).
 -- Avec une pose possible, le bouton dit seulement la quantité : le prix se lit déjà dans les colonnes (au moins cher, ou
 -- à la revente quand l'écart est rouge) et dans la bulle de la ligne (ui-addon : pas d'info redite sur le bouton).
--- Combien d'exemplaires dans la boîte aux lettres de ce perso, au dernier relevé du socle (à la boîte ouverte, et l'achat
--- HV confirmé ajouté par le socle : PRD Composants#43).
-local function auCourrier(id)
+-- Combien d'exemplaires dans la boîte aux lettres et à la banque de ce perso, au dernier relevé du socle (la boîte à son
+-- ouverture, et l'achat HV confirmé ajouté par le socle : PRD Composants#43 ; la banque à la sienne).
+local function horsDesSacs(id)
   local o = lib.Inventaire()[id]
-  return o and o.courrier or 0
+  return o and o.courrier or 0, o and o.banque or 0
 end
 local function etatLot(o)
   if muet(o) then return GRIS:format(muet(o)) end
@@ -835,8 +851,9 @@ local function etatLot(o)
     return GRIS:format(("attend : %d en vente"):format(enVente(o.id)))
   end
   if texte == "pas dans les sacs" then
-    local courrier = auCourrier(o.id)
-    if courrier > 0 then texte = ("au courrier : %d"):format(math.min(courrier, o.qte or o.reste)) end
+    local courrier, banque = horsDesSacs(o.id)
+    if courrier > 0 then texte = ("au courrier : %d"):format(math.min(courrier, o.qte or o.reste))
+    elseif banque > 0 then texte = ("à la banque : %d"):format(math.min(banque, o.qte or o.reste)) end
   end
   return GRIS:format(texte)
 end

@@ -504,6 +504,7 @@ end
 --   une ligne que le Journal ne connaît pas (une pose qu'il a ratée, les annonces d'avant un arrêté) : une mise_hv, sans dépôt.
 -- La recette se calcule de l'annonce : quantité × prix, moins la part de l'HV, plus le dépôt rendu au prorata.
 -- dejaVues : les identifiants du relevé précédent ({ [identifiant] = … }).
+local RETARD = 1800 -- une liste du jeu n'est jamais en retard d'autant (quelques minutes au pire, vu le 13/12)
 local function vente(a, n, src)
   local gross = n * (a.unit or 0)
   local cut, depot = math.floor(gross * 0.05), math.floor((a.depot or 0) * n / a.q0)
@@ -512,16 +513,19 @@ local function vente(a, n, src)
 end
 
 function Lot.releverAnnonces(annonces, vues, maintenant, who, ignorees, dejaVues)
-  local ops, connues = {}, {}
+  local ops, connues, derniere = {}, {}, 0
+  for annonce in pairs(vues) do derniere = math.max(derniere, annonce) end
   for _, a in ipairs(annonces) do
     connues[a.annonce] = true
     local vu, n = vues[a.annonce], 0
     if vu then n = a.reste - vu.q
     elseif maintenant < a.terme then
-      -- Absente avant son terme : vendue, mais seulement si le relevé d'avant la montrait (dejaVues). Juste après une pose, le
-      -- jeu sert d'abord sa liste d'avant la pose, puis la bonne (vu en jeu le 13/12 : une potion et un boudin posés, pris
-      -- pour vendus 72 s et 10 s après). Jamais vue et vendue : son terme passé, elle est à lire, la boîte tranche.
-      if dejaVues and dejaVues[a.annonce] then n = a.reste end
+      -- Absente avant son terme : vendue, sauf si la liste peut dater d'avant la pose. Juste après une pose, le jeu sert
+      -- d'abord sa liste d'avant (vu en jeu le 13/12 : une potion et un boudin posés, pris pour vendus 72 s et 10 s après).
+      -- La liste est plus récente que la pose si le relevé d'avant montrait l'annonce, si elle montre une annonce posée
+      -- après (les identifiants croissent), ou si la pose est ancienne. Le relevé d'avant ne suffisait pas (15/12 : 14
+      -- annonces vendues, factures reçues, gardées « en vente » par le Journal : des lots « pas dans les sacs »).
+      if dejaVues and dejaVues[a.annonce] or derniere > a.annonce or maintenant - (a.t or 0) > RETARD then n = a.reste end
     elseif not a.aLire then -- absente après son terme : vendue ou revenue, la boîte le dira (Negoce#156)
       ops[#ops + 1] = { kind = "annonce_finie", who = a.who, id = a.id, qty = a.reste, money = 0, annonce = a.annonce, src = "releve" }
     end

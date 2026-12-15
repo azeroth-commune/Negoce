@@ -213,7 +213,7 @@ local function scanOwned()
   end
   -- Ce qui est vraiment en vente, par objet (q), et le détail de chaque annonce (a : la bascule compte celles en cours, #159).
   NegoceDB.owned = NegoceDB.owned or {}
-  -- Une annonce absente n'est vendue que si le relevé d'avant la montrait, ou si la liste a sa ligne « vendu ».
+  -- Une annonce absente que le relevé d'avant montrait, ou qui a sa ligne « vendu », est vendue (les autres : Lot.releverAnnonces).
   local dejaVues = vendues
   for k in pairs(NegoceDB.owned[moi] and NegoceDB.owned[moi].a or {}) do dejaVues[k] = true end
   NegoceDB.owned[moi] = { t = time(), q = q, a = vues, enRoute = enRoute }

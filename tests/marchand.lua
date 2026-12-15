@@ -1371,6 +1371,14 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         bulle = table.concat(bulle, "\n")
         assertTrue(bulle:find("Offre heure par heure, 3 h", 1, true) ~= nil, bulle)
         assertTrue(bulle:find("Étiage habituel 30 (vers 9h), crue 90", 1, true) ~= nil, bulle)
+        -- un objet qui n'est pas un lot et sans étiage habituel (15/12) : la courbe du barème quand même
+        NegoceDonnees.etiage, NegoceDonnees.courbe = nil, nil
+        NegoceDonnees.bareme = { t = time(), [A] = { cb = "40,20,30;7,8,0" } }
+        r1:GetScript("OnMouseUp")(r1, "LeftButton")
+        assertTrue(NegoceOffreFrame and NegoceOffreFrame:IsShown(), "le détail s'ouvre")
+        local dit = NegoceOffreFrame.texte:GetText()
+        assertTrue(dit:find("pas encore d'étiage habituel ; sur ces heures, de 20 à 40", 1, true) ~= nil, dit)
+        NegoceOffreFrame:Hide()
         NegoceDonnees = nil
         NegoceDB.offre = nil
         assertEquals("Poser 25", texteBouton(r[1]))
@@ -1497,6 +1505,23 @@ test("lots en cours : patron, en vente à la fois selon le débit", function()
     assertTrue(ok, tostring(err))
 end)
 
+test("lots : rangé à la banque, le bouton le dit", function()
+    local moi, journal = UnitGUID("player"), NegoceDB.ledger
+    local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
+        NegoceDB.ledger = { { t = time() - 900, who = moi, kind = "achat_hv", id = C, qty = 3, money = -900, revente = 500, seance = 3 } }
+        AC.remplir{ inventaires = { [moi] = { [C] = { banque = 2 } } } }
+        mode(true)
+        monde({ { A, 30 } }, { [A] = true })
+        hv(true)
+        FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        assertEquals(C, lotsAffiches()[1].item.id)
+        assertEquals("|cff9d9d9dà la banque : 2|r", texteBouton(lotsAffiches()[1]))
+    end)
+    NegoceDB.ledger = journal
+    finir()
+    assertEquals("ok", ok and "ok" or tostring(err))
+end)
 test("lots : au courrier sur le bouton ; ⟳ relève le moins cher de chaque lot, même hors des sacs", function()
     local moi, journal = UnitGUID("player"), NegoceDB.ledger
     local ok, err = pcall(function()

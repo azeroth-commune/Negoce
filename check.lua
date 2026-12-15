@@ -225,21 +225,26 @@ do -- L'annonce suivie par son identifiant (Negoce#155, ADR 0008 de l'atelier) :
     { annonce = 2, id = B, who = DUR, reste = 4, q0 = 4, unit = 1000, depot = 40, t = 0, terme = 500 },
     { annonce = 3, id = B, who = DUR, reste = 1, q0 = 1, unit = 1000, depot = 10, t = 995, terme = 5000 } }
   local ops = Lot.releverAnnonces(an, { [1] = { q = 109, id = A }, [9] = { q = 2, id = X, unit = 30, terme = 4000 } }, 1000, DUR, { [8] = true })
-  assert(#ops == 3, "une vente, une annonce finie, une pose inconnue : " .. #ops)
+  assert(#ops == 4 and table.remove(ops, 3).annonce == 3, "une vente, une annonce finie, une vendue avant d'être vue (la liste montre plus récent), une pose inconnue : " .. #ops)
   assert(ops[1].kind == "vente_hv" and ops[1].qty == 17 and ops[1].annonce == 1 and ops[1].money == 2550 - 127 + 51 and ops[1].src == "releve",
     "la quantité a baissé : vendu")
-  -- l'annonce 2, absente après son terme : à lire au courrier (vendue ou revenue, Negoce#156) ; la 3, jamais vue à un relevé : pas jugée
+  -- l'annonce 2, absente après son terme : à lire au courrier (vendue ou revenue, Negoce#156)
   assert(ops[2].kind == "annonce_finie" and ops[2].annonce == 2 and ops[2].qty == 4 and ops[2].id == B, "absente après son terme : à lire")
   assert(ops[3].kind == "mise_hv" and ops[3].annonce == 9 and ops[3].qty == 2 and ops[3].id == X and ops[3].unit == 30 and ops[3].terme == 4000
     and ops[3].who == DUR, "une ligne inconnue du Journal : une pose")
   an[2].aLire = true -- déjà marquée : pas une seconde fois
   -- absente avant son terme sans avoir été vue au relevé d'avant (la liste du jeu date d'avant la pose, 13/12) : pas jugée
   assert(#Lot.releverAnnonces(an, {}, 400, DUR) == 0 and #Lot.releverAnnonces(an, {}, 400, DUR, nil, { [1] = true }) == 1,
-    "absente avant son terme : vendue seulement si le relevé d'avant la montrait")
+    "absente avant son terme : vendue si le relevé d'avant la montrait")
+  -- jamais vue au relevé d'avant, mais la liste est plus récente qu'elle (15/12) : vendue ; plus ancienne : pas jugée
+  ops = Lot.releverAnnonces({ an[1] }, { [5] = { q = 1, id = X } }, 400, DUR)
+  assert(ops[1].kind == "vente_hv" and ops[1].annonce == 1 and ops[1].qty == 126, "une annonce posée après elle est listée : vendue")
+  assert(#Lot.releverAnnonces({ an[3] }, { [1] = { q = 126, id = A } }, 1000, DUR, { [1] = true }) == 0, "rien de plus récent : pas jugée")
+  assert(#Lot.releverAnnonces({ an[1] }, {}, 1801, DUR) == 1, "posée il y a plus de 30 min : vendue")
   ops = Lot.releverAnnonces(an, {}, 400, DUR, nil, { [1] = true, [2] = true, [3] = true })
   assert(#ops == 3 and ops[3].annonce == 3 and ops[1].annonce == 1 and ops[1].qty == 126 and ops[2].annonce == 2 and ops[2].qty == 4 and ops[2].money == 4000 - 200 + 40,
     "absentes avant leur terme : vendues pour leur reste")
-  ops = Lot.releverAnnonces(an, { [1] = { q = 126, id = A }, [8] = { q = 1, id = X } }, 1000, DUR, { [8] = true })
+  ops = Lot.releverAnnonces(an, { [1] = { q = 126, id = A }, [3] = { q = 1, id = B }, [8] = { q = 1, id = X } }, 1000, DUR, { [8] = true })
   assert(#ops == 0, "rien n'a bougé ; une annonce annulée encore montrée n'est pas une pose")
 end
 print("Négoce : annonces suivies par leur identifiant OK")
