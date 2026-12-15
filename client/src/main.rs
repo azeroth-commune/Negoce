@@ -198,7 +198,7 @@ enum Panne { Cle, Client(String), Passagere(String) }
 
 fn telecharger(url: &str, cle: &str) -> Result<Value, Panne> {
     let mut r = ureq::get(&format!("{}/bareme", url.trim_end_matches('/')))
-        .config().http_status_as_error(false).build()
+        .config().http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).build() // sans délai, un serveur muet bloquait le fond
         .header("Authorization", &format!("Bearer {cle}"))
         .header("User-Agent", AGENT)
         .call().map_err(|e| Panne::Passagere(e.to_string()))?;

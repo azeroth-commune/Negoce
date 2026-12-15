@@ -4,7 +4,7 @@
 //! soi, fabrications, marchands, or possédé. Le serveur refuse tout champ hors de ces listes.
 use crate::{fond, AGENT};
 use serde_json::{json, Map, Value};
-use std::{fs, path::Path};
+use std::{fs, path::Path, time::Duration};
 
 const NATURES: &[&str] = &["achat_hv", "mise_hv", "vente_hv", "retour_hv", "annonce_finie"];
 const NOMBRES: &[&str] = &["t", "id", "qty", "money", "unit", "annonce", "seance", "revente", "pm", "qo", "duration", "terme",
@@ -63,7 +63,7 @@ impl Lecteur<'_> {
     fn mot(&mut self) -> Option<&str> {
         self.blancs();
         let d = self.i;
-        while self.t.get(self.i).is_some_and(|c| c.is_ascii_alphanumeric() || b"+-._#".contains(c)) { self.i += 1; }
+        while self.t.get(self.i).is_some_and(|c| c.is_ascii_alphanumeric() || b"+-._#()".contains(c)) { self.i += 1; }
         std::str::from_utf8(&self.t[d..self.i]).ok().filter(|m| !m.is_empty())
     }
     /// `prof` : profondeur restante (une table sans fin ne fait pas déborder la pile).
@@ -129,11 +129,16 @@ pub fn corps(texte: &str) -> Option<(String, usize)> {
 
 /// Envoie le Journal du fichier `sv` s'il a changé depuis le dernier envoi réussi (son empreinte dans `etat`). Jamais bloquant
 /// pour le barème : rend ce qu'il y a à noter, None s'il n'y avait rien à faire.
+// ponytail: deux comptes WoW avec la même clé se remplacent au serveur (le dernier joué l'emporte) ; une clé par compte si ça arrive
 pub fn envoyer(url: &str, cle: &str, sv: &Path, etat: &Path) -> Option<String> {
-    let (corps, n) = corps(&String::from_utf8_lossy(&fs::read(sv).ok()?))?;
+    let texte = String::from_utf8_lossy(&fs::read(sv).ok()?).into_owned();
+    let Some((corps, n)) = corps(&texte) else {
+        return variable(&texte, "NegoceDB").is_none().then(|| "journal pas envoyé : SavedVariables du Négoce illisibles".to_string());
+    };
     let empreinte = fond::empreinte(format!("{url} {cle} {corps}").as_bytes());
     if fs::read_to_string(etat).is_ok_and(|e| e == empreinte) { return None; }
-    let r = ureq::put(&format!("{}/journal", url.trim_end_matches('/'))).config().http_status_as_error(false).build()
+    let r = ureq::put(&format!("{}/journal", url.trim_end_matches('/'))).config()
+        .http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).build() // un serveur muet ne bloque pas le fond
         .header("Authorization", &format!("Bearer {cle}")).header("User-Agent", AGENT).header("Content-Type", "application/json")
         .send(corps.as_str());
     Some(match r {
@@ -214,6 +219,7 @@ NegoceDB = {
             assert!(v.is_none() || casse == "A = { } --", "{casse} → {v:?}");
         }
         assert!(variable(&format!("A = {}", "{".repeat(100_000)), "A").is_none(), "trop profond");
+        assert_eq!(variable("A = { [\"n\"] = -nan(ind), 2 }", "A").unwrap(), json!({ "1": 2 }));
         assert!(corps("NegoceDB = {\n[\"ledger\"] = {\n},\n}\n").is_none(), "rien à envoyer");
     }
 
@@ -245,6 +251,8 @@ NegoceDB = {
         fs::create_dir_all(&d).unwrap();
         let (sv, etat) = (d.join("Negoce.lua"), d.join("journal_envoye"));
         assert_eq!(envoyer("http://127.0.0.1:1", "k", &sv, &etat), None, "pas de fichier");
+        fs::write(&sv, "NegoceDB = {\n[\"ledger\"] = {").unwrap();
+        assert!(envoyer("http://127.0.0.1:1", "k", &sv, &etat).unwrap().contains("illisibles"), "coupé : dit");
         fs::write(&sv, SV).unwrap();
         assert!(envoyer("http://127.0.0.1:1", "k", &sv, &etat).unwrap().contains("nouvel essai"), "réseau en panne");
         let (url, h) = serveur(&["503 Service Unavailable", "200 OK", "200 OK"]);
