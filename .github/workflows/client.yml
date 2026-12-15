@@ -31,5 +31,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "L'exécutable negoce-donnees : télécharge le barème et l'écrit dans l'add-on Negoce_Donnees." || true
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "L'exécutable negoce-donnees : télécharge le barème et l'écrit dans l'add-on Negoce_Donnees ; envoie à Bourselourde les lots et les annonces du Journal de négoce (objets, quantités, prix, dates), jamais les courriers, les noms ni l'or." || true
           gh release upload "$GITHUB_REF_NAME" "${{ matrix.nom }}" "${{ matrix.nom }}.sha256" --clobber

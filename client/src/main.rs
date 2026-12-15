@@ -1,10 +1,12 @@
 //! negoce-donnees : télécharge le barème de Bourselourde (ADR 0007, Negoce#116) et l'écrit dans l'add-on Negoce_Donnees,
-//! lu par le Négoce au /reload. N'envoie rien d'autre que la clé de lecture, lue à chaque passage dans les SavedVariables
-//! du Négoce (champ « Clé du barème » de ses options, Negoce#122).
+//! lu par le Négoce au /reload. La clé de lecture est lue à chaque passage dans les SavedVariables du Négoce (champ « Clé
+//! du barème » de ses options, Negoce#122). En retour, il envoie les lots et les annonces du Journal de négoce, pour améliorer
+//! le barème (Negoce#188) : ce qui part et ce qui ne part jamais est dans journal.rs.
 //!
 //!     negoce-donnees                  premier lancement : s'installe, s'inscrit au démarrage de la session et se lance en
 //!                                     fond ; installé : un passage toutes les 15 min, mise à jour seule une fois par jour
 //!     negoce-donnees --une-fois       un seul passage, sur le terminal (atelier, timer systemd)
+//!     negoce-donnees --voir-envoi     montre ce qui part du Journal de négoce, sans rien envoyer
 //!     negoce-donnees --desinstaller   retire l'entrée de démarrage et l'exécutable installé
 //!     negoce-donnees --url <url>      une autre adresse de l'API (gardée dans la config)
 //!     negoce-donnees --dossier <d>    le dossier du jeu, s'il n'est pas trouvé seul (gardé dans la config)
@@ -12,6 +14,7 @@
 //! Journal : journal.txt dans le dossier de config (%APPDATA%, ~/Library/Application Support, ~/.config /negoce-donnees).
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 mod fond;
+mod journal;
 
 use serde_json::{Map, Value};
 use std::io::Write;
@@ -179,13 +182,13 @@ fn cle_dans(texte: &str) -> Option<String> {
 }
 
 /// La clé gardée en jeu (NegoceDB.cleBareme) : SavedVariables/Negoce.lua sous <_forever_>/WTF/Account/*/, le plus récent
-/// qui en porte une (plusieurs comptes). `addons` : le dossier Interface/AddOns ; _forever_ est deux niveaux au-dessus.
-fn cle_en_jeu(addons: &Path) -> Option<String> {
+/// qui en porte une (plusieurs comptes), et ce fichier. `addons` : le dossier Interface/AddOns ; _forever_ est deux niveaux au-dessus.
+fn cle_en_jeu(addons: &Path) -> Option<(String, PathBuf)> {
     let comptes = addons.parent()?.parent()?.join("WTF/Account");
     let mut f: Vec<(SystemTime, PathBuf)> = sous(comptes).into_iter().map(|a| a.join("SavedVariables/Negoce.lua"))
         .filter_map(|p| Some((fs::metadata(&p).ok()?.modified().ok()?, p))).collect();
     f.sort();
-    f.iter().rev().find_map(|(_, p)| cle_dans(&String::from_utf8_lossy(&fs::read(p).ok()?)))
+    f.into_iter().rev().find_map(|(_, p)| Some((cle_dans(&String::from_utf8_lossy(&fs::read(&p).ok()?))?, p)))
 }
 
 // ---------------------------------------------------------------------------------------------------------- réseau
@@ -195,7 +198,7 @@ enum Panne { Cle, Client(String), Passagere(String) }
 
 fn telecharger(url: &str, cle: &str) -> Result<Value, Panne> {
     let mut r = ureq::get(&format!("{}/bareme", url.trim_end_matches('/')))
-        .config().http_status_as_error(false).build()
+        .config().http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).build() // sans délai, un serveur muet bloquait le fond
         .header("Authorization", &format!("Bearer {cle}"))
         .header("User-Agent", AGENT)
         .call().map_err(|e| Panne::Passagere(e.to_string()))?;
@@ -252,8 +255,13 @@ fn plus_recent(v: Vec<PathBuf>) -> Option<PathBuf> {
 fn tour(c: &Config) -> Result<String, (i32, String)> {
     let jeu = addons(Path::new(&c.dossier)).filter(|_| !c.dossier.is_empty()).or_else(|| plus_recent(candidats()))
         .ok_or((6, "Pas de dossier du jeu trouvé : negoce-donnees --dossier <dossier du jeu>.".to_string()))?;
-    let cle = cle_en_jeu(&jeu).ok_or((5, "Pas de clé en jeu : colle ta clé dans les options du Négoce, puis /reload.".to_string()))?;
-    passage(&Config { dossier: jeu.to_string_lossy().into(), url: c.url.clone() }, &cle).map_err(|p| match p {
+    let (cle, sv) = cle_en_jeu(&jeu).ok_or((5, "Pas de clé en jeu : colle ta clé dans les options du Négoce, puis /reload.".to_string()))?;
+    let r = passage(&Config { dossier: jeu.to_string_lossy().into(), url: c.url.clone() }, &cle);
+    if !matches!(r, Err(Panne::Cle)) {
+        let url = if c.url.is_empty() { URL_DEFAUT } else { &c.url };
+        if let Some(m) = journal::envoyer(url, &cle, &sv, &dossier_config().join("journal_envoye")) { fond::noter(&m); }
+    }
+    r.map_err(|p| match p {
         Panne::Cle => (3, "Clé refusée par le serveur (le champ des options du Négoce l'affiche après /reload) : colle la bonne, puis /reload.".into()),
         Panne::Client(e) => (4, format!("Le serveur refuse ce programme (403 : {e}) ; ce n'est pas la clé. Préviens l’auteur de Négoce (version {AGENT}).")),
         Panne::Passagere(e) => (1, format!("Barème pas téléchargé ({e}) : l'ancien fichier reste en place.")),
@@ -302,6 +310,13 @@ fn main() {
         match addons(Path::new(&d)) { Some(x) => c.dossier = x.to_string_lossy().into(), None => { eprintln!("Pas de dossier Interface/AddOns de WoW Forever là : {d}"); process::exit(2); } }
     }
     if let Err(e) = c.garder() { eprintln!("Config non gardée dans {} : {e}", Config::chemin().display()); }
+    if a("--voir-envoi") {
+        let sv = addons(Path::new(&c.dossier)).filter(|_| !c.dossier.is_empty()).or_else(|| plus_recent(candidats())).and_then(|j| cle_en_jeu(&j));
+        return match sv.and_then(|(_, f)| journal::corps(&String::from_utf8_lossy(&fs::read(f).ok()?))) {
+            Some((t, _)) => println!("{t}"),
+            None => eprintln!("Rien à envoyer."),
+        };
+    }
     if a("--une-fois") {
         match tour(&c) { Ok(m) => println!("{m}"), Err((code, m)) => { eprintln!("{m}"); process::exit(code); } }
         return;
@@ -424,6 +439,7 @@ mod tests {
 
     #[test]
     fn cle_lue_en_jeu() {
+        let en_jeu = |a: &Path| cle_en_jeu(a).map(|c| c.0);
         let d = env::temp_dir().join(format!("negoce-donnees-cle-{}", process::id()));
         let a = d.join("_forever_/Interface/AddOns");
         fs::create_dir_all(&a).unwrap();
@@ -435,15 +451,15 @@ mod tests {
             f.write_all(texte.as_bytes()).unwrap();
             f.set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
         };
-        assert_eq!(cle_en_jeu(&a), None, "pas de compte");
+        assert_eq!(en_jeu(&a), None, "pas de compte");
         sv("ANCIEN", "NegoceDB = {\n\t[\"ledger\"] = {\n\t},\n}\n", 100);
-        assert_eq!(cle_en_jeu(&a), None, "pas de clé");
+        assert_eq!(en_jeu(&a), None, "pas de clé");
         sv("ANCIEN", &format!("NegoceDB = {{\n\t[\"arrete\"] = {{\n\t\t[\"mise\"] = 1,\n\t}},\n\t[\"cleBareme\"] = \"{k1}\",\n}}\n"), 100);
-        assert_eq!(cle_en_jeu(&a), Some(k1.clone()));
+        assert_eq!(en_jeu(&a), Some(k1.clone()));
         sv("RECENT", &format!("NegoceDB = {{\n[\"cleBareme\"] = \"{k2}\",\n}}\n"), 10);
-        assert_eq!(cle_en_jeu(&a), Some(k2.clone()), "plusieurs comptes : le plus récent");
+        assert_eq!(en_jeu(&a), Some(k2.clone()), "plusieurs comptes : le plus récent");
         sv("RECENT", "NegoceDB = {\n[\"cleBareme\"] = \"trop courte\",\n}\n", 10);
-        assert_eq!(cle_en_jeu(&a), Some(k1), "le plus récent qui porte une clé valable");
+        assert_eq!(en_jeu(&a), Some(k1), "le plus récent qui porte une clé valable");
         assert_eq!(cle_dans(&format!("[\"cleBareme\"] = \"{k2}0\"")), None, "65 caractères");
         fs::remove_dir_all(&d).unwrap();
     }

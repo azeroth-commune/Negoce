@@ -194,7 +194,8 @@ pub fn lancer(exe: &Path) -> io::Result<()> {
 // ---------------------------------------------------------------------------------------------------------- mise à jour
 
 fn get(url: &str) -> Result<Vec<u8>, String> {
-    let mut r = ureq::get(url).header("User-Agent", AGENT).header("Accept", "application/vnd.github+json")
+    let mut r = ureq::get(url).config().timeout_global(Some(Duration::from_secs(600))).build() // un binaire de quelques Mo, même lentement
+        .header("User-Agent", AGENT).header("Accept", "application/vnd.github+json")
         .call().map_err(|e| format!("{url} : {e}"))?;
     r.body_mut().with_config().limit(128 << 20).read_to_vec().map_err(|e| format!("{url} : {e}"))
 }

@@ -102,7 +102,13 @@ function ns.reglagesCle(page, ancre)
   l:SetScript("OnTextChanged", function(self, parJoueur) if parJoueur then self:SetText(url) self:HighlightText() end end)
   l:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   l:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  return u
+  -- Ce que l'exécutable envoie en retour (Negoce#188) : dit là où la clé se colle.
+  local v = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  v:SetPoint("TOPLEFT", u, "BOTTOMLEFT", 0, -12)
+  v:SetWidth(560)
+  v:SetJustifyH("LEFT")
+  v:SetText("Il envoie en retour tes lots et tes annonces (objets, quantités, prix, dates) pour améliorer le barème. Jamais tes courriers, tes noms ni ton or.")
+  return v
 end
 
 local f = CreateFrame("Frame")
