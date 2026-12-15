@@ -1,5 +1,6 @@
 -- Négoce, l'onglet Bilan du mode marchand (Negoce#142, #151) : une petite partie du tableau de bord de l'atelier, en jeu. En
--- tête, le réalisé des sessions de 17 h à 17 h (glossaire : Session, Réalisé ; Lot.sessions), puis le latent du stock au moins
+-- tête, le gain réalisé total depuis la resynchronisation, celui de chaque session de 17 h à 17 h, une colonne chacune
+-- (glossaire : Session, Réalisé ; Lot.sessions), puis le latent du stock au moins
 -- cher du scan (glossaire : Latent ; Lot.latent), jamais additionnés ; dessous, la courbe de la mise, du disponible et du mis
 -- de côté sur 7 jours. Tout
 -- est rejoué par Lot.rejouer sur l'arrêté et le Journal (le jeu fait foi), à l'ouverture de l'onglet seulement. Construit et
@@ -17,6 +18,7 @@ local SERIES = { -- clé du compte, libellé, couleur
 }
 
 local COUPURE, COUPURES = 17, 7 -- les sessions de 17 h à 17 h, sur 7 jours
+local COLONNE = 100 -- largeur d'une colonne de session
 
 -- Les COUPURES dernières coupures de 17 h à t ou avant (heure locale : le PC est à l'heure de Paris, comme le barème), de la
 -- plus ancienne à la plus récente.
@@ -39,21 +41,21 @@ function Bilan.debutSession(maintenant)
   return math.max(c[#c], arrete.apres or arrete.dernier or 0)
 end
 
--- La phrase du réalisé : dernière session complète, moyenne des complètes, session en cours.
-function Bilan.phrase(sessions)
+-- La phrase du réalisé : le total depuis la resynchronisation, la moyenne des sessions complètes (la dernière est en cours).
+function Bilan.phrase(sessions, total, debut)
   local a = lib.ArgentSigne
-  if #sessions == 0 then return "Rien à compter : la resynchronisation vient d'avoir lieu." end
-  local cours = sessions[#sessions]
-  local depuis = date("*t", cours.debut)
-  -- la session en cours commence à 17 h, ou à la resynchronisation quand elle est plus récente
-  local encours = ("En cours depuis %s : %s."):format(depuis.hour == 17 and depuis.min == 0 and "17 h"
-    or date("%H h %M", cours.debut) .. " (resynchro)", a(math.floor(cours.gain + 0.5)))
-  local n = #sessions - 1
-  if n < 1 then return encours end
-  local somme = 0
+  local texte = ("Gain réalisé depuis le %s : %s"):format(date("%d/%m", debut), a(math.floor(total + 0.5)))
+  local n, somme = #sessions - 1, 0
+  if n < 1 then return texte end
   for i = 1, n do somme = somme + sessions[i].gain end
-  return ("Réalisé de la dernière session, de 17 h à 17 h : %s · moyenne %s sur %d. %s"):format(a(math.floor(sessions[n].gain + 0.5)),
-    a(math.floor(somme / n + 0.5)), n, encours)
+  return ("%s · moyenne par session : %s"):format(texte, a(math.floor(somme / n + 0.5)))
+end
+
+-- L'en-tête de la colonne d'une session : ses deux jours (« 13-14/12 »), « En cours » pour la dernière.
+function Bilan.nomSession(s, enCours)
+  if enCours then return "En cours" end
+  local d, f = date("%d", s.debut), date("%d/%m", s.fin)
+  return d == f:sub(1, 2) and f or d .. "-" .. f
 end
 
 -- Les points de la courbe : { { t, compte, lots }, … } depuis l'arrêté en vigueur, au plus 7 jours.
@@ -78,11 +80,19 @@ function Bilan.construire(vue)
   vue.phrase:SetPoint("RIGHT", -24, 0)
   vue.phrase:SetJustifyH("LEFT")
   vue.latent = vue:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  vue.latent:SetPoint("TOPLEFT", vue.phrase, "BOTTOMLEFT", 0, -4)
+  vue.latent:SetPoint("TOPLEFT", 18, -94)
   vue.latent:SetPoint("RIGHT", -24, 0)
   vue.latent:SetJustifyH("LEFT")
+  -- Une colonne par session : ses jours, son gain dessous (COUPURES au plus, sur la largeur de la fenêtre).
+  vue.colonnes = {}
+  for i = 1, COUPURES do
+    local c = { jours = vue:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"), gain = vue:CreateFontString(nil, "OVERLAY", "GameFontHighlight") }
+    c.jours:SetPoint("TOPLEFT", 18 + (i - 1) * COLONNE, -60)
+    c.gain:SetPoint("TOPLEFT", c.jours, "BOTTOMLEFT", 0, -2)
+    vue.colonnes[i] = c
+  end
   vue.graphe = CreateFrame("Frame", nil, vue)
-  vue.graphe:SetPoint("TOPLEFT", 70, -98)
+  vue.graphe:SetPoint("TOPLEFT", 70, -134)
   vue.graphe:SetPoint("BOTTOMRIGHT", -24, 64)
   local fond = vue.graphe:CreateTexture(nil, "BACKGROUND")
   fond:SetAllPoints()
@@ -178,14 +188,23 @@ function Bilan.rafraichir(vue, maintenant)
   local instants = {}
   local arrete = NegoceDB.arrete or ns.Lot.PREMIER
   local debut = arrete.apres or arrete.dernier or 0
-  for _, c in ipairs(Bilan.coupures(maintenant)) do if c < maintenant then instants[#instants + 1] = c end end
-  -- Pas encore de coupure depuis la resynchronisation : la session en cours part d'elle (stock au prix payé, celui de la reprise).
-  if debut < maintenant and (#instants == 0 or instants[#instants] < debut) then instants[#instants + 1] = debut end
+  -- La resynchronisation, puis chaque coupure d'après : la première session part d'elle (stock au prix payé, celui de la
+  -- reprise). Plus vieille que la première coupure, elle n'est pas un point : 7 sessions au plus.
+  local coupures = Bilan.coupures(maintenant)
+  if debut >= coupures[1] and debut < maintenant then instants[1] = debut end
+  for _, c in ipairs(coupures) do if c > debut and c < maintenant then instants[#instants + 1] = c end end
   instants[#instants + 1] = maintenant
   local b = NegoceDonnees and NegoceDonnees.bareme
   local sp = ns.Lot.rejouer(arrete, NegoceDB.ledger or {}, instants)
   vue.sessions = ns.Lot.sessions(sp)
-  vue.phrase:SetText(Bilan.phrase(vue.sessions))
+  -- le total : compte.realise est cumulé depuis la resynchronisation, aussi au-delà des 7 jours montrés
+  vue.total = sp[#sp] and sp[#sp].compte.realise or 0
+  vue.phrase:SetText(Bilan.phrase(vue.sessions, vue.total, debut))
+  for i, c in ipairs(vue.colonnes) do
+    local s = vue.sessions[i]
+    c.jours:SetText(s and Bilan.nomSession(s, i == #vue.sessions) or "")
+    c.gain:SetText(s and lib.ArgentSigne(math.floor(s.gain + 0.5)) or "")
+  end
   -- le latent, maintenant, au moins cher du scan (un objet sans scan ne compte pas)
   vue.valeurLatent = sp[#sp] and ns.Lot.latent(sp[#sp].lots, function(id) local c = lib.Cours(id) return c and c.min end,
     b and b.regle and b.regle.cut) or 0
