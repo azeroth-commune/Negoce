@@ -268,23 +268,33 @@ fn tour(c: &Config) -> Result<String, (i32, String)> {
     })
 }
 
-/// L'exécutable installé, lancé à l'ouverture de session : une seule instance, un tour toutes les 15 min, une
-/// vérification de mise à jour par jour (jusqu'à une version posée, prise au prochain démarrage).
+/// L'attente après un tour : 15 min ; après une panne passagère (le réseau pas encore là à l'ouverture de session),
+/// 30 s, puis le double à chaque panne de suite, 15 min au plus.
+fn attente(pannes: u32) -> Duration {
+    if pannes == 0 { PERIODE } else { Duration::from_secs(30 << (pannes - 1).min(5)).min(PERIODE) }
+}
+
+/// L'exécutable installé, lancé à l'ouverture de session : une seule instance, un tour toutes les 15 min (plus tôt
+/// après une panne, voir `attente`), une vérification de mise à jour par jour (jusqu'à une version posée, prise au
+/// prochain démarrage ; ratée, elle est refaite au tour suivant).
 fn en_fond(l: &fond::Lieux) {
     let _ = fs::remove_file(l.exe.with_extension("old"));
     let Some(_verrou) = fond::verrou(&dossier_config().join("verrou")) else { return }; // déjà en marche
     fond::noter(&format!("démarré (version {}, {})", fond::VERSION, l.exe.display()));
     let mut maj: Option<Instant> = None;
+    let mut pannes = 0u32;
     loop {
-        fond::noter(&tour(&Config::lire()).unwrap_or_else(|e| e.1));
+        let r = tour(&Config::lire());
+        pannes = if matches!(r, Err((1, _))) { pannes.saturating_add(1) } else { 0 };
+        fond::noter(&r.unwrap_or_else(|e| e.1));
         if maj.is_none_or(|t| t.elapsed() >= Duration::from_secs(24 * 3600)) {
             maj = Some(Instant::now());
             match fond::mettre_a_jour(fond::RELEASES, &l.exe) {
                 Ok((posee, m)) => { fond::noter(&format!("mise à jour : {m}")); if posee { maj = Some(Instant::now() + Duration::from_secs(1 << 40)); } }
-                Err(e) => fond::noter(&format!("mise à jour ratée, version {} gardée : {e}", fond::VERSION)),
+                Err(e) => { maj = None; fond::noter(&format!("mise à jour ratée, version {} gardée : {e}", fond::VERSION)); }
             }
         }
-        thread::sleep(PERIODE);
+        thread::sleep(attente(pannes));
     }
 }
 
@@ -345,6 +355,13 @@ mod tests {
                "bareme": {"2589": {"marchandise": true, "prix_max": 824, "revente": 1000, "debit": 240.5, "drapeau": "inc",
                                    "famille": "Trade Goods/7/30", "unite": true, "sell": 10, "correctif": 1700518380, "sens": "baisse"},
                           "4306": {"debit": 0.0, "sell": 1}}})
+    }
+
+    #[test]
+    fn attente_courte_apres_une_panne() {
+        let s: Vec<u64> = (0..8).map(|n| attente(n).as_secs()).collect();
+        assert_eq!(s, [900, 30, 60, 120, 240, 480, 900, 900]);
+        assert_eq!(attente(u32::MAX), PERIODE);
     }
 
     #[test]
