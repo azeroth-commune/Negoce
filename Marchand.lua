@@ -76,13 +76,13 @@ end
 -- ponytail: en mémoire seulement (perdue au /reload) ; dans NegoceDB si le /reload gêne.
 local marche = {} -- id → { bas, aMoi, marchandise, annonces, t = GetTime() de la réponse }
 local GARDE = 600
+local function aNous(m) -- nos unités dans une réponse de recherche
+  local n = 0
+  for _, a in ipairs(m.annonces or {}) do n = n + (a.miens or (a.aMoi and a.q) or 0) end
+  return n
+end
 local function enVente(id)
-  local m = marche[id]
-  if m then
-    local n = 0
-    for _, a in ipairs(m.annonces or {}) do n = n + (a.miens or (a.aMoi and a.q) or 0) end
-    return n
-  end
+  if marche[id] then return aNous(marche[id]) end
   local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")]
   return vu and vu.q and vu.q[id] or 0
 end
@@ -724,6 +724,9 @@ local function surReponse(id, m)
   for _, o in pairs(lotsVus) do if o.id == id then garder = true end end
   local vu = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")] -- l'objet d'une de mes annonces (onglet Annonces, #173)
   for _, a in pairs(vu and vu.a or {}) do if a.id == id then garder = true end end
+  -- Nos annonces ont baissé depuis la réponse d'avant : vendues sans doute, la liste du jeu le dira au Journal (16/12 : un
+  -- patron vendu HV ouverte restait dans Vendre, « pas dans les sacs » ; la liste n'était demandée qu'à l'ouverture).
+  if marche[id] and aNous(m) < aNous(marche[id]) then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
   if garder then marche[id] = m end
   if id == enCours then enCours = nil end
   rafraichir()

@@ -389,6 +389,7 @@ f:SetScript("OnEvent", function(_, event, a1, a2)
   elseif event == "OWNED_AUCTIONS_UPDATED" then
     local ok, err = pcall(scanOwned)
     NegoceDB.errors.ledger_owned = (not ok) and tostring(err) or nil
+    if ns.rafraichirMarchand then ns.rafraichirMarchand() end -- une vente inscrite sort son lot de Vendre aussitôt
   else
     local ok, err = pcall(scanMail)
     NegoceDB.errors.ledger_mail = (not ok) and tostring(err) or nil

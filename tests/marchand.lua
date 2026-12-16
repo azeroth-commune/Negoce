@@ -2229,6 +2229,51 @@ test("Boîte lue (#156, #157) : l'annonce finie est à lire, la boîte tranche e
     if not ok then error(err, 0) end
 end)
 
+test("Vendu HV ouverte (16/12) : notre annonce partie, la liste du jeu est redemandée, le lot sort de Vendre aussitôt", function()
+    local moi = UnitGUID("player")
+    local avant, arrete, faite, owned = NegoceDB.ledger, NegoceDB.arrete, NegoceDB.bascule, NegoceDB.owned
+    local ok, err = pcall(function()
+        NegoceDonnees = nil -- rendu par finir()
+        local t0, terme = time() - 1000, time() + 80000
+        -- un lot d'un patron C, tout en vente (annonce 81)
+        NegoceDB.ledger, NegoceDB.bascule = {}, t0
+        NegoceDB.owned = { [moi] = { t = t0, q = { [C] = 1 }, a = { [81] = { q = 1, id = C, unit = 80, terme = terme } }, enRoute = 0 } }
+        NegoceDB.arrete = { mise = 5000, cote = 0, envoye = 0, apport = 0, dernier = t0, apres = t0, negoce = moi, stock = { [moi] = {} },
+            lots = { { cle = C .. ":1", id = C, seance = 1, who = moi, achete = 1, reste = 1, enVente = 1, cout = 50, depots = 0, ventes = 0,
+                vendu = 0, retours = 0, revente = 80, t0 = t0 } },
+            annonces = { [81] = { annonce = 81, id = C, who = moi, reste = 1, q0 = 1, unit = 80, depot = 0, t = t0, terme = terme,
+                parts = { { C .. ":1", 1 } }, hors = 0 } } }
+        local demandes, statut = 0, Enum.AuctionStatus.Active
+        bouchon(C_AuctionHouse, "QueryOwnedAuctions", function() demandes = demandes + 1 end)
+        bouchon(C_AuctionHouse, "GetNumOwnedAuctions", function() return 1 end)
+        bouchon(C_AuctionHouse, "GetOwnedAuctionInfo", function()
+            return { auctionID = 81, itemKey = { itemID = C }, quantity = 1, buyoutAmount = 80, status = statut, timeLeftSeconds = 3600 }
+        end)
+        bouchon(C_AuctionHouse, "HasFullOwnedAuctionResults", function() return true end)
+        mode(true)
+        monde({}, {}) -- rien dans les sacs
+        hv(true)
+        FireEvent("OWNED_AUCTIONS_UPDATED")
+        FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        reponseObjet(C, { { 80, 1, true } })
+        assertTrue(rangee(C) == nil, "tout en vente : pas dans Vendre")
+        demandes = 0
+        reponseObjet(C, { { 80, 1, true } })
+        assertEquals(0, demandes, "toujours en vente : rien à demander")
+        statut = Enum.AuctionStatus.Sold
+        reponseObjet(C, { { 90, 1 } })
+        assertEquals(1, demandes, "notre annonce partie : la liste du jeu est redemandée")
+        FireEvent("OWNED_AUCTIONS_UPDATED") -- sa réponse, sans autre évènement après
+        assertEquals("vente_hv", NegoceDB.ledger[#NegoceDB.ledger].kind)
+        assertTrue(rangee(C) == nil, "vendu : le lot n'est plus dans Vendre")
+        reponseObjet(C, { { 90, 1 } })
+        assertEquals(1, demandes, "demandée une fois")
+    end)
+    NegoceDB.ledger, NegoceDB.arrete, NegoceDB.bascule, NegoceDB.owned = avant, arrete, faite, owned
+    finir()
+    if not ok then error(err, 0) end
+end)
+
 test("Or vérifié (#158) : à la boîte ouverte, l'or du jeu contre l'or rejoué, un constat d'or une fois ; pas tant que de l'or est en route", function()
     local moi = UnitGUID("player")
     local avant, arrete, faite, owned = NegoceDB.ledger, NegoceDB.arrete, NegoceDB.bascule, NegoceDB.owned
