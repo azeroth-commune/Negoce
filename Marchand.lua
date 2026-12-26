@@ -852,12 +852,13 @@ end
 local GRIS = "|cff9d9d9d%s|r"
 -- L'état d'une vente ; d (nil : rien à poser) : ce que fera le clic.
 local FAIT = "fait |TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
-local CONFIRMER = "Confirmer (maintenance)"
+-- Un libellé tient dans son bouton (104) : ce qu'il ne dit pas est dans la bulle de la ligne.
+local CONFIRMER, HORS_SACS = "Confirmer", "hors des sacs"
 local function etat(o)
   if attente and attente.confirmer and attente.o == o then return CONFIRMER, attente.d, true end
   if o.reste <= 0 then return FAIT end
   local n, loc = sacs(o.id)
-  if n == 0 then return "pas dans les sacs" end
+  if n == 0 then return HORS_SACS end
   local m = marche[o.id]
   if not m or m.perime then return "Recherche..." end
   local st, S = C_AuctionHouse.GetItemCommodityStatus(loc), Enum.ItemCommodityStatus
@@ -893,19 +894,19 @@ local function etatLot(o)
     return d.marchandise and ("%s %d"):format(verbe, d.q) or ("%s 1 / %d"):format(verbe, o.reste), d
   end
   if d then return texte, d end
-  if (o.aLire or 0) > 0 then return GRIS:format(("%d à lire au courrier"):format(o.aLire)) end
+  if (o.aLire or 0) > 0 then return GRIS:format(("%d à lire"):format(o.aLire)) end
   if attend(o) then return GRIS:format("attend") end
-  if texte == "pas dans les sacs" then
+  if texte == HORS_SACS then
     local courrier, banque = horsDesSacs(o.id)
-    if courrier > 0 then texte = ("au courrier : %d"):format(math.min(courrier, o.qte or o.reste))
-    elseif banque > 0 then texte = ("à la banque : %d"):format(math.min(banque, o.qte or o.reste)) end
+    if courrier > 0 then texte = ("courrier : %d"):format(math.min(courrier, o.qte or o.reste))
+    elseif banque > 0 then texte = ("banque : %d"):format(math.min(banque, o.qte or o.reste)) end
   end
   return GRIS:format(texte)
 end
 
 -- Le clic : un seul appel, au prix affiché, en 24 h. Si le jeu demande une confirmation (needsConfirmation :
 -- l'avertissement de maintenance hebdomadaire ; le dialogue du jeu ne confirme que ses propres poses), le bouton devient
--- « Confirmer (maintenance) » et le clic suivant fait l'appel de confirmation. La quantité restante baisse quand le jeu
+-- « Confirmer » et le clic suivant fait l'appel de confirmation. La quantité restante baisse quand le jeu
 -- confirme la pose (AUCTION_HOUSE_AUCTION_CREATED) ; d'ici là, plus de prix : le bouton attend la nouvelle recherche.
 local function poser(o)
   sacsLus = nil
@@ -1123,7 +1124,7 @@ local function nouvelleLigne()
   end)
   l.objet:SetScript("OnEnter", bulleObjet)
   l.objet:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  l.objet:SetHighlightTexture("Interface\\Buttons\\WHITE8x8")
+  l.objet:SetHighlightTexture("Interface\\Buttons\\WHITE8x8", "BLEND")
   l.objet:GetHighlightTexture():SetVertexColor(lib.Couleur("rose", 0.3))
   l.icone = lib.Icone(l.objet, HAUT - 4)
   l.icone:SetPoint("LEFT", 2, 0)
@@ -1329,6 +1330,12 @@ local function bulleVente(o, tip)
   end
   if o.conseil then tip:AddLine("Conseil : " .. o.conseil.texte, 1, 1, 1, true) end
   if attend(o) and not muet(o) then tip:AddLine(pourquoiAttendre(o), 1, 1, 1, true) end
+  if (o.aLire or 0) > 0 then
+    tip:AddLine(("%d à lire au courrier : une annonce finie, vendue ou revenue ; ouvre ta boîte."):format(o.aLire), 1, 1, 1, true)
+  end
+  if attente and attente.confirmer and attente.o == o then
+    tip:AddLine("Le jeu demande confirmation : la maintenance de la semaine est proche.", 1, 1, 1, true)
+  end
   local _, d = etatLot(o)
   if d then
     tip:AddLine(("Clic : pose %d à %s (24 h)%s."):format(d.q, lib.Argent(d.prix),

@@ -490,7 +490,7 @@ test("recherches une à une, puis le prix et l'état sur chaque bouton", functio
         assertEquals("Poser 1 / 2 à " .. P(80), vente(C), "un des 3 déjà en vente")
         assertEquals("Poser 1 / 3 à " .. P(79), vente(D))
         assertEquals("Poser 4 à " .. P(100), vente(E))
-        assertEquals(gris("pas dans les sacs"), texte(F))
+        assertEquals(gris("hors des sacs"), texte(F))
         assertEquals("Poser 4 à " .. P(150), vente(G), "ce qui est dans les sacs")
     end)
     finir()
@@ -845,7 +845,8 @@ test("maintenance : la pose demande une confirmation, le clic suivant confirme (
         clic(A)
         FireEvent("AUCTION_HOUSE_POST_WARNING")
         assertEquals(1, #poses)
-        assertEquals("Confirmer (maintenance)", texte(A), "le bouton attend le clic de confirmation")
+        assertEquals("Confirmer", texte(A), "le bouton attend le clic de confirmation")
+        assertTrue(bulleLot(A):find("maintenance", 1, true) ~= nil, "la bulle dit pourquoi")
         assertEquals(0, #confirmations, "rien de confirmé sans clic")
         clic(A)
         assertEquals(1, #poses, "la confirmation ne repose pas")
@@ -900,7 +901,7 @@ test("pile verrouillée pendant la pose : pas dans les sacs ; libre, elle se pos
         FireEvent("AUCTION_HOUSE_AUCTION_CREATED", 1)
         pret()
         assertEquals(G, requetes[#requetes], "le lot recherché par son id")
-        assertEquals(gris("pas dans les sacs"), texte(G), "pile verrouillée : rien à poser")
+        assertEquals(gris("hors des sacs"), texte(G), "pile verrouillée : rien à poser")
         bouchon(C_Container, "GetContainerItemInfo", function(bag, slot) -- 5 de plus reçus (courrier), libres
             local it = info(bag, slot)
             if it and it.itemID == G then return { itemID = G, stackCount = 5 } end
@@ -1404,7 +1405,7 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         assertEquals("Poser 10", texteBouton(r[2]))
         assertEquals(C, r[3].item.id)
         assertEquals("1/3", r[3].cells[2]:GetText(), "posé en partie : le reste hors de l'HV")
-        assertEquals(gris("pas dans les sacs"), texteBouton(r[3]))
+        assertEquals(gris("hors des sacs"), texteBouton(r[3]))
         r[3].cells[#r[3].cells]:Click()
         assertEquals(0, #poses, "rien à poser : le clic ne fait rien")
         r[1].cells[#r[1].cells]:Click()
@@ -1551,7 +1552,7 @@ test("lots : rangé à la banque, le bouton le dit", function()
         hv(true)
         FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
         assertEquals(C, lotsAffiches()[1].item.id)
-        assertEquals("|cff9d9d9dà la banque : 2|r", texteBouton(lotsAffiches()[1]))
+        assertEquals("|cff9d9d9dbanque : 2|r", texteBouton(lotsAffiches()[1]))
     end)
     NegoceDB.ledger = journal
     finir()
@@ -1576,7 +1577,7 @@ test("lots : au courrier sur le bouton ; ⟳ relève le moins cher de chaque lot
         reponseObjet(C, { { 450, 1 } })
         local r = lotsAffiches()
         local lc = r[1].item.id == C and r[1] or r[2]
-        assertTrue(texteBouton(lc):find("au courrier : 3", 1, true) ~= nil, texteBouton(lc))
+        assertTrue(texteBouton(lc):find("courrier : 3", 1, true) ~= nil, texteBouton(lc))
         assertEquals(AzerothCommune.ArgentCourt(450), lc.cells[5]:GetText(), "le moins cher du lot hors des sacs")
         local avant = #requetes
         NegoceMarchandFrame.relever:Click()
@@ -2218,7 +2219,8 @@ test("Boîte lue (#156, #157) : l'annonce finie est à lire, la boîte tranche e
         assertEquals(1, #ops("annonce_finie"), "marquée une fois")
         FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
         reponseMarchandise(A, { { 180, 20 } })
-        assertEquals(gris("6 à lire au courrier"), texte(A), "l'onglet Vendre ne propose pas de les vendre")
+        assertEquals(gris("6 à lire"), texte(A), "l'onglet Vendre ne propose pas de les vendre")
+        assertTrue(bulleLot(A):find("6 à lire au courrier", 1, true) ~= nil, bulleLot(A))
         hv(false)
         -- La boîte : une lettre porte 6 A (les 4 attendus + 2 revenus) ; les 2 B_ ne sont plus nulle part
         local plusTard
