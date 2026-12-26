@@ -28,11 +28,13 @@ local Ordres = {}
 
 -- Constantes de la séance d'origine : part max de la mise par objet, plafond par objet, gain mini d'un ordre, part
 -- max de la mise par famille (lots compris), part du front, ordres montrés au plus.
+-- PLAFOND_OBJET (30 po) et PART comptent tous les lots ouverts de l'objet, au coût de ce qui leur reste (26/12 : 20 po par séance
+-- laissaient empiler 52 po d'un élixir en rachetant). Rejeu de nos achats du 13 au 25/12 : 10 → 20 po, +138 po ; 20 → 40, +18.
 -- GAIN_CASE : gain mini par case de sac (10 pa, demandé le 15/12 : 134 fusées prenaient 28 cases pour 91 pa). Rejeu
 -- (atelier, etude-rejeu/reglages.py) avec deux jours de ventes par objet (barème, pd) : ~25 à 45 % de cases en moins qu'avant
 -- le 15/12, et plus de gain.
 local GAIN_CASE = 1000
-local PART, PLAFOND_OBJET, GAIN_MIN, FAMILLE, F_FRONT, TOP, RESERVE = 0.20, 200000, 2000, 0.40, 0.44, 25, 5
+local PART, PLAFOND_OBJET, GAIN_MIN, FAMILLE, F_FRONT, TOP, RESERVE = 0.20, 300000, 2000, 0.40, 0.44, 25, 5
 Ordres.GAIN_MIN = GAIN_MIN
 
 -- La marge (gain / coût), pénalisée par un stock au-dessus de l'habituel et une longue couverture (rejeu du 04/12).
@@ -50,8 +52,11 @@ function Ordres.calculer(e)
   local b = e.bareme or {}
   local R = b.regle or {}
   local cut, dep24 = R.cut or 0.05, (R.depot_perdu or 0.25) * (R.taux_24h or 0.6)
-  local lotDe = {} -- le lot de la séance en cours, par objet
-  for _, l in ipairs(e.lots or {}) do if l.seance == e.seance then lotDe[l.id] = l end end
+  local lotDe, tenu = {}, {} -- par objet : le lot de la séance en cours ; ce qu'ont coûté les unités encore là, tous lots ouverts
+  for _, l in ipairs(e.lots or {}) do
+    if l.seance == e.seance then lotDe[l.id] = l end
+    if l.reste > 0 and l.achete > 0 then tenu[l.id] = (tenu[l.id] or 0) + l.cout * l.reste / l.achete end
+  end
   local cands, faits, refus = {}, {}, {}
   for id, c in pairs(b) do
     if type(id) == "number" and c.pm then
@@ -68,7 +73,7 @@ function Ordres.calculer(e)
         -- débit non démontré : Bourselourde) et par le budget de l'objet, moins ce que la séance en a déjà acheté.
         local fige = lot and lot.qteOrdre or e.figees and e.figees[id]
         local plafond = math.min(c.pd or 0, fige or math.huge) - pris
-        local budget = math.min(PART * e.mise, PLAFOND_OBJET) - (lot and lot.cout or 0)
+        local budget = math.min(PART * e.mise, PLAFOND_OBJET) - (tenu[id] or 0)
         for _, t in ipairs(cur.tiers or { { price = cur.min, qty = cur.qty or 1 } }) do
           if t.price > o.prixMax then break end
           local q = math.min(t.qty, plafond - o.qte, math.floor((budget - o.cout) / t.price))
@@ -77,7 +82,7 @@ function Ordres.calculer(e)
         end
         local unite = o.revente * (1 - cut) - dep24 * (c.sell or 0)
         o.gain = math.floor(o.qte * unite - o.cout)
-        if o.qte < 1 then motif = "débit ou mise"
+        if o.qte < 1 then motif = budget < cur.min and "plafond par objet" or "débit ou mise"
         elseif pris == 0 and o.gain < GAIN_MIN then motif = "gain trop petit" -- un lot commencé s'achète jusqu'au bout
         elseif pris == 0 and e.libres and o.gain < GAIN_CASE * math.ceil(o.qte / o.pile) then motif = "trop encombrant" end
       end

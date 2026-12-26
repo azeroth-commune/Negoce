@@ -695,6 +695,15 @@ do
   o = O.calculer(entree({ [1] = ligne() }, { [1] = paliers(50, 40) }, { mise = 5000, disponible = 5000 }))
   assert(ids(o) == "1:20", "20 % de 5000 = 1000, à 50 : 20 ; " .. ids(o))
   assert(refus[2] == "gain trop petit" and refus[3] == "afflux", tostring(refus[2]) .. " " .. tostring(refus[3]))
+  -- 30 po au plus par objet, tous lots ouverts compris, au coût de ce qui reste (26/12) ; un lot vendu ne compte plus.
+  local CHER = { [1] = ligne({ pm = 10000, rv = 20000 }) }
+  local function tenus(...) local t = {}
+    for i, reste in ipairs({ ... }) do t[i] = { id = 1, seance = i, reste = reste, achete = 20, cout = 200000, depots = 0, ventes = 0 } end return t end
+  local function plaf(l) return O.calculer(entree(CHER, { [1] = paliers(10000, 40) }, { mise = 1e7, disponible = 1e7, lots = l })) end
+  assert(ids(plaf({})) == "1:30", "30 po ; " .. ids(plaf({})))
+  assert(ids(plaf(tenus(20, 5, 0))) == "1:5", "25 po déjà tenus en deux lots, le troisième vendu ; " .. ids(plaf(tenus(20, 5, 0))))
+  o, refus = plaf(tenus(20, 10))
+  assert(#o == 0 and refus[1] == "plafond par objet", tostring(refus[1]))
   -- Classement par priorité : la marge, pénalisée par le stock au-dessus de l'habituel.
   o = O.calculer(entree({ [1] = ligne(), [2] = ligne({ rv = 400 }), [3] = ligne({ rv = 400, q7 = 10 }) },
     { [1] = paliers(50, 40), [2] = paliers(50, 40), [3] = { min = 50, qty = 40, tiers = { { price = 50, qty = 40 } } } }))
