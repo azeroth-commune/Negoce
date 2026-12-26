@@ -1301,13 +1301,13 @@ local COLS_VENDRE = {
         or bas(o) >= (o.paye or 0) and "ffd100" or "ff6060"
       return ("|cff%s%s%d %%|r"):format(c, v >= 0 and "+" or "", math.floor(v * 100 + 0.5))
     end,
-    tip = "Le moins cher par rapport à la revente (prix payé + marge). Vert : au-dessus, vendre. Jaune : entre le prix payé et la revente, la marge n'y est pas : attendre. Rouge : sous le prix payé, une perte. Gris : au-dessus du plafond (hors marché), pose au plafond." },
+    tip = "Le moins cher par rapport à la revente (prix payé + marge). Vert : au-dessus, vendre. Ambre : entre le prix payé et la revente, la marge n'y est pas : attendre. Rouge : sous le prix payé, une perte. Gris : au-dessus du plafond (hors marché), pose au plafond." },
   { key = "marge", title = "Marge", w = 54, align = "RIGHT", get = marge, fmt = function(v, o) return o.paye and lib.ArgentSigne(v) or "" end,
     tip = "Ce que gagne ou perd le reste du lot s'il part au moins cher du moment : prix moins la part de l'HV (5 %), moins le prix payé. Vert : gain ; rouge : perte. Le lot entier, ventes faites et dépôts compris : dans la bulle." },
-  { key = "offre", title = "Offre", w = 62, align = "RIGHT", get = function(o) return ns.cleOffre(o.id) end,
+  { key = "offre", title = "Offre", w = 58, align = "RIGHT", get = function(o) return ns.cleOffre(o.id) end,
     fmt = function(_, o) return ns.jaugeOffre(o.id) end,
-    tip = "L'offre (quantité en vente) entre son étiage habituel, à gauche, et sa crue habituelle, à droite (Bourselourde, 7 jours). Barre blanche : maintenant ; gris clair : le relevé d'au moins 20 min avant ; gris : notre part. Près de l'étiage (vert) : poser, le prix est au plus haut. Près de la crue (rouge) : attendre l'étiage. < : sous l'étiage, le meilleur moment ; > : au-dessus de la crue. Sans étiage connu : la quantité hors les nôtres et son évolution. Chiffres dans la bulle ; ⟳ fait un relevé." },
-  { key = "age", title = "Âge", w = 36, align = "RIGHT", get = function(o) return o.t0 and time() - o.t0 end,
+    tip = "L'offre (quantité en vente) entre son étiage habituel, à gauche, et sa crue habituelle, à droite (Bourselourde, 7 jours). Barre prune : maintenant ; taupe : le relevé d'au moins 20 min avant ; taupe clair : notre part. Près de l'étiage (vert) : poser, le prix est au plus haut. Près de la crue (rouge) : attendre l'étiage. < : sous l'étiage, le meilleur moment ; > : au-dessus de la crue. Sans étiage connu : la quantité hors les nôtres et son évolution. Chiffres dans la bulle ; ⟳ fait un relevé." },
+  { key = "age", title = "Âge", w = 32, align = "RIGHT", get = function(o) return o.t0 and time() - o.t0 end,
     fmt = function(_, o) return o.t0 and age(o.t0) or "" end, tip = "Depuis le premier achat (pas de coupe au creux avant 72 h)." },
   { key = "bouton", title = "", w = 104, button = function(o) return (etatLot(o)) end,
     click = function(o) if select(2, etatLot(o)) then poser(o) end end },

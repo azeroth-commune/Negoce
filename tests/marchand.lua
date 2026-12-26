@@ -692,11 +692,11 @@ test("onglet Annonces (#173) : recherches à l'ouverture, devant nous en jauge d
         ecouler(16 * 60)
         FireEvent("BAG_UPDATE_DELAYED")
         devant = ligne(A).cells[4]:GetText()
-        assertTrue(devant:find(":107:107:107|t", 1, true) ~= nil and devant:find("|cff9d9d9d", 1, true) ~= nil, "grisée : " .. devant)
+        assertTrue(devant:find(":155:138:131|t", 1, true) ~= nil and devant:find("|cff9d9d9d", 1, true) ~= nil, "grisée : " .. devant)
         assertEquals("16 min", ligne(A).cells[5]:GetText())
         -- l'attente plus longue que le temps restant : rouge
         reponseMarchandise(A, { { 110, 30 }, { 120, 6, true } })
-        assertTrue(ligne(A).cells[4]:GetText():find(":176:48:48|t", 1, true) ~= nil, "15 h d'attente pour 5 h : rouge")
+        assertTrue(ligne(A).cells[4]:GetText():find(":194:83:76|t", 1, true) ~= nil, "15 h d'attente pour 5 h : rouge")
     end)
     finir()
     assertEquals("", ok and "" or tostring(err))
