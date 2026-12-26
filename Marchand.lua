@@ -532,10 +532,10 @@ function ns.cleOffre(id)
   if e then return position(e, der.q) end
   return ref and ref.q > 0 and der.q / ref.q - 1 or 0
 end
--- La jauge, en texte (une case de tableau n'a que du texte, d'où les blocs en texture en ligne) : 12 blocs de l'étiage (gauche) à la crue (droite), fond
--- vert / jaune / rouge sombre, notre part en gris, le relevé de référence en gris clair, le moment en blanc ; « < » vert
+-- La jauge, en texte (une case de tableau n'a que du texte, d'où les blocs en texture en ligne) : 12 blocs de l'étiage (gauche) à la crue (droite), olive,
+-- ambre puis brique, pâles ; notre part en taupe clair, le relevé de référence en taupe, le moment en prune ; « < » vert
 -- sous l'étiage, « > » rouge au-dessus de la crue. Sans étiage : la quantité hors les nôtres et son évolution.
-local BARRES, FONDS = 12, { "2f6b2f", "2f6b2f", "2f6b2f", "2f6b2f", "6b6b2f", "6b6b2f", "6b6b2f", "6b6b2f", "6b2f2f", "6b2f2f", "6b2f2f", "6b2f2f" }
+local BARRES, FONDS = 12, { "c6cd9a", "c6cd9a", "c6cd9a", "c6cd9a", "e6c894", "e6c894", "e6c894", "e6c894", "e0aaa5", "e0aaa5", "e0aaa5", "e0aaa5" }
 -- Un bloc plein teinté (texture en ligne : |T chemin:haut:large:x:y:tw:th:g:d:h:b:R:V:B|t), plus haut pour les traits.
 local function bloc(c, trait)
   return ("|TInterface\\Buttons\\WHITE8x8:%d:4:0:0:8:8:0:8:0:8:%d:%d:%d|t"):format(trait and 14 or 9,
@@ -557,12 +557,17 @@ function ns.jaugeOffre(id)
   local ici, avant, nous = barre(p), ref and barre(position(e, ref.q)), barre(position(e, der.q - (der.m or 0)))
   local t = { p < 0 and "|cff40ff40<|r" or " " }
   for k = 1, BARRES do
-    local c = k == ici and "ffffff" or k == avant and "b0b0b0" or (k > nous and k < ici) and "808080" or FONDS[k]
+    local c = k == ici and "432d42" or k == avant and "8f7f79" or (k > nous and k < ici) and "b9aca6" or FONDS[k]
     t[#t + 1] = bloc(c, k == ici or k == avant)
   end
   t[#t + 1] = p > 1 and "|cffff6060>|r" or " "
   return table.concat(t)
 end
+-- Les encres du graphique : sur le papier de la fenêtre du détail (o.papier), sur le fond sombre d'une bulle du jeu.
+local PAPIER = { bas = { lib.Couleur("vert") }, milieu = { 0.87, 0.70, 0.32 }, haut = { lib.Couleur("rouge") }, ici = { lib.Couleur("prune") },
+  heure = { lib.Couleur("taupe") }, prix = { lib.Couleur("ardoise") }, etiage = { lib.Couleur("olive") }, crue = { lib.Couleur("brique") } }
+local NUIT = { bas = { 0.25, 0.78, 0.25 }, milieu = { 0.82, 0.75, 0.24 }, haut = { 0.86, 0.27, 0.27 }, ici = { 1, 1, 1 },
+  heure = { 0.7, 0.7, 0.7 }, prix = { 1, 0.85, 0.3 }, etiage = { 0.25, 0.78, 0.25 }, crue = { 0.86, 0.27, 0.27 } }
 -- Le graphique de l'offre (#111) dans un cadre : une barre par heure (couleur : position entre étiage et crue), le prix le
 -- plus bas en points (o.prix), l'heure sous une barre sur `o.pas`, l'étiage et la crue en traits (o.traits). Hauteur des
 -- barres : o.echelle = "quantite" (la plus grande offre vue = plein) ou, par défaut, la position (0 à l'étiage, plein à la crue).
@@ -584,6 +589,7 @@ end
 local function cacherDes(t, n) for k = n + 1, #(t or {}) do t[k]:Hide() end end
 function ns.grapheOffre(cadre, e, cb, o)
   local L, H, n = o.L, o.H, #cb.q
+  local E = o.papier and PAPIER or NUIT
   local haut = 1
   for _, q in ipairs(cb.q) do haut = math.max(haut, q) end
   haut = math.max(haut, e.c) * 1.05
@@ -592,21 +598,21 @@ function ns.grapheOffre(cadre, e, cb, o)
     local b, x = texture(cadre, "barres", k), math.max(0, math.min(1, position(e, q)))
     b:SetPoint("BOTTOMLEFT", (k - 1) * L, 0)
     b:SetSize(L - 1, 2 + math.floor(y(q) * (H - 2) + 0.5))
-    if x <= 1 / 3 then b:SetColorTexture(0.25, 0.78, 0.25) elseif x >= 2 / 3 then b:SetColorTexture(0.86, 0.27, 0.27)
-    else b:SetColorTexture(0.82, 0.75, 0.24) end
+    b:SetColorTexture(unpack(x <= 1 / 3 and E.bas or x >= 2 / 3 and E.haut or E.milieu))
   end
   cacherDes(cadre.barres, n)
-  -- Maintenant : un trait blanc à l'heure réelle (le dernier relevé de Bourselourde a jusqu'à une heure de retard), et la
-  -- barre blanche de l'offre relevée en jeu dans l'heure, s'il y en a une.
+  -- Maintenant : un trait à l'heure réelle (le dernier relevé de Bourselourde a jusqu'à une heure de retard), et la barre de
+  -- l'offre relevée en jeu dans l'heure, s'il y en a une ; blancs dans une bulle, prune sur le papier.
   local xm = (n + math.max(0, math.min(2, (time() - cb.t) / 3600)) - 0.5) * L
   local m = texture(cadre, "maintenant", 1, "OVERLAY")
-  m:SetColorTexture(1, 1, 1, 0.7)
+  m:SetColorTexture(unpack(E.ici))
+  m:SetAlpha(0.7)
   m:SetSize(1, H + 4)
   m:SetPoint("BOTTOM", cadre, "BOTTOMLEFT", xm, 0)
   local der = o.id and ns.offre(o.id)
   local bm = texture(cadre, "maintenant", 2)
   if der and time() - der.t < 3600 then
-    bm:SetColorTexture(1, 1, 1)
+    bm:SetColorTexture(unpack(E.ici))
     bm:SetSize(L - 1, 2 + math.floor(math.min(1, y(der.q)) * (H - 2) + 0.5))
     bm:SetPoint("BOTTOM", cadre, "BOTTOMLEFT", xm, 0)
   else bm:Hide() end
@@ -618,7 +624,7 @@ function ns.grapheOffre(cadre, e, cb, o)
       t:ClearAllPoints()
       t:SetPoint("TOP", cadre, "BOTTOMLEFT", (k - 0.5) * L, -1)
       t:SetText(date("%Hh", cb.t - (n - k) * 3600))
-      t:SetTextColor(0.7, 0.7, 0.7)
+      t:SetTextColor(unpack(E.heure))
     end
     if o.prix then -- le détail : l'heure de maintenant sous son trait
       nt = nt + 1
@@ -626,7 +632,7 @@ function ns.grapheOffre(cadre, e, cb, o)
       t:ClearAllPoints()
       t:SetPoint("TOP", cadre, "BOTTOMLEFT", xm, -14)
       t:SetText(date("maintenant %Hh%M"))
-      t:SetTextColor(1, 1, 1)
+      t:SetTextColor(unpack(E.ici))
     end
   end
   local np = 0
@@ -637,7 +643,7 @@ function ns.grapheOffre(cadre, e, cb, o)
       if v > 0 then
         np = np + 1
         local d = texture(cadre, "points", np, "OVERLAY")
-        d:SetColorTexture(1, 0.85, 0.3)
+        d:SetColorTexture(unpack(E.prix))
         d:SetSize(4, 4)
         d:SetPoint("CENTER", cadre, "BOTTOMLEFT", (k - 0.5) * L, (pmax > pmin and (v - pmin) / (pmax - pmin) or 0.5) * (H - 6) + 3)
       end
@@ -645,30 +651,31 @@ function ns.grapheOffre(cadre, e, cb, o)
     if pmin then
       for _, v in ipairs({ { pmax, H - 10 }, { pmin, 0 } }) do
         nt = nt + 1
-        local t = etiquette(cadre, nt, "GameFontHighlightSmall")
+        local t = etiquette(cadre, nt, o.police or "GameFontHighlightSmall")
         t:ClearAllPoints()
         t:SetPoint("BOTTOMLEFT", cadre, "BOTTOMLEFT", (n + 2) * L + 4, v[2])
         t:SetText(lib.ArgentCourt(v[1]))
-        t:SetTextColor(1, 0.85, 0.3)
+        t:SetTextColor(unpack(E.prix))
       end
     end
   end
   cacherDes(cadre.points, np)
   local nl = 0
   if o.traits and o.echelle == "quantite" then
-    for _, v in ipairs({ { e.e, "étiage %d", 0.25, 0.78, 0.25 }, { e.c, "crue %d", 0.86, 0.27, 0.27 } }) do
+    for _, v in ipairs({ { e.e, "étiage %d", E.etiage }, { e.c, "crue %d", E.crue } }) do
       nl = nl + 1
       local h = v[1] / haut * (H - 2)
       local l = texture(cadre, "traits", nl, "OVERLAY")
-      l:SetColorTexture(v[3], v[4], v[5], 0.8)
+      l:SetColorTexture(unpack(v[3]))
+      l:SetAlpha(0.8)
       l:SetSize(n * L, 1)
       l:SetPoint("BOTTOMLEFT", 0, h)
       nt = nt + 1
-      local t = etiquette(cadre, nt, "GameFontHighlightSmall")
+      local t = etiquette(cadre, nt, o.police or "GameFontHighlightSmall")
       t:ClearAllPoints()
       t:SetPoint("RIGHT", cadre, "BOTTOMLEFT", -4, h)
       t:SetText(v[2]:format(v[1]))
-      t:SetTextColor(v[3], v[4], v[5])
+      t:SetTextColor(unpack(v[3]))
     end
   end
   cacherDes(cadre.traits, nl)
@@ -712,19 +719,19 @@ function ns.detailOffre(id)
     return print(("Négoce : pas de courbe de l'offre pour %s (absent du barème, ou moins de deux relevés en 24 h)."):format(ns.nomObjet(id)))
   end
   if not detail then
-    detail = lib.Fenetre("NegoceOffreFrame", "Offre", 560, 264, { redimensionnable = false })
+    detail = lib.Fenetre("NegoceOffreFrame", "Offre", 560, 286, { redimensionnable = false })
     detail.graphe = CreateFrame("Frame", nil, detail)
-    detail.graphe:SetPoint("TOPLEFT", 84, -64)
+    detail.graphe:SetPoint("TOPLEFT", 84, -78)
     detail.graphe:SetSize(24 * 16, 130)
-    detail.texte = detail:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    detail.texte:SetPoint("TOPLEFT", 16, -30)
+    detail.texte = lib.Texte(detail, "CarnetPetit")
+    detail.texte:SetPoint("TOPLEFT", 16, -44)
     detail.texte:SetPoint("RIGHT", -16, 0)
     detail.texte:SetJustifyH("LEFT")
-    detail.legende = detail:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    detail.legende = lib.Texte(detail, "CarnetMentionPetite")
     detail.legende:SetPoint("BOTTOMLEFT", 16, 12)
     detail.legende:SetPoint("RIGHT", -16, 0)
     detail.legende:SetJustifyH("LEFT")
-    detail.legende:SetText("Barres : l'offre (vert près de l'étiage, rouge près de la crue). Points jaunes : le prix le plus bas. À droite, la dernière heure.")
+    detail.legende:SetText("Barres : l'offre (vert près de l'étiage, rouge près de la crue). Points bleus : le prix le plus bas. À droite, la dernière heure.")
   end
   detail:SetTitle(ns.nomObjet(id))
   local der = ns.offre(id)
@@ -733,7 +740,7 @@ function ns.detailOffre(id)
       or ("pas encore d'étiage habituel ; sur ces heures, de %d à %d"):format(e.e, e.c), der and (" ; maintenant %d en vente"):format(der.q) or ""))
   local L = math.floor(24 * 16 / #cb.q)
   detail.graphe:SetSize((#cb.q + 2) * L, 130)
-  ns.grapheOffre(detail.graphe, e, cb, { L = L, H = 130, pas = 3, prix = true, traits = true, echelle = "quantite", police = "GameFontHighlightSmall", id = id })
+  ns.grapheOffre(detail.graphe, e, cb, { L = L, H = 130, pas = 3, prix = true, traits = true, echelle = "quantite", police = "CarnetPetit", papier = true, id = id })
   detail:ClearAllPoints()
   if f and f:IsShown() then detail:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -36) else detail:SetPoint("CENTER") end
   detail:Show()
@@ -1120,24 +1127,23 @@ local function nouvelleLigne()
   l.objet:SetScript("OnEnter", bulleObjet)
   l.objet:SetScript("OnLeave", function() GameTooltip:Hide() end)
   l.objet:SetHighlightTexture("Interface\\Buttons\\WHITE8x8")
-  l.objet:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.08)
-  l.icone = l.objet:CreateTexture(nil, "ARTWORK")
-  l.icone:SetSize(HAUT - 4, HAUT - 4)
+  l.objet:GetHighlightTexture():SetVertexColor(lib.Couleur("rose", 0.3))
+  l.icone = lib.Icone(l.objet, HAUT - 4)
   l.icone:SetPoint("LEFT", 2, 0)
-  l.nom = l.objet:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  l.nom = lib.Texte(l.objet, "CarnetPetit")
   l.nom:SetPoint("LEFT", l.icone, "RIGHT", 4, 0)
   l.nom:SetPoint("RIGHT", -2, 0)
   l.nom:SetJustifyH("LEFT")
   l.nom:SetWordWrap(false)
-  l.qte = l:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  l.qte = lib.Texte(l, "CarnetPetit")
   l.qte:SetPoint("LEFT", L_OBJET, 0, 0)
   l.qte:SetWidth(L_QTE)
   l.qte:SetJustifyH("RIGHT")
-  l.prix = l:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  l.prix = lib.Texte(l, "CarnetPetit")
   l.prix:SetPoint("LEFT", L_OBJET + L_QTE, 0, 0)
   l.prix:SetWidth(L_PRIX)
   l.prix:SetJustifyH("RIGHT")
-  l.bouton = CreateFrame("Button", nil, l, "UIPanelButtonTemplate")
+  l.bouton = lib.Bouton(l)
   l.bouton:SetSize(L_BOUTON, HAUT - 2)
   l.bouton:SetPoint("LEFT", L_OBJET + L_QTE + L_PRIX + 8, 0)
   l.bouton:SetScript("OnClick", function(self) acheter(self:GetParent().ordre) end)
@@ -1222,7 +1228,7 @@ function rafraichir()
     l:ClearAllPoints()
     l:SetPoint("TOPLEFT", 0, -(k - 1 + (k > nOrdres and saut or 0)) * HAUT)
     l:SetPoint("RIGHT", f.contenu)
-    l.fond:SetColorTexture(1, 1, 1, k % 2 == 0 and 0.04 or 0)
+    l.fond:SetColorTexture(lib.Couleur("carte", k % 2 == 0 and 0 or 0.9))
     l.icone:SetTexture(C_Item.GetItemIconByID(o.id) or 134400)
     local pour = o.soi and o.ligne.pour ~= UnitGUID("player") and lib.Personnage(o.ligne.pour)
     l.nom:SetText(ns.nomObjet(o.id) .. (pour and (" |cff9d9d9d→ %s|r"):format(pour.nom or "?") or ""))
@@ -1232,7 +1238,7 @@ function rafraichir()
     local texte, d, suite = etatAchat(o)
     if o.reserve then texte, d = GRIS:format("en réserve"), nil end
     if o.soi then texte = etatSurveillance(o.ligne) end
-    l.nom:SetTextColor(o.reserve and 0.6 or 1, o.reserve and 0.6 or 1, o.reserve and 0.6 or 1)
+    l.nom:SetTextColor(lib.Couleur(o.reserve and "efface" or "encre"))
     l.bouton:SetText(texte)
     l.bouton:SetEnabled(d ~= nil and (not attente or suite))
     l:Show()
@@ -1292,7 +1298,7 @@ local COLS_VENDRE = {
     fmt = function(v) return v and lib.ArgentCourt(math.floor(v + 0.5)) or "" end, tip = "Prix d'achat à l'unité (vide hors lot)." },
   { key = "revente", title = "Revente", w = 62, align = "RIGHT", get = function(o) return o.revente end,
     fmt = function(v) return lib.ArgentCourt(v) end, tip = "La revente notée à l'achat : le plancher du lot. Hors lot : le plancher du conseil." },
-  { key = "bas", title = "Moins cher", w = 60, align = "RIGHT", get = bas,
+  { key = "bas", title = "Moins cher", w = 68, align = "RIGHT", get = bas,
     fmt = function(v) return v and lib.ArgentCourt(v) or "–" end, tip = "Le moins cher en vente à l'HV, relevé à l'ouverture." },
   { key = "ecart", title = "Écart", w = 46, align = "RIGHT",
     get = function(o) local b = bas(o) return b and (b / o.revente - 1) end,
@@ -1406,7 +1412,7 @@ StaticPopupDialogs.NEGOCE_SURVEILLANCE = {
   EditBoxOnEscapePressed = function(box) box:GetParent():Hide() end,
 }
 function menuSurveillance(l)
-  MenuUtil.CreateContextMenu(f, function(_, root)
+  lib.MenuContextuel(f, function(_, root)
     root:CreateTitle(ns.nomObjet(l.id))
     root:CreateButton(("Quantité (%d)..."):format(l.qte), function()
       StaticPopup_Show("NEGOCE_SURVEILLANCE", "Combien en veux-tu ?", nil, { l = l, champ = "qte" })
@@ -1442,7 +1448,7 @@ end
 --   Barème : l'âge du barème chargé (Negoce_Donnees, lu au /reload) ; plus d'une heure : Recharger le relit.
 -- Le voile, sur la fenêtre seule (pas l'HV du jeu) pendant la synchro : la progression devant, plus de clic derrière, et
 -- les recherches attendent (pompe) ; à la fin, tout se rafraîchit.
-local ENTETE, BAREME_VIEUX = 26, 3600
+local ENTETE, BAREME_VIEUX = 32, 3600
 local function duree(sec)
   sec = math.max(0, math.floor(sec))
   return sec < 3600 and math.floor(sec / 60) .. " min" or math.floor(sec / 3600) .. " h"
@@ -1499,9 +1505,9 @@ local function jaugeAttente(a)
   if a.attente then
     local reste = math.max(1, (a.terme or 0) - time()) / 3600
     local tient, plein = a.attente <= reste, math.min(BARRES, math.ceil(a.attente / reste * BARRES))
-    local c = a.age > VIEILLE and "6b6b6b" or tient and "2f9b2f" or "b03030"
+    local c = a.age > VIEILLE and "9b8a83" or tient and "808c33" or "c2534c"
     local s = ""
-    for i = 1, BARRES do s = s .. bloc(i <= plein and c or "2a2a2a") end
+    for i = 1, BARRES do s = s .. bloc(i <= plein and c or "e6dfd6") end
     texte = s .. " " .. texte .. " · " .. duree(a.attente * 3600)
   end
   return a.age > VIEILLE and GRIS:format(texte) or texte
@@ -1615,7 +1621,7 @@ local function bulleEntete(self)
 end
 local function construireEntete()
   local function bouton(titre, aide)
-    local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    local b = lib.Bouton(f)
     b:SetSize(170, 22)
     b.titre, b.aide = titre, aide
     b:SetMotionScriptsWhileDisabled(true)
@@ -1625,7 +1631,7 @@ local function construireEntete()
   end
   f.boutonScan = bouton("Scan complet de l'HV",
     "Un toutes les 15 min, demandé seul à l'ouverture de l'HV : les cours du Négoce en viennent. Pendant sa synchro, la fenêtre attend. Lu : recharger l'interface l'écrit sur le disque.")
-  f.boutonScan:SetPoint("TOPLEFT", 14, -30)
+  f.boutonScan:SetPoint("TOPLEFT", 14, -42)
   f.boutonScan:SetScript("OnClick", function(b)
     if b.action == "reload" then return ReloadUI() end
     if b.action == "scan" and lib.ScannerHV then lib.ScannerHV(); majEntete() end
@@ -1635,19 +1641,20 @@ local function construireEntete()
   f.boutonBareme:SetScript("OnClick", function(b) if b.action == "reload" then ReloadUI() end end)
   -- le voile : sous l'en-tête, sur les vues et les onglets du bas ; il prend les clics
   local v = CreateFrame("Frame", nil, f)
-  v:SetPoint("TOPLEFT", 4, -(ENTETE + 30))
+  v:SetPoint("TOPLEFT", 4, -(ENTETE + 36))
   v:SetPoint("BOTTOMRIGHT", -4, 4)
   v:SetFrameLevel(f:GetFrameLevel() + 50)
   v:EnableMouse(true)
   v.fond = v:CreateTexture(nil, "BACKGROUND")
   v.fond:SetAllPoints()
-  v.fond:SetColorTexture(0, 0, 0, 0.8)
-  v.titre = v:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  v.fond:SetColorTexture(lib.Couleur("papier", 0.9))
+  v.titre = lib.Texte(v, "CarnetTitre")
   v.titre:SetPoint("CENTER", 0, 14)
   v.titre:SetText("Synchronisation de l'HV")
-  v.detail = v:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  lib.Surligner(v.titre, "ambre_clair")
+  v.detail = lib.Texte(v, "CarnetTexte")
   v.detail:SetPoint("TOP", v.titre, "BOTTOM", 0, -8)
-  v.note = v:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  v.note = lib.Texte(v, "CarnetMentionPetite")
   v.note:SetPoint("TOP", v.detail, "BOTTOM", 0, -6)
   v.note:SetText("Achats et ventes reprennent à la fin.")
   v:Hide()
@@ -1680,8 +1687,8 @@ local function construire()
     end })
   f:SetWidth(math.max(f:GetWidth(), largeur + 50))
   -- ⟳ : relève à nouveau le moins cher de chaque ligne (une recherche par objet, pas le scan de l'HV).
-  f.relever = CreateFrame("Button", nil, f.vueVendre, "RefreshButtonTemplate")
-  f.relever:SetPoint("BOTTOMRIGHT", -26, 8)
+  f.relever = lib.BoutonSigne(f.vueVendre, "tourner", 18)
+  f.relever:SetPoint("BOTTOMRIGHT", -28, 12)
   f.relever:SetScript("OnClick", function()
     rechercher(LISTE, true) -- tous les prix d'un coup, puis le détail objet par objet
     for _, o in ipairs(aVendre()) do
@@ -1697,7 +1704,7 @@ local function construire()
     GameTooltip:Show()
   end)
   f.relever:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  f.vendreVide = f.vueVendre:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  f.vendreVide = lib.Texte(f.vueVendre, "CarnetMention")
   f.vendreVide:SetPoint("TOPLEFT", 18, -66)
   f.vendreVide:SetPoint("RIGHT", -30, 0)
   f.vendreVide:SetJustifyH("LEFT")
@@ -1707,17 +1714,17 @@ local function construire()
     tooltip = function(a, tip) if a.id then tip:SetItemByID(a.id) end; if not a.vendu then rechercher(a.id, true) end end,
     onClick = function(a) if a.id then HandleModifiedItemClick(lienObjet(a.id)) end end })
   f:SetWidth(math.max(f:GetWidth(), largeur + 50))
-  f.annoncesVide = f.vueAnnonces:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  f.annoncesVide = lib.Texte(f.vueAnnonces, "CarnetMention")
   f.annoncesVide:SetPoint("TOPLEFT", 18, -66)
   f.annoncesVide:SetPoint("RIGHT", -30, 0)
   f.annoncesVide:SetJustifyH("LEFT")
   f.annoncesVide:SetText("Aucune annonce en cours (relevé de l'onglet Ventes de l'HV).")
-  f.enVente = f.vueAnnonces:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  f.enVente = lib.Texte(f.vueAnnonces, "CarnetEtiquette")
   f.enVente:SetPoint("BOTTOMLEFT", 18, 38)
   f.enVente:SetPoint("RIGHT", -30, 0)
   f.enVente:SetJustifyH("LEFT")
   local function entete(texte, x, w, align)
-    local t = f.vueAcheter:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local t = lib.Texte(f.vueAcheter, "CarnetEtiquette")
     t:SetPoint("TOPLEFT", 14 + x, -36)
     t:SetWidth(w)
     t:SetJustifyH(align or "LEFT")
@@ -1727,7 +1734,7 @@ local function construire()
   entete("Objet", 4, L_OBJET)
   entete("Qté", L_OBJET, L_QTE, "RIGHT")
   entete("Prix", L_OBJET + L_QTE, L_PRIX, "RIGHT")
-  f.defile = CreateFrame("ScrollFrame", nil, f.vueAcheter, "UIPanelScrollFrameTemplate")
+  f.defile = lib.Defilement(f.vueAcheter)
   f.defile:SetPoint("TOPLEFT", 14, -54)
   f.defile:SetPoint("BOTTOMRIGHT", -30, 56)
   f.contenu = CreateFrame("Frame", nil, f.defile)
@@ -1735,32 +1742,23 @@ local function construire()
   f.defile:SetScrollChild(f.contenu)
   f.defile:SetScript("OnSizeChanged", function(_, w) f.contenu:SetWidth(w) end)
   f.lignes = {}
-  f.vide = f.vueAcheter:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  f.vide = lib.Texte(f.vueAcheter, "CarnetMention")
   f.vide:SetPoint("TOPLEFT", f.defile, 4, -8)
   f.vide:SetPoint("RIGHT", f.defile)
   f.vide:SetJustifyH("LEFT")
   f.vide:SetText("Pas d'ordre : rien sous le prix max du barème en ce moment.")
-  f.intertitre = f.contenu:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  f.intertitre = lib.Texte(f.contenu, "CarnetSousTitre")
   f.intertitre:SetText("Pour soi (Surveillance)")
-  f.survVide = f.contenu:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  f.survVide = lib.Texte(f.contenu, "CarnetMention")
   f.survVide:SetJustifyH("LEFT")
   f.survVide:SetText("Rien de surveillé : Alt + clic sur un objet (sacs, lien du chat, HV) pour l'ajouter.")
   -- Les achats pour soi à envoyer à un autre perso (Courrier.lua, Negoce#88), sous la liste.
-  f.survEnvoi = f.vueAcheter:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  f.survEnvoi = lib.Texte(f.vueAcheter, "CarnetEtiquette")
   f.survEnvoi:SetPoint("BOTTOMLEFT", 18, 38)
   f.survEnvoi:SetPoint("RIGHT", -30, 0)
   f.survEnvoi:SetJustifyH("LEFT")
-  f.Tabs = {}
-  for i, texte in ipairs({ "Acheter", "Vendre", "Annonces", "Bilan" }) do
-    local t = CreateFrame("Button", nil, f, "PanelTabButtonTemplate")
-    t:SetID(i)
-    t:SetText(texte)
-    t:SetScript("OnClick", function() onglet(i); rafraichir() end)
-    if i == 1 then t:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, 2) else t:SetPoint("TOPLEFT", f.Tabs[i - 1], "TOPRIGHT", 3, 0) end
-    f.Tabs[i] = t
-  end
-  PanelTemplates_SetNumTabs(f, 4)
-  f.compte = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  lib.Onglets(f, { "Acheter", "Vendre", "Annonces", "Bilan" }, function(i) onglet(i); rafraichir() end)
+  f.compte = lib.Texte(f, "CarnetEtiquette")
   f.compte:SetPoint("LEFT", f, "BOTTOMLEFT", 12, 21)
   f.compte:SetPoint("RIGHT", -50, 0)
   f.compte:SetJustifyH("LEFT")
