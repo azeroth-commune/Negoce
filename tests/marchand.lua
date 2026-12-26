@@ -731,6 +731,13 @@ test("onglet Annonces (#174) : chance à l'échéance triée croissante, garder 
         assertEquals(nil, annule, "garder : le clic ne fait rien")
         r[1].cells[8]:Click()
         assertEquals(501, annule, "Annuler : CancelAuction de l'annonce")
+        -- une annonce jamais vue à la pose (dépôt 0 au Journal) : le dépôt est recalculé, trop lourd ici → garder
+        bouchon(AzerothCommune, "Depot", function() return 1000 end)
+        NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time(), who = moi, kind = "mise_hv", id = A, qty = 6, money = 0, unit = 120, annonce = 501, deposit = 0 }
+        FireEvent("BAG_UPDATE_DELAYED")
+        for _, x in ipairs(f.annonces.rows) do
+            if x:IsShown() then assertEquals("|cff9d9d9dgarder|r", x.cells[8]:GetText()) end
+        end
         -- un vieux Negoce_Donnees (sans moments) : ni chance ni conseil
         NegoceDonnees.bareme.regle = {}
         FireEvent("BAG_UPDATE_DELAYED")

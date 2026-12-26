@@ -1445,7 +1445,7 @@ end
 -- ponytail: le Journal parcouru en entier à chaque rafraîchissement de l'onglet (5 000 opérations au plus).
 -- La chance de vente et le conseil (#174, Conseils.chance et Conseils.annonce) : la chance de la dernière unité à
 -- l'échéance, à notre prix ; et s'il vaut mieux annuler pour reposer au prix du mode marchand (plancher du lot de l'objet, sinon
--- le marchand). Le dépôt perdu : celui du Journal pour le reste, sinon recalculé. Sans mu au barème ni moments à la règle : rien.
+-- le marchand). Le dépôt perdu : celui du Journal pour le reste, sinon (0 : une annonce jamais vue à la pose) recalculé. Sans mu au barème ni moments à la règle : rien.
 local HEURES = { 2, 8, 24 }
 local function chanceEtConseil(l, a, mise, m, lotDe)
   local b, regle = bareme()
@@ -1457,7 +1457,7 @@ local function chanceEtConseil(l, a, mise, m, lotDe)
   for _, x in ipairs(m.annonces) do if x.q > (x.miens or (x.aMoi and x.q) or 0) then autre = x.prix; break end end
   l.conseil = ns.Conseils.annonce{ depassee = l.depassee, marche = autre, niveau = bo.n72, q = a.q,
     prix = ns.prixPose(a.id, o and o.plancher or bo.sell or 1, autre and (m.marchandise and autre or autre - 1), o and o.revente, o and o.plafond),
-    depot = mise.deposit and mise.deposit * a.q / math.max(1, mise.qty or a.q) or lib.Depot(a.id, a.q, HEURES[mise.duration] or 24) or 0 }
+    depot = (mise.deposit or 0) > 0 and mise.deposit * a.q / math.max(1, mise.qty or a.q) or lib.Depot(a.id, a.q, HEURES[mise.duration] or 24) or 0 }
 end
 function annonces()
   local vu, mises, t = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")], {}, {}

@@ -199,7 +199,7 @@ function Conseils.attente(devant, d)
 end
 
 -- La chance de vente (glossaire), la formule de Bourselourde (macros/chance.sql : changer les deux ensemble) :
---   chance = 1 / (1 + a · r^b · max(1, prix / niveau)^c),   r = k / (mu · f)
+--   chance = 1 / (1 + a · r^b · x^c),   r = k / (mu · f),   x = prix / niveau, entre 1 et e
 -- k : les unités à vendre jusqu'à la nôtre (devant + quantité pour la dernière) ; mu · f : ce que le marché achètera d'ici là
 -- (mu du barème, par heure ; f : les heures à venir, chacune pesée par le facteur du Moment, tranches de 4 h, moments[1..6]) ;
 -- niveau : le prix habituel, n72 du barème. Ceux qui passeront devant nous sont dans a, b, c, ajustés sur ce qui est vraiment
@@ -209,7 +209,7 @@ local MARCHANDISE, UNITE = { a = 1.9, b = 0.69, c = 3.2 }, { a = 3.2, b = 0.76, 
 function Conseils.p(k, mu, f, rel, marchandise)
   if not (mu * f > 0) then return 0 end
   local x = marchandise and MARCHANDISE or UNITE
-  return 1 / (1 + x.a * (k / (mu * f)) ^ x.b * math.max(1, rel or 1) ^ x.c)
+  return 1 / (1 + x.a * (k / (mu * f)) ^ x.b * math.min(math.exp(1), math.max(1, rel or 1)) ^ x.c)
 end
 -- La chance que k unités soient parties d'ici `reste` heures, 48 au plus. b : la ligne du barème (sans mu : nil, un vieux barème).
 function Conseils.chance(k, b, moments, t0, reste, prix, marchandise)
@@ -223,7 +223,7 @@ end
 -- Le conseil d'une annonce (Negoce#174, revu le 26/12) : « annuler » (pour reposer au prix du mode marchand) seulement quand
 -- elle est dépassée, que le marché est très cher en ce moment (le moins cher des autres à TRES_CHER fois le niveau ou plus : il
 -- va redescendre), que notre prix de pose s'y aligne, et que le dépôt perdu pèse moins de DEPOT de la valeur au niveau.
--- Sinon « garder » : ce qui ne part pas revient et se repose, annuler ne fait gagner que quelques heures. Rejoué sur 25 jours
+-- Sinon « garder » : ce qui ne part pas revient et se repose, annuler ne fait gagner que quelques heures. Rejoué sur 24 jours
 -- (etude-chance), en % de la valeur : annuler toute annonce dépassée fait perdre de 2 à 12, cette règle rapporte de 5 à 20.
 -- a = { depassee, marche (nil : personne d'autre ne vend), niveau (nil : pas au barème, on garde), prix, q, depot }.
 Conseils.TRES_CHER, Conseils.DEPOT = 1.25, 0.05

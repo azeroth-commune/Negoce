@@ -869,6 +869,9 @@ do
   local P = C.p
   assert(P(1, 100, 8, 1, true) > 0.98 and P(10, 0, 8, 1, true) == 0, "le débit couvre largement / rien ne se vend")
   assert(math.abs(P(80, 10, 8, 1, true) - 1 / 2.9) < 1e-9 and math.abs(P(80, 10, 8, 1, false) - 1 / 4.2) < 1e-9, "tout le débit pour nous : loin d'être sûr")
+  assert(math.abs(P(40, 10, 8, 2, true) - 1 / (1 + 1.9 * 0.5 ^ 0.69 * 2 ^ 3.2)) < 1e-9 and math.abs(P(40, 10, 8, 2, false) - 1 / (1 + 3.2 * 0.5 ^ 0.76 * 2 ^ 2.6)) < 1e-9,
+    "la moitié du débit pour nous, deux fois l'habitude : les constantes de Bourselourde")
+  assert(P(40, 10, 8, 5, true) == P(40, 10, 8, math.exp(1), true), "au-delà de 2,7 fois l'habitude, le prix ne compte plus davantage")
   assert(P(50, 10, 1, 1, true) < P(50, 10, 4, 1, true) and P(50, 10, 4, 1, true) < P(50, 10, 8, 1, true), "croissante dans le temps")
   assert(P(20, 10, 4, 1, true) > P(40, 10, 4, 1, true), "plus de monde devant : moins de chance")
   assert(P(20, 10, 4, 1.25, true) < P(20, 10, 4, 1, true) and P(20, 10, 4, 0.8, true) == P(20, 10, 4, 1, true)
