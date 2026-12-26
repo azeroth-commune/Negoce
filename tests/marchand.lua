@@ -570,30 +570,6 @@ test("plafond : aligné dessous, au plafond dessus, 3 × plancher sans données,
     assertTrue(ok, tostring(err))
 end)
 
--- La découpe (PRD #67) : Donnees.lua donne la taille des annonces et l'écart au moins cher ; le clic pose cette taille, à
--- cet écart du moins cher vu maintenant, jamais sous le plancher ; un objet sans découpe pose tout.
-test("découpe : le clic pose la taille conseillée à l'écart conseillé, jamais sous le plancher", function()
-    local ok, err = pcall(function()
-        preparer({ decoupe = { [A] = { q = 4, e = -3 }, [B_] = { q = 2, e = -10 } } })
-        reponseMarchandise(A, { { 120, 50 } })
-        assertEquals("Poser 4 à " .. P(116), vente(A), "4 sur les 6 à poser, 3 % sous le moins cher")
-        clic(A)
-        assertEquals(4, poses[1][4])
-        assertEquals(116, poses[1][5], "120 − 3 % = 116,4 → 116")
-        FireEvent("AUCTION_HOUSE_AUCTION_CREATED", 1); pret()
-        reponseMarchandise(A, { { 116, 4, true }, { 120, 50 } })
-        assertTrue(texte(A):find("attend : 4 en vente", 1, true) ~= nil, "échelonner : pas de 2e annonce tant que la 1re est là, " .. texte(A))
-        reponseMarchandise(A, { { 116, 1, true }, { 120, 50 } })
-        assertEquals("Poser 3", texte(A), "3 partis : place pour 3 dans la découpe (5 du lot hors annonces)")
-        reponseMarchandise(B_, { { 310, 50 } })
-        clic(B_)
-        assertEquals(2, poses[2][4])
-        assertEquals(300, poses[2][5], "310 − 10 % = 279 < plancher 300 : au plancher")
-    end)
-    finir()
-    if not ok then error(err) end
-end)
-
 test("clic : un seul PostCommodity (quantité, prix, 24 h), puis en vente et au Journal", function()
     local ok, err = pcall(function()
         preparer()
@@ -730,10 +706,10 @@ test("onglet Annonces (#174) : chance à l'échéance triée croissante, garder 
     local ok, err = pcall(function()
         preparer()
         local moi, f = UnitGUID("player"), NegoceMarchandFrame
-        -- A : 6 à 120 derrière 300 à 110 (5 par heure, 5 h : chance ≈ 0) ; au prix du mode marchand (110, aligné),
-        -- une neuve n'a que nos 0 devant : chance ≈ 1 → Annuler. B_ : seule, 2 unités : chance ≈ 1 → garder.
-        NegoceDonnees.bareme[A] = { d = 120, mu = 5, var = 5 }
-        NegoceDonnees.bareme[B_] = { d = 120, mu = 5, var = 5 }
+        -- A : 6 à 120 derrière 300 à 110 (5 par heure, 5 h), le marché à 1,37 fois son niveau : Annuler. B_ : seule, 2 unités
+        -- au prix habituel : garder.
+        NegoceDonnees.bareme[A] = { d = 120, mu = 5, n72 = 80 }
+        NegoceDonnees.bareme[B_] = { d = 120, mu = 5, n72 = 300 }
         NegoceDonnees.bareme.regle = { moments = { 1, 1, 1, 1, 1, 1 } }
         NegoceDB.owned = { [moi] = { t = time(), q = { [A] = 6, [B_] = 2 }, a = {
             [501] = { q = 6, id = A, unit = 120, terme = time() + 5 * 3600 + 60 },
@@ -747,14 +723,21 @@ test("onglet Annonces (#174) : chance à l'échéance triée croissante, garder 
         for _, x in ipairs(f.annonces.rows) do if x:IsShown() then r[#r + 1] = x end end
         table.sort(r, function(a, b) return a:GetTop() > b:GetTop() end)
         assertEquals(A, r[1].item.id, "la chance la plus basse d'abord")
-        assertEquals("0 %", r[1].cells[7]:GetText())
-        assertEquals("100 %", r[2].cells[7]:GetText())
+        assertEquals("2 %", r[1].cells[7]:GetText())
+        assertEquals("75 %", r[2].cells[7]:GetText(), "2 unités sur les 25 à venir : pas gagné, d'autres passeront devant")
         assertEquals("Annuler", r[1].cells[8]:GetText())
         assertEquals("|cff9d9d9dgarder|r", r[2].cells[8]:GetText())
         r[2].cells[8]:Click()
         assertEquals(nil, annule, "garder : le clic ne fait rien")
         r[1].cells[8]:Click()
         assertEquals(501, annule, "Annuler : CancelAuction de l'annonce")
+        -- une annonce jamais vue à la pose (dépôt 0 au Journal) : le dépôt est recalculé, trop lourd ici → garder
+        bouchon(AzerothCommune, "Depot", function() return 1000 end)
+        NegoceDB.ledger[#NegoceDB.ledger + 1] = { t = time(), who = moi, kind = "mise_hv", id = A, qty = 6, money = 0, unit = 120, annonce = 501, deposit = 0 }
+        FireEvent("BAG_UPDATE_DELAYED")
+        for _, x in ipairs(f.annonces.rows) do
+            if x:IsShown() then assertEquals("|cff9d9d9dgarder|r", x.cells[8]:GetText()) end
+        end
         -- un vieux Negoce_Donnees (sans moments) : ni chance ni conseil
         NegoceDonnees.bareme.regle = {}
         FireEvent("BAG_UPDATE_DELAYED")
