@@ -865,28 +865,40 @@ do
   assert(C.devant(rep, 100, 5, 20) == 3, "jamais moins que les moins chères")
   -- l'attente : 6 devant, 48 par jour = 2 par heure → 3 h ; sans débit : rien
   assert(C.attente(6, 48) == 3 and C.attente(6, nil) == nil and C.attente(6, 0) == nil)
-  -- La chance de vente (#174) : les cas de Bourselourde/check.py, chance()
+  -- La chance de vente (#174, formule du 26/12) : les cas de Bourselourde/check.py, chance()
   local P = C.p
-  assert(P(10, 100, 100, 0, 8, 8) > 0.99 and P(10, 0, 0, 0, 8, 8) < 0.01, "le débit couvre largement / rien ne se vend")
-  assert(P(50, 10, 20, 2, 1, 1) < P(50, 10, 20, 2, 4, 4) and P(50, 10, 20, 2, 4, 4) < P(50, 10, 20, 2, 8, 8), "croissante dans le temps")
-  assert(P(20, 10, 20, 2, 4, 4) > P(40, 10, 20, 2, 4, 4), "plus de monde devant : moins de chance")
-  -- à l'échéance : 5 par heure (var 5), Moment à 1 ; 24 h devant
-  local M1, b5, t0 = { 1, 1, 1, 1, 1, 1 }, { mu = 5, var = 5 }, 1700000000
-  assert(C.chance(0 + 3, b5, M1, t0, 24) > 0.99, "devant 0 : ≈ 1")
-  assert(C.chance(30 + 3, b5, M1, t0, 24) > C.chance(100 + 3, b5, M1, t0, 24), "plus de monde devant : moins de chance")
-  assert(C.chance(150 + 3, b5, M1, t0, 24) < 0.5 and C.chance(100 + 3, b5, M1, t0, 2) < C.chance(100 + 3, b5, M1, t0, 24), "plus loin : plus de chance")
-  assert(C.chance(3, b5, { 0, 0, 0, 0, 0, 0 }, t0, 24) < 0.01, "Moment à 0 : rien ne part")
+  assert(P(1, 100, 8, 1, true) > 0.98 and P(10, 0, 8, 1, true) == 0, "le débit couvre largement / rien ne se vend")
+  assert(math.abs(P(80, 10, 8, 1, true) - 1 / 2.9) < 1e-9 and math.abs(P(80, 10, 8, 1, false) - 1 / 4.2) < 1e-9, "tout le débit pour nous : loin d'être sûr")
+  assert(math.abs(P(40, 10, 8, 2, true) - 1 / (1 + 1.9 * 0.5 ^ 0.69 * 2 ^ 3.2)) < 1e-9 and math.abs(P(40, 10, 8, 2, false) - 1 / (1 + 3.2 * 0.5 ^ 0.76 * 2 ^ 2.6)) < 1e-9,
+    "la moitié du débit pour nous, deux fois l'habitude : les constantes de Bourselourde")
+  assert(P(40, 10, 8, 5, true) == P(40, 10, 8, math.exp(1), true), "au-delà de 2,7 fois l'habitude, le prix ne compte plus davantage")
+  assert(P(50, 10, 1, 1, true) < P(50, 10, 4, 1, true) and P(50, 10, 4, 1, true) < P(50, 10, 8, 1, true), "croissante dans le temps")
+  assert(P(20, 10, 4, 1, true) > P(40, 10, 4, 1, true), "plus de monde devant : moins de chance")
+  assert(P(20, 10, 4, 1.25, true) < P(20, 10, 4, 1, true) and P(20, 10, 4, 0.8, true) == P(20, 10, 4, 1, true)
+    and P(20, 10, 4, nil, true) == P(20, 10, 4, 1, true), "cher face à l'habitude : moins ; dessous ou sans habitude : pareil")
+  -- à l'échéance : 5 par heure, Moment à 1, habitude à 100
+  local M1, b5, t0 = { 1, 1, 1, 1, 1, 1 }, { mu = 5, n72 = 100 }, 1700000000
+  assert(math.abs(C.chance(3, b5, M1, t0, 24, 100, true) - P(3, 5, 24, 1, true)) < 1e-9, "24 h à 5 par heure")
+  assert(math.abs(C.chance(3, b5, M1, t0, 1.5, 100, true) - P(3, 5, 1.5, 1, true)) < 1e-9, "l'heure entamée compte pour ce qu'il en reste")
+  assert(C.chance(3, b5, M1, t0, 60, 100, true) == C.chance(3, b5, M1, t0, 48, 100, true), "48 h au plus")
+  assert(C.chance(103, b5, M1, t0, 2, 100, true) < C.chance(103, b5, M1, t0, 24, 100, true), "plus loin : plus de chance")
+  assert(math.abs(C.chance(3, b5, M1, t0, 24, 150, true) - P(3, 5, 24, 1.5, true)) < 1e-9, "notre prix face à l'habitude")
+  assert(C.chance(3, { mu = 5 }, M1, t0, 24, 150, true) == C.chance(3, b5, M1, t0, 24, 100, true), "sans habitude au barème : comme au prix habituel")
+  assert(C.chance(3, b5, { 0, 0, 0, 0, 0, 0 }, t0, 24, 100, true) == 0, "Moment à 0 : rien ne part")
   assert(C.chance(3, {}, M1, t0, 24) == nil and C.chance(3, b5, nil, t0, 24) == nil and C.chance(3, b5, M1, t0, -1) == nil, "sans mu, moments ou temps : rien")
-  -- Le conseil (#174) : 25 points de plus au moins, et le gain (Δ × reste × net) au-dessus du dépôt perdu
-  local A_ = C.annonce
-  assert(A_{ chance = 0.5, neuve = 0.75, q = 10, net = 100, depot = 50 } == "annuler", "25 points, 250 > 50")
-  assert(A_{ chance = 0.5, neuve = 0.7, q = 10, net = 100, depot = 0 } == "garder", "sous le seuil")
-  assert(A_{ chance = 0.2, neuve = 0.9, q = 1, net = 100, depot = 80 } == "garder", "70 de gain ne paie pas 80 de dépôt")
-  assert(A_{ chance = 0.2, neuve = 0.9, q = 2, net = 100, depot = 80 } == "annuler", "140 > 80")
-  assert(A_{ chance = 0.5, q = 1, net = 1 } == nil, "sans chance de la neuve : pas de conseil")
-  -- la baisse de prix comptée : 0,1 × 100 → 0,4 × 20 (8 < 10) : garder ; 0,1 × 100 → 0,9 × 60 : annuler
-  assert(A_{ chance = 0.1, neuve = 0.4, q = 1, net = 20, actuel = 100, depot = 0 } == "garder", "la neuve rapporte moins : garder")
-  assert(A_{ chance = 0.1, neuve = 0.9, q = 1, net = 60, actuel = 100, depot = 10 } == "annuler", "54 − 10 = 44 > 10")
+  -- Le conseil (#174, revu le 26/12) : annuler seulement une annonce dépassée sur un marché très cher, dépôt léger
+  local function an(t)
+    local a = { depassee = true, marche = 130, niveau = 100, prix = 130, q = 10, depot = 40 }
+    for k, v in pairs(t) do a[k] = v end
+    return C.annonce(a)
+  end
+  assert(an{} == "annuler", "dépassée, marché à 1,3 fois l'habitude, dépôt à 4 % de la valeur")
+  assert(an{ depassee = false } == "garder", "personne devant")
+  assert(an{ marche = 120, prix = 120 } == "garder", "cher, pas assez")
+  assert(an{ prix = 140 } == "garder", "notre plancher au-dessus du marché")
+  assert(an{ depot = 50 } == "garder", "le dépôt perdu pèse trop")
+  assert(C.annonce{ depassee = false, niveau = 100, prix = 100, q = 1, depot = 0 } == "garder", "personne d'autre ne vend")
+  assert(C.annonce{ depassee = true, marche = 130, prix = 130, q = 1, depot = 0 } == "garder", "habitude inconnue : dans le doute, garder")
   print("Négoce : conseils de vente OK")
 end
 

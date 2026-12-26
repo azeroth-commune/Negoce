@@ -856,16 +856,9 @@ local function etat(o)
   local st, S = C_AuctionHouse.GetItemCommodityStatus(loc), Enum.ItemCommodityStatus
   local marchandise = st == S.Commodity or (st ~= S.Item and m.marchandise)
   local aligne = m.bas and ((marchandise or m.aMoi) and m.bas or m.bas - 1)
-  -- La découpe (glossaire : échelonner ; PRD #67) : une marchandise est posée par annonces de la taille conseillée, à
-  -- l'écart conseillé du moins cher vu maintenant. Calculée hors du jeu (Donnees.lua, lu au /reload) ; sans elle, tout.
-  local dec = marchandise and donnee("decoupe", o.id)
-  if dec and aligne and not m.aMoi then aligne = math.max(1, math.floor(aligne * (1 + dec.e / 100) + 0.5)) end
-  -- Échelonner : une annonce de la découpe à la fois ; la suivante quand la nôtre est partie (en tout ou en partie).
-  local libre = dec and dec.q - enVente(o.id)
-  if libre and libre <= 0 then return GRIS:format(("attend : %d en vente"):format(enVente(o.id))) end
   local prix, horsMarche = ns.prixPose(o.id, o.plancher, aligne, o.revente, o.plafond)
   local d = { loc = loc, marchandise = marchandise, prix = prix, horsMarche = horsMarche,
-    q = marchandise and math.min(o.reste, n, libre or math.huge) or 1, auDessus = m.bas ~= nil and m.bas < o.plancher }
+    q = marchandise and math.min(o.reste, n) or 1, auDessus = m.bas ~= nil and m.bas < o.plancher }
   return "Poser", d -- le libellé est fait par etatLot
 end
 
@@ -1451,25 +1444,20 @@ end
 -- l'HV, Ledger.lua), lots et hors lot. La quantité posée : celle de la mise_hv de l'annonce au Journal, à défaut le reste.
 -- ponytail: le Journal parcouru en entier à chaque rafraîchissement de l'onglet (5 000 opérations au plus).
 -- La chance de vente et le conseil (#174, Conseils.chance et Conseils.annonce) : la chance de la dernière unité à
--- l'échéance, contre celle d'une neuve posée maintenant au prix du mode marchand (plancher du lot de l'objet, sinon le
--- marchand), devant nous de la même recherche (l'annonce actuelle retirée), même durée que l'actuelle (24 h à défaut).
--- Le dépôt perdu : celui du Journal pour le reste, sinon recalculé. Sans mu au barème ni moments à la règle : rien.
+-- l'échéance, à notre prix ; et s'il vaut mieux annuler pour reposer au prix du mode marchand (plancher du lot de l'objet, sinon
+-- le marchand). Le dépôt perdu : celui du Journal pour le reste, sinon (0 : une annonce jamais vue à la pose) recalculé. Sans mu au barème ni moments à la règle : rien.
 local HEURES = { 2, 8, 24 }
 local function chanceEtConseil(l, a, mise, m, lotDe)
   local b, regle = bareme()
-  local bo, moments, now = b[a.id], regle and regle.moments, time()
-  if not (bo and bo.mu and moments) then return end
-  l.chance = ns.Conseils.chance(l.devant + a.q, bo, moments, now, ((a.terme or now) - now) / 3600)
+  local bo, now = b[a.id], time()
+  l.chance = ns.Conseils.chance(l.devant + a.q, bo, regle and regle.moments, now, ((a.terme or now) - now) / 3600, a.unit, m.marchandise)
+  if not l.chance then return end
   local o = lotDe[a.id]
-  local plancher = o and o.plancher or bo.sell or 1
   local autre -- le moins cher hors les nôtres
   for _, x in ipairs(m.annonces) do if x.q > (x.miens or (x.aMoi and x.q) or 0) then autre = x.prix; break end end
-  local prix = ns.prixPose(a.id, plancher, autre and (m.marchandise and autre or autre - 1), o and o.revente, o and o.plafond)
-  local devant = ns.Conseils.devant(m.annonces, prix, a.q, math.huge) - (a.unit < prix and a.q or 0)
-  local h = HEURES[mise.duration] or 24
-  local depot = mise.deposit and mise.deposit * a.q / math.max(1, mise.qty or a.q) or lib.Depot(a.id, a.q, h) or 0
-  l.conseil = ns.Conseils.annonce{ chance = l.chance, neuve = ns.Conseils.chance(math.max(0, devant) + a.q, bo, moments, now, h),
-    q = a.q, net = prix * (1 - (regle.cut or 0.05)), actuel = a.unit * (1 - (regle.cut or 0.05)), depot = depot }
+  l.conseil = ns.Conseils.annonce{ depassee = l.depassee, marche = autre, niveau = bo.n72, q = a.q,
+    prix = ns.prixPose(a.id, o and o.plancher or bo.sell or 1, autre and (m.marchandise and autre or autre - 1), o and o.revente, o and o.plafond),
+    depot = (mise.deposit or 0) > 0 and mise.deposit * a.q / math.max(1, mise.qty or a.q) or lib.Depot(a.id, a.q, HEURES[mise.duration] or 24) or 0 }
 end
 function annonces()
   local vu, mises, t = NegoceDB.owned and NegoceDB.owned[UnitGUID("player")], {}, {}
@@ -1561,7 +1549,7 @@ local COLS_ANNONCES = {
     fmt = function(v) return v and duree(v - time()) or "–" end, tip = "Le temps qui reste avant que l'annonce revienne au courrier." },
   { key = "chance", title = "Chance", w = 50, align = "RIGHT", asc = true, get = function(a) return a.chance end,
     fmt = function(v) return v and ("%d %%"):format(math.floor(v * 100 + 0.5)) or "–" end,
-    tip = "La chance que la dernière unité soit partie à l'échéance (Bourselourde : débit et Moment)." },
+    tip = "La chance que la dernière unité soit partie à l'échéance : ce qui est devant nous, les ventes à venir, notre prix face à l'habitude, et ceux qui passeront devant." },
   -- Le conseil (#174) : « garder » écrit, sans effet au clic ; « Annuler » annule l'annonce (le Journal suit l'annulation).
   { key = "conseil", title = "", w = 64, button = function(a) return a.conseil and (a.conseil == "annuler" and "Annuler" or GRIS:format("garder")) end,
     click = function(a) if a.conseil == "annuler" then C_AuctionHouse.CancelAuction(a.annonce) end end },
