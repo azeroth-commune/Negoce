@@ -76,6 +76,15 @@ end
 -- ponytail: en mémoire seulement (perdue au /reload) ; dans NegoceDB si le /reload gêne.
 local marche = {} -- id → { bas, aMoi, marchandise, annonces, t = GetTime() de la réponse }
 local GARDE = 600
+-- Le moins cher lu dans la liste groupée (lireListe) : une seule requête pour tous nos objets, bien avant la recherche de
+-- chacun (~0,8 s l'une, 20 à 56 s la file, mesuré le 25/12). Il s'affiche tout de suite ; la réponse gardée d'un prix qui a
+-- changé est périmée (marche[id].perime) : poser ou acheter attend le détail.
+local apercu = {} -- id → le moins cher de la liste, jusqu'à la recherche de l'objet
+local function basHV(id)
+  local m = marche[id]
+  if m and not m.perime then return m.bas end
+  return apercu[id] or m and m.bas
+end
 local function aNous(m) -- nos unités dans une réponse de recherche
   local n = 0
   for _, a in ipairs(m.annonces or {}) do n = n + (a.miens or (a.aMoi and a.q) or 0) end
@@ -124,7 +133,7 @@ end
 -- n'est lue que sur les résultats chargés : une borne basse).
 local scan = setmetatable({}, { __index = function(_, id)
   local c, m = lib.Cours(id), marche[id]
-  if not m then return c end
+  if not m or m.perime then return c end
   local tiers, qty = {}, 0
   for _, x in ipairs(m.annonces) do
     local q = m.marchandise and x.q - (x.miens or 0) or (not x.aMoi and x.q or 0)
@@ -171,7 +180,7 @@ end
 -- (la revente, ou le marchand pour solder) ; garder, au marchand, à juger : pas de pose.
 local sacs -- plus bas
 ns.Conseils.po = lib.Argent
-local function moinsCher(id) local m = marche[id] if m and m.bas then return m.bas end local c = lib.Cours(id) return c and c.min end
+local function moinsCher(id) local p = basHV(id) if p then return p end local c = lib.Cours(id) return c and c.min end
 local function offreDe(id) local c = lib.Cours(id) return c and c.qty end
 local MUET = { garder = "garder", marchand = "au marchand", juger = "à juger" }
 local function muet(o) local c = o.conseil return c and MUET[c.genre] end
@@ -253,7 +262,7 @@ local function horsLot()
   for id in pairs(n) do ids[#ids + 1] = id end
   table.sort(ids)
   for _, id in ipairs(ids) do
-    local actuel = hors[id] and marche[id] and marche[id].bas or not hors[id] and moinsCher(id)
+    local actuel = hors[id] and basHV(id) or not hors[id] and moinsCher(id)
     local c
     if hors[id] then
       c = actuel and ns.Conseils.equipement({ tient = n[id] }, { b = b[id], sell = prixMarchand(id), regle = regle, actuel = actuel })
@@ -299,17 +308,25 @@ local rafraichir -- plus bas
 local veiller -- plus bas
 
 -- Combien d'exemplaires dans les sacs, et où en prendre un (pas un objet verrouillé : celui d'une pose en cours).
+-- Les sacs sont lus une fois par image (GetTime() n'y bouge pas), pas une fois par ligne du tableau : 40 lignes × tous les
+-- emplacements faisaient l'essentiel des ~45 ms d'un rafraîchissement de Vendre. Oubliés aussi à chaque événement et clic.
+local sacsLus, sacsA
 function sacs(id)
-  local n, loc = 0, nil
-  for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do -- sac de composants (5) compris
-    for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-      local it = C_Container.GetContainerItemInfo(bag, slot)
-      if it and it.itemID == id and not it.isLocked then
-        n, loc = n + (it.stackCount or 1), loc or ItemLocation:CreateFromBagAndSlot(bag, slot)
+  if not sacsLus or sacsA ~= GetTime() then
+    sacsLus, sacsA = {}, GetTime()
+    for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do -- sac de composants (5) compris
+      for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+        local it = C_Container.GetContainerItemInfo(bag, slot)
+        if it and it.itemID and not it.isLocked then
+          local x = sacsLus[it.itemID] or { n = 0, loc = ItemLocation:CreateFromBagAndSlot(bag, slot) }
+          x.n = x.n + (it.stackCount or 1)
+          sacsLus[it.itemID] = x
+        end
       end
     end
   end
-  return n, loc
+  local x = sacsLus[id]
+  return x and x.n or 0, x and x.loc
 end
 
 -- Comme l'HV du jeu (ses fenêtres de vente) : une marchandise par son id ; ce qui se vend à l'unité par la clé de l'objet
@@ -417,7 +434,7 @@ end
 -- Rechercher un objet (devant : avant les autres, celui qu'on vient de poser), ou sans id tous les ordres pas encore posés.
 local function rechercher(id, devant)
   if not id then
-    rechercher(LISTE)
+    rechercher(LISTE, true)
     for _, o in ipairs(aVendre()) do if o.reste > 0 then rechercher(o.id) end end
     for _, l in ipairs(ns.surveillance()) do rechercher(l.id) end
     for _, l in ipairs(ns.lignesProjets()) do rechercher(l.id) end
@@ -426,6 +443,7 @@ local function rechercher(id, devant)
     local a = achats()
     for i = #enReserve, 1, -1 do rechercher(enReserve[i].id, true) end -- la réserve, prête à monter (Negoce#137)
     for i = #a, 1, -1 do if aAcheter(a[i].id) then rechercher(a[i].id, true) end end
+    if tContains(file, LISTE) then rechercher(LISTE, true) end -- pas encore partie : avant tout, elle a tous les prix
     return
   end
   if id == enCours then return end
@@ -434,6 +452,26 @@ local function rechercher(id, devant)
   pompe()
 end
 ns.rechercher = rechercher
+-- La liste de l'HV lue (la nôtre, ou une recherche du joueur) : le moins cher de chaque objet d'un coup.
+-- ponytail: première page seulement (nos objets y tiennent). Pas l'équipement : la liste mêle les suffixes et les niveaux.
+local function lireListe()
+  local vus = {}
+  for _, r in ipairs(C_AuctionHouse.GetBrowseResults and C_AuctionHouse.GetBrowseResults() or {}) do
+    local id, p = r.itemKey and r.itemKey.itemID, r.minPrice
+    if id and p and p > 0 then vus[id] = math.min(p, vus[id] or p) end
+  end
+  for id, p in pairs(vus) do
+    local classe = select(6, C_Item.GetItemInfoInstant(id))
+    if classe ~= 2 and classe ~= 4 then
+      local m = marche[id]
+      if not m or m.perime or m.bas ~= p then apercu[id] = p end
+      if m and m.bas ~= p then
+        m.perime = true
+        if id ~= enCours and not tContains(file, id) then file[#file + 1] = id end
+      end
+    end
+  end
+end
 
 -- L'offre d'un objet (CONTEXT : afflux d'offre) : la quantité en vente hors les nôtres, notée à chaque réponse de l'HV
 -- (NegoceDB.offre[id] = { { t, q }, ... }, 12 h gardées ; deux réponses à moins de 5 min : la dernière remplace l'autre).
@@ -727,7 +765,7 @@ local function surReponse(id, m)
   -- Nos annonces ont baissé depuis la réponse d'avant : vendues sans doute, la liste du jeu le dira au Journal (16/12 : un
   -- patron vendu HV ouverte restait dans Vendre, « pas dans les sacs » ; la liste n'était demandée qu'à l'ouverture).
   if marche[id] and aNous(m) < aNous(marche[id]) then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
-  if garder then marche[id] = m end
+  if garder then marche[id], apercu[id] = m, nil end
   if id == enCours then enCours = nil end
   rafraichir()
   pompe() -- la recherche suivante, sans attendre AUCTION_HOUSE_THROTTLED_SYSTEM_READY
@@ -814,7 +852,7 @@ local function etat(o)
   local n, loc = sacs(o.id)
   if n == 0 then return "pas dans les sacs" end
   local m = marche[o.id]
-  if not m then return "Recherche..." end
+  if not m or m.perime then return "Recherche..." end
   local st, S = C_AuctionHouse.GetItemCommodityStatus(loc), Enum.ItemCommodityStatus
   local marchandise = st == S.Commodity or (st ~= S.Item and m.marchandise)
   local aligne = m.bas and ((marchandise or m.aMoi) and m.bas or m.bas - 1)
@@ -866,6 +904,7 @@ end
 -- « Confirmer (maintenance) » et le clic suivant fait l'appel de confirmation. La quantité restante baisse quand le jeu
 -- confirme la pose (AUCTION_HOUSE_AUCTION_CREATED) ; d'ici là, plus de prix : le bouton attend la nouvelle recherche.
 local function poser(o)
+  sacsLus = nil
   local _, d = etat(o)
   if not d then return end
   if attente then
@@ -923,7 +962,7 @@ local function etatAchat(o)
   local reste = o.reste - enVol(o)
   if reste <= 0 then return "Achat..." end
   local m = marche[o.id]
-  if not m then return "Recherche..." end
+  if not m or m.perime then return "Recherche..." end
   if m.marchandise then
     -- Marchandise : N = le plus petit entre le reste, les unités à ≤ prix max hors les miennes et ce que l'or permet
     -- (les moins chères d'abord) ; P, le prix de la dernière unité prise.
@@ -1122,7 +1161,7 @@ end
 local ACHETER, VENDRE, ANNONCES, BILAN = 1, 2, 3, 4
 local annonces, texteEnVente, ventes, lignesVendues -- plus bas
 function rafraichir()
-  cache = nil
+  cache, sacsLus = nil, nil
   if not (f and f:IsShown()) then return end
   local t0 = debugprofilestop()
   local debut = t0
@@ -1231,7 +1270,7 @@ local function age(t)
   local h = (time() - t) / 3600
   return h < 48 and ("%d h"):format(h) or ("%d j"):format(h / 24)
 end
-local function bas(o) return marche[o.id] and marche[o.id].bas end
+local function bas(o) return basHV(o.id) end
 -- Marge du reste : ce que rapporte le reste vendu au moins cher, part de l'HV déduite, moins ce qu'il a coûté.
 local function marge(o)
   local b = bas(o)
@@ -1275,6 +1314,8 @@ local COLS_VENDRE = {
     click = function(o) if select(2, etatLot(o)) then poser(o) end end },
 }
 local function bulleVente(o, tip)
+  -- la ligne survolée passe devant : son bouton est prêt au moment du clic
+  if o.reste > 0 and (not marche[o.id] or marche[o.id].perime) then rechercher(o.id, true) end
   tip:SetItemByID(o.id)
   tip:AddLine(" ")
   if o.paye then
@@ -1642,7 +1683,12 @@ local function construire()
   f.relever = CreateFrame("Button", nil, f.vueVendre, "RefreshButtonTemplate")
   f.relever:SetPoint("BOTTOMRIGHT", -26, 8)
   f.relever:SetScript("OnClick", function()
-    for _, o in ipairs(aVendre()) do marche[o.id] = nil; rechercher(o.id) end
+    rechercher(LISTE, true) -- tous les prix d'un coup, puis le détail objet par objet
+    for _, o in ipairs(aVendre()) do
+      if marche[o.id] then marche[o.id].perime = true end
+      rechercher(o.id)
+    end
+    if tContains(file, LISTE) then rechercher(LISTE, true) end
     rafraichir()
   end)
   f.relever:SetScript("OnEnter", function(self)
@@ -1860,7 +1906,7 @@ for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "COMMODITY_SE
   ev:RegisterEvent(e)
 end
 ev:SetScript("OnEvent", function(_, event, a1, a2)
-  cache = nil
+  cache, sacsLus = nil, nil
   if event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
     hvOuverte = event == "AUCTION_HOUSE_SHOW"
     if hvOuverte and actif() and time() - (perso().seance or 0) > DUREE_SEANCE then perso().seance = time() end
@@ -1868,13 +1914,17 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     file, enCours, attente, raisons = {}, nil, nil, {}
     if hvOuverte then
       for id, m in pairs(marche) do if GetTime() - (m.t or 0) > GARDE then marche[id] = nil end end
+      wipe(apercu)
     end
     placer()
   elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then surReponse(a1, lireMarchandise(a1))
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
     if type(a1) == "table" and a1.itemID then surReponse(a1.itemID, lireObjet(a1)) end
   elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
-    if enCours == LISTE then enCours = nil; pompe() end -- la liste est montrée : les recherches objet par objet
+    lireListe()
+    if enCours == LISTE then enCours = nil end -- la liste est montrée : les recherches objet par objet
+    pompe()
+    rafraichir()
   elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
     enCours = nil -- le jeu accepte la recherche suivante (une réponse en retard est lue quand même)
     pompe()

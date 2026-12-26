@@ -392,6 +392,7 @@ local function monde(sac, marchandises, equipement)
     bouchon(C_AuctionHouse, "SendSearchQuery", noter("recherche"))
     bouchon(C_AuctionHouse, "SendSellSearchQuery", noter("vente"))
     liste = nil
+    bouchon(C_AuctionHouse, "GetBrowseResults", function() return {} end)
     bouchon(C_AuctionHouse, "SearchForItemKeys", function(k) liste = {}; for _, c in ipairs(k) do liste[#liste + 1] = c.itemID end end)
     poses = {}
     -- Ce que renvoient les deux appels de mise en vente (needsConfirmation) : non, sauf si un test le change (confirmer()).
@@ -512,6 +513,30 @@ test("HV fermée puis rouverte : les prix sont là tout de suite, puis remplacé
         ecouler(601)
         FireEvent("AUCTION_HOUSE_SHOW")
         assertEquals(gris("Recherche..."), texte(A), "plus de 10 min : oublié")
+    end)
+    finir()
+    assertTrue(ok, tostring(err))
+end)
+
+test("liste groupée (26/12) : tous les prix d'un coup, avant la recherche de chacun ; un prix changé attend son détail", function()
+    local ok, err = pcall(function()
+        preparer()
+        reponseMarchandise(A, { { 120, 50 } })
+        reponseMarchandise(B_, { { 310, 5 } })
+        assertEquals("Poser 6 à " .. P(120), vente(A))
+        local function prix(id)
+            for _, l in ipairs(lotsAffiches()) do if l.item.id == id then return l.cells[5]:GetText() end end
+        end
+        bouchon(C_AuctionHouse, "GetBrowseResults", function() return {
+            { itemKey = { itemID = A }, minPrice = 110, totalQuantity = 9 }, { itemKey = { itemID = B_ }, minPrice = 310, totalQuantity = 5 },
+            { itemKey = { itemID = E }, minPrice = 140, totalQuantity = 3 } } end)
+        FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        assertEquals(AzerothCommune.ArgentCourt(110), prix(A), "le prix changé, affiché tout de suite")
+        assertEquals(AzerothCommune.ArgentCourt(140), prix(E), "jamais recherché : son prix est là")
+        assertEquals(gris("Recherche..."), texte(A), "pas de pose sur un détail périmé")
+        assertEquals("Poser 5 à " .. P(310), vente(B_), "prix inchangé : le bouton reste prêt")
+        reponseMarchandise(A, { { 110, 9 } })
+        assertEquals("Poser 6 à " .. P(110), vente(A))
     end)
     finir()
     assertTrue(ok, tostring(err))
@@ -1558,6 +1583,7 @@ test("lots : au courrier sur le bouton ; ⟳ relève le moins cher de chaque lot
         r = lotsAffiches()
         local la = r[1].item.id == A and r[1] or r[2]
         assertEquals("|cff9d9d9dRecherche...|r", texteBouton(la), "⟳ : le prix oublié, en attente de la réponse")
+        FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
         reponseMarchandise(A, { { 170, 20 } })
         assertEquals(avant + 2, #requetes, "⟳ : une recherche par lot")
         assertEquals(C, requetes[#requetes])
