@@ -869,8 +869,7 @@ local function etat(o)
   return "Poser", d -- le libellé est fait par etatLot
 end
 
--- L'état d'un lot sur son bouton : celui d'un ordre de vente (ses annonces sont dans l'onglet Annonces). Sans action possible, le texte est grisé (le tableau du socle ne
--- grise pas ses boutons ; le clic ne fait alors rien).
+-- L'état d'un lot sur son bouton : celui d'un ordre de vente (ses annonces sont dans l'onglet Annonces). Sans action possible, le bouton est grisé.
 -- Avec une pose possible, le bouton dit seulement la quantité : le prix se lit déjà dans les colonnes (au moins cher, ou
 -- à la revente quand l'écart est rouge) et dans la bulle de la ligne (ui-addon : pas d'info redite sur le bouton).
 -- Combien d'exemplaires dans la boîte aux lettres et à la banque de ce perso, au dernier relevé du socle (la boîte à son
@@ -878,6 +877,13 @@ end
 local function horsDesSacs(id)
   local o = lib.Inventaire()[id]
   return o and o.courrier or 0, o and o.banque or 0
+end
+-- Un lot a de quoi vendre mais rien à poser maintenant (o.reste, lots) : pourquoi, dans sa bulle. Son bouton dit seulement « attend ».
+local function attend(o) return o.reste <= 0 and (o.aLire or 0) == 0 and o.lotReste ~= nil and o.lotReste > (o.enVente or 0) end
+local function pourquoiAttendre(o)
+  local n = enVente(o.id)
+  if n >= ns.enVenteMax(o.id) then return ("Attend : %d en vente, pas plus à la fois que ce qui part en un jour."):format(n) end
+  return "Attend son tour : un autre lot du même objet est à poser d'abord."
 end
 local function etatLot(o)
   if muet(o) then return GRIS:format(muet(o)) end
@@ -888,9 +894,7 @@ local function etatLot(o)
   end
   if d then return texte, d end
   if (o.aLire or 0) > 0 then return GRIS:format(("%d à lire au courrier"):format(o.aLire)) end
-  if texte == FAIT and o.lotReste and o.lotReste > (o.enVente or 0) then
-    return GRIS:format(("attend : %d en vente"):format(enVente(o.id)))
-  end
+  if attend(o) then return GRIS:format("attend") end
   if texte == "pas dans les sacs" then
     local courrier, banque = horsDesSacs(o.id)
     if courrier > 0 then texte = ("au courrier : %d"):format(math.min(courrier, o.qte or o.reste))
@@ -1309,7 +1313,7 @@ local COLS_VENDRE = {
     tip = "L'offre (quantité en vente) entre son étiage habituel, à gauche, et sa crue habituelle, à droite (Bourselourde, 7 jours). Barre prune : maintenant ; taupe : le relevé d'au moins 20 min avant ; taupe clair : notre part. Près de l'étiage (vert) : poser, le prix est au plus haut. Près de la crue (rouge) : attendre l'étiage. < : sous l'étiage, le meilleur moment ; > : au-dessus de la crue. Sans étiage connu : la quantité hors les nôtres et son évolution. Chiffres dans la bulle ; ⟳ fait un relevé." },
   { key = "age", title = "Âge", w = 32, align = "RIGHT", get = function(o) return o.t0 and time() - o.t0 end,
     fmt = function(_, o) return o.t0 and age(o.t0) or "" end, tip = "Depuis le premier achat (pas de coupe au creux avant 72 h)." },
-  { key = "bouton", title = "", w = 104, button = function(o) return (etatLot(o)) end,
+  { key = "bouton", title = "", w = 104, button = function(o) local texte, d = etatLot(o) return texte, d ~= nil end,
     click = function(o) if select(2, etatLot(o)) then poser(o) end end },
 }
 local function bulleVente(o, tip)
@@ -1324,6 +1328,7 @@ local function bulleVente(o, tip)
     tip:AddLine(("Hors lot : %d dans tes sacs, jamais sous %s."):format(o.lotReste, lib.Argent(o.plancher)), 1, 0.82, 0, true)
   end
   if o.conseil then tip:AddLine("Conseil : " .. o.conseil.texte, 1, 1, 1, true) end
+  if attend(o) and not muet(o) then tip:AddLine(pourquoiAttendre(o), 1, 1, 1, true) end
   local _, d = etatLot(o)
   if d then
     tip:AddLine(("Clic : pose %d à %s (24 h)%s."):format(d.q, lib.Argent(d.prix),
@@ -1557,7 +1562,7 @@ local COLS_ANNONCES = {
     fmt = function(v) return v and ("%d %%"):format(math.floor(v * 100 + 0.5)) or "–" end,
     tip = "La chance que la dernière unité soit partie à l'échéance : ce qui est devant nous, les ventes à venir, notre prix face à l'habitude, et ceux qui passeront devant." },
   -- Le conseil (#174) : « garder » écrit, sans effet au clic ; « Annuler » annule l'annonce (le Journal suit l'annulation).
-  { key = "conseil", title = "", w = 64, button = function(a) return a.conseil and (a.conseil == "annuler" and "Annuler" or GRIS:format("garder")) end,
+  { key = "conseil", title = "", w = 64, button = function(a) return a.conseil and (a.conseil == "annuler" and "Annuler" or GRIS:format("garder")), a.conseil == "annuler" end,
     click = function(a) if a.conseil == "annuler" then C_AuctionHouse.CancelAuction(a.annonce) end end },
 }
 for _, c in ipairs(COLS_ANNONCES) do -- les lignes vendues (#175) : sans valeur de tri, leur texte tout fait

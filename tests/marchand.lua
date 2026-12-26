@@ -1511,12 +1511,29 @@ test("lots en cours : patron, en vente à la fois selon le débit", function()
         reponseObjet(C, { { 80, 1, true }, { 90, 1 } }) -- le nôtre, le moins cher
         local r = lotsAffiches()
         assertEquals(1, #r)
-        assertTrue(texteBouton(r[1]):find("attend : 1 en vente", 1, true) ~= nil, texteBouton(r[1]))
+        assertEquals(gris("attend"), texteBouton(r[1]))
+        assertFalse(r[1].cells[#r[1].cells]:IsEnabled(), "grisé")
+        assertTrue(bulleLot(C):find("Attend : 1 en vente, pas plus", 1, true) ~= nil, bulleLot(C))
         r[1].cells[#r[1].cells]:Click()
         assertEquals(0, #poses, "déjà un en vente : rien à poser")
         NegoceDonnees.debit[C] = 15 -- 15 par jour : 15 à la fois, 1 déjà en vente
         FireEvent("BAG_UPDATE_DELAYED")
         assertEquals("Poser 1 / 3", texteBouton(lotsAffiches()[1]))
+        assertTrue(lotsAffiches()[1].cells[#r[1].cells]:IsEnabled())
+        -- Deux lots du même patron, un seul à la fois, aucun en vente : le second attend son tour derrière le premier.
+        table.insert(NegoceDB.ledger, { t = time() - 1800, who = moi, kind = "achat_hv", id = C, qty = 2, money = -100, revente = 50, seance = 2 })
+        NegoceDonnees.debit[C] = 1
+        monde({ { C, 6 } }, {})
+        reponseObjet(C, { { 90, 1 } })
+        FireEvent("BAG_UPDATE_DELAYED")
+        local textes, attend = {}, nil
+        for _, l in ipairs(lotsAffiches()) do textes[#textes + 1] = texteBouton(l); if texteBouton(l) == gris("attend") then attend = l end end
+        assertNotNil(attend, table.concat(textes, " ; "))
+        attend:GetScript("OnEnter")(attend)
+        local bulle = {}
+        for i = 1, GameTooltip:NumLines() do bulle[#bulle + 1] = _G["GameTooltipTextLeft" .. i]:GetText() or "" end
+        GameTooltip:Hide()
+        assertTrue(table.concat(bulle, "\n"):find("Attend son tour : un autre lot du même objet", 1, true) ~= nil, table.concat(bulle, "\n"))
     end)
     NegoceDB.ledger, NegoceDB.owned = journal, nil
     finir()
