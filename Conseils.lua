@@ -198,42 +198,38 @@ function Conseils.attente(devant, d)
   return devant / (d / 24)
 end
 
--- La chance de vente (glossaire ; Negoce#174) : port de Bourselourde (macros/chance.sql, chances() de question.py). En t
--- heures le marché achète ~ N(mu·F, var·F), lam·t se placent devant ; P(t) = Φ((mu·F − lam·t − k) / √(var·F + |lam|·t)),
--- Φ logistique, F(t) = Σ (i < t) min(1, t − i) × le facteur du Moment de l'heure t0 + i (tranches de 4 h, moments[1..6]).
--- La chance à l'échéance : le maximum courant sur la grille de Bourselourde, bornée au temps restant (reste, en heures).
--- b = la ligne du barème (mu, var, lam ; sans mu : nil) ; k = devant + quantité (la dernière unité).
+-- La chance de vente (glossaire), la formule de Bourselourde (macros/chance.sql : changer les deux ensemble) :
+--   chance = 1 / (1 + a · r^b · max(1, prix / niveau)^c),   r = k / (mu · f)
+-- k : les unités à vendre jusqu'à la nôtre (devant + quantité pour la dernière) ; mu · f : ce que le marché achètera d'ici là
+-- (mu du barème, par heure ; f : les heures à venir, chacune pesée par le facteur du Moment, tranches de 4 h, moments[1..6]) ;
+-- niveau : le prix habituel, n72 du barème. Ceux qui passeront devant nous sont dans a, b, c, ajustés sur ce qui est vraiment
+-- arrivé (étude research/negoce/etude-chance de l'atelier, 26/12).
 -- ponytail: l'heure du Moment est l'heure locale du joueur (Paris pour Bourselourde) ; ailleurs, les tranches glissent.
-local GRILLE = { 5 / 60, 10 / 60, 0.25, 0.5, 1, 2, 3, 4, 6, 8, 12, 16, 24, 36, 48 }
-function Conseils.p(k, mu, var, lam, f, t)
-  local z = (mu * f - lam * t - k) / math.sqrt(math.max(var * f + math.abs(lam) * t, 1e-9))
-  return 1 / (1 + math.exp(-1.702 * math.max(-30, math.min(30, z))))
+local MARCHANDISE, UNITE = { a = 1.9, b = 0.69, c = 3.2 }, { a = 3.2, b = 0.76, c = 2.6 }
+function Conseils.p(k, mu, f, rel, marchandise)
+  if not (mu * f > 0) then return 0 end
+  local x = marchandise and MARCHANDISE or UNITE
+  return 1 / (1 + x.a * (k / (mu * f)) ^ x.b * math.max(1, rel or 1) ^ x.c)
 end
-function Conseils.chance(k, b, moments, t0, reste)
-  if not (b and b.mu and b.var and moments and reste and reste > 0) then return end
+-- La chance que k unités soient parties d'ici `reste` heures, 48 au plus. b : la ligne du barème (sans mu : nil, un vieux barème).
+function Conseils.chance(k, b, moments, t0, reste, prix, marchandise)
+  if not (b and b.mu and moments and reste and reste > 0) then return end
   reste = math.min(reste, 48)
-  local meilleure = 0
-  local function a(t)
-    local f = 0
-    for i = 0, math.ceil(t) - 1 do f = f + math.min(1, t - i) * (moments[math.floor(date("*t", t0 + i * 3600).hour / 4) + 1] or 1) end
-    meilleure = math.max(meilleure, Conseils.p(k, b.mu, b.var, b.lam or 0, f, t))
-  end
-  for _, t in ipairs(GRILLE) do if t < reste then a(t) end end
-  a(reste)
-  return meilleure
+  local f = 0
+  for i = 0, math.ceil(reste) - 1 do f = f + math.min(1, reste - i) * (moments[math.floor(date("*t", t0 + i * 3600).hour / 4) + 1] or 1) end
+  return Conseils.p(k, b.mu, f, prix and b.n72 and b.n72 > 0 and prix / b.n72 or 1, marchandise)
 end
 
--- Le conseil d'une annonce (Negoce#174) : « annuler » quand une neuve, posée maintenant au prix du mode marchand, aurait à
--- son échéance au moins SEUIL de chance en plus et que ce gain (Δchance × reste × net à l'unité de la neuve) paie le dépôt
--- perdu ; sinon « garder ». a = { chance, neuve, q, net, depot } ; nil sans les deux chances.
-Conseils.SEUIL = 0.25 -- ponytail: se règlera au rejeu (PRD #171)
+-- Le conseil d'une annonce (Negoce#174, revu le 26/12) : « annuler » (pour reposer au prix du mode marchand) seulement quand
+-- elle est dépassée, que le marché est très cher en ce moment (le moins cher des autres à TRES_CHER fois le niveau ou plus : il
+-- va redescendre), que notre prix de pose s'y aligne, et que le dépôt perdu pèse moins de DEPOT de la valeur au niveau.
+-- Sinon « garder » : ce qui ne part pas revient et se repose, annuler ne fait gagner que quelques heures. Rejoué sur 25 jours
+-- (etude-chance), en % de la valeur : annuler toute annonce dépassée fait perdre de 2 à 12, cette règle rapporte de 5 à 20.
+-- a = { depassee, marche (nil : personne d'autre ne vend), niveau (nil : pas au barème, on garde), prix, q, depot }.
+Conseils.TRES_CHER, Conseils.DEPOT = 1.25, 0.05
 function Conseils.annonce(a)
-  if not (a.chance and a.neuve) then return end
-  -- la baisse de prix comptée (13/12) : ce que la neuve devrait rapporter (sa chance × son net) contre l'actuelle (sa
-  -- chance × son net à elle), l'écart au-dessus du dépôt perdu
-  local d = a.neuve - a.chance
-  local gain = a.q * (a.neuve * a.net - a.chance * (a.actuel or a.net))
-  return d >= Conseils.SEUIL and gain > (a.depot or 0) and "annuler" or "garder"
+  return a.depassee and a.niveau and a.marche >= Conseils.TRES_CHER * a.niveau and a.prix <= a.marche
+    and a.depot < Conseils.DEPOT * a.q * a.niveau and "annuler" or "garder"
 end
 
 if ns then ns.Conseils = Conseils end

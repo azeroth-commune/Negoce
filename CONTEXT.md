@@ -59,7 +59,7 @@ _Avoid_: stock (le stock, c'est le nôtre)
 Le prix au plus bas / au plus haut. Un creux : le prix le plus bas tombe nettement sous son niveau (≤ 85 % de la médiane des 72 h) ; le moment d'acheter, et jamais celui de couper un lot. Le pic tombe à l'étiage.
 
 **Étiage** / **Crue**:
-L'offre d'un objet à son plus bas / à son plus haut de la journée. À l'étiage le prix est au pic et la chance de vente la meilleure : le moment de poser ; à la crue (le soir, quand l'offre s'empile), le moment d'acheter, pas de poser. L'étiage habituel : la médiane des minima quotidiens de l'offre sur 7 jours, avec l'heure où il tombe le plus souvent.
+L'offre d'un objet à son plus bas / à son plus haut de la journée. À l'étiage le prix est au pic : le moment de poser ; à la crue (le soir, quand l'offre s'empile), le moment d'acheter, pas de poser. L'étiage habituel : la médiane des minima quotidiens de l'offre sur 7 jours, avec l'heure où il tombe le plus souvent.
 _Avoid_: creux de l'offre, creux du stock (creux, c'est le prix)
 
 **Séance**:
@@ -123,10 +123,6 @@ Les cases de sac qu'occupe ce qui reste d'un lot hors annonces : une par pile, u
 **Rendement de la place**:
 Ce qu'un ordre d'achat devrait rapporter par case et par jour : son gain attendu, divisé par son encombrement et par le temps qu'il met à s'écouler. Quand la place manque, c'est lui qui classe les candidats : la séance guide vers ce qui encombre peu ou rend vite sa place, plutôt que d'acheter moins.
 
-**Échelonner**:
-Découper ce qu'on a d'un objet en plusieurs annonces posées à des instants différents (25 maintenant, 25 dans 2 h) plutôt que tout d'un coup, pour que chacune arrive en tête de file quand elle peut partir.
-_Avoid_: tranche (la montée de Maîtrise), sous-lot
-
 **Devant nous**:
 Pour une annonce, les unités de l'objet qu'un acheteur prendra avant les siennes : toutes les moins chères, et, au même prix, celles posées après elle (à prix égal, la plus récente part la première ; c'est ce que gagne une remise en vente, et une annonce neuve passe aussi devant nos anciennes).
 _Avoid_: pile, file d'attente
@@ -146,7 +142,7 @@ Le temps avant que la première unité d'une annonce parte : devant elle, divis�
 Le temps avant que la dernière unité d'une annonce parte : devant elle plus ses unités, divisé par le débit ; celui d'un objet est celui de sa dernière annonce.
 
 **Chance de vente**:
-Pour une annonce et un instant à venir, la probabilité que ses unités soient parties avant cet instant (la première, puis la dernière) ; elle tient compte du débit qui change d'heure en heure et de ceux qui se placent devant entre-temps. Pour ce qui reste dans les sacs, c'est celle d'une annonce posée maintenant au prix que choisirait le mode marchand. L'attente et l'écoulement en sont les valeurs moyennes ; une échéance (la prochaine visite, la fin de l'annonce) se lit dessus, elle ne se choisit pas d'avance.
+Pour une annonce et un instant à venir, la probabilité que ses unités soient parties avant cet instant (la première, puis la dernière) ; elle tient compte du débit qui change d'heure en heure, de ceux qui se placent devant entre-temps et de notre prix face à son niveau des 72 h. Pour ce qui reste dans les sacs, c'est celle d'une annonce posée maintenant au prix que choisirait le mode marchand. L'attente et l'écoulement disent le temps que prendrait la file si personne ne passait devant ; une échéance (la prochaine visite, la fin de l'annonce) se lit dessus, elle ne se choisit pas d'avance.
 _Avoid_: probabilité de vente
 
 **Échéance**:
