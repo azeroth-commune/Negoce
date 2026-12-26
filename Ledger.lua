@@ -597,11 +597,11 @@ local OPS = {
   { key = "t", title = "Date", w = 74, get = function(e) return e.t end, fmt = date },
   { key = "who", title = "Perso", w = 90, asc = true, get = function(e) return ns.nomDuPerso(e.who) end,
     fmt = function(v) return v end },
-  { key = "kind", title = "Opération", w = 96, asc = true, get = function(e)
+  { key = "kind", title = "Opération", w = 102, asc = true, get = function(e)
       return (KIND[e.kind] or e.kind) .. (e.soi and " (pour soi)" or "") .. (e.kind == "constat" and (not e.id and " : or" or (e.qty or 0) > 0 and " : apparu" or " : sorti") or "")
     end,
     fmt = function(v, e) return (e.money or 0) >= 0 and v or ("|cffcccccc" .. v .. "|r") end },
-  { key = "item", title = "Objet", w = 170, asc = true, extensible = true, get = itemName, fmt = itemText,
+  { key = "item", title = "Objet", w = 164, asc = true, extensible = true, get = itemName, fmt = itemText,
     icon = itemIcon },
   { key = "qty", title = "Qté", w = 40, align = "RIGHT", get = function(e) return e.qty end },
   { key = "unit", title = "Prix/u", w = 60, align = "RIGHT",

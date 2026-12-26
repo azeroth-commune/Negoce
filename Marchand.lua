@@ -1289,7 +1289,7 @@ end
 local COLS_VENDRE = {
   { key = "objet", title = "Objet", w = 114, extensible = true, asc = true, get = function(o) return ns.nomObjet(o.id) end,
     icon = function(o) return C_Item.GetItemIconByID(o.id) or 134400 end },
-  { key = "reste", title = "Reste", w = 50, align = "RIGHT", get = function(o) return o.lotReste - (o.enVente or 0) end,
+  { key = "reste", title = "Reste", w = 46, align = "RIGHT", get = function(o) return o.lotReste - (o.enVente or 0) end,
     fmt = function(v, o) return v == o.achete and tostring(v) or ("%d/%d"):format(v, o.achete) end,
     tip = "Ce qui reste du lot hors de l'HV (sacs, courrier), sur ce qui a été acheté ; ce qui est en vente est dans Annonces." },
   { key = "paye", title = "Payé", w = 62, align = "RIGHT", get = function(o) return o.paye end,
@@ -1309,7 +1309,7 @@ local COLS_VENDRE = {
     tip = "Le moins cher par rapport à la revente (prix payé + marge). Vert : au-dessus, vendre. Ambre : entre le prix payé et la revente, la marge n'y est pas : attendre. Rouge : sous le prix payé, une perte. Gris : au-dessus du plafond (hors marché), pose au plafond." },
   { key = "marge", title = "Marge", w = 54, align = "RIGHT", get = marge, fmt = function(v, o) return o.paye and lib.ArgentSigne(v) or "" end,
     tip = "Ce que gagne ou perd le reste du lot s'il part au moins cher du moment : prix moins la part de l'HV (5 %), moins le prix payé. Vert : gain ; rouge : perte. Le lot entier, ventes faites et dépôts compris : dans la bulle." },
-  { key = "offre", title = "Offre", w = 58, align = "RIGHT", get = function(o) return ns.cleOffre(o.id) end,
+  { key = "offre", title = "Offre", w = 62, align = "RIGHT", get = function(o) return ns.cleOffre(o.id) end,
     fmt = function(_, o) return ns.jaugeOffre(o.id) end,
     tip = "L'offre (quantité en vente) entre son étiage habituel, à gauche, et sa crue habituelle, à droite (Bourselourde, 7 jours). Barre prune : maintenant ; taupe : le relevé d'au moins 20 min avant ; taupe clair : notre part. Près de l'étiage (vert) : poser, le prix est au plus haut. Près de la crue (rouge) : attendre l'étiage. < : sous l'étiage, le meilleur moment ; > : au-dessus de la crue. Sans étiage connu : la quantité hors les nôtres et son évolution. Chiffres dans la bulle ; ⟳ fait un relevé." },
   { key = "age", title = "Âge", w = 32, align = "RIGHT", get = function(o) return o.t0 and time() - o.t0 end,
