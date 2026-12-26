@@ -1450,7 +1450,7 @@ local HEURES = { 2, 8, 24 }
 local function chanceEtConseil(l, a, mise, m, lotDe)
   local b, regle = bareme()
   local bo, now = b[a.id], time()
-  l.chance = ns.Conseils.chance(l.devant + a.q, bo, regle and regle.moments, now, ((a.terme or now) - now) / 3600, a.unit, m.marchandise)
+  l.chance = ns.Conseils.chance(l.devant, a.q, bo, regle and regle.moments, now, ((a.terme or now) - now) / 3600, a.unit, m.marchandise)
   if not l.chance then return end
   local o = lotDe[a.id]
   local autre -- le moins cher hors les nôtres

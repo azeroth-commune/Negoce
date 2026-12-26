@@ -199,25 +199,26 @@ function Conseils.attente(devant, d)
 end
 
 -- La chance de vente (glossaire), la formule de Bourselourde (macros/chance.sql : changer les deux ensemble) :
---   chance = 1 / (1 + a · r^b · x^c),   r = k / (mu · f),   x = prix / niveau, entre 1 et e
--- k : les unités à vendre jusqu'à la nôtre (devant + quantité pour la dernière) ; mu · f : ce que le marché achètera d'ici là
--- (mu du barème, par heure ; f : les heures à venir, chacune pesée par le facteur du Moment, tranches de 4 h, moments[1..6]) ;
--- niveau : le prix habituel, n72 du barème. Ceux qui passeront devant nous sont dans a, b, c, ajustés sur ce qui est vraiment
+--   chance = V / (V + (a · quantité + d · devant) · x^c),   x = prix / niveau, entre 1 et e
+-- V : ce que le marché achètera d'ici là (mu du barème, par heure × les heures à venir, chacune pesée par le facteur du Moment,
+-- tranches de 4 h, moments[1..6]) ; niveau : le prix habituel, n72 du barème. Une unité à nous demande a ventes à venir (d'autres
+-- passent devant entre-temps), une unité devant nous d (elle peut aussi être retirée) : a, d, c ajustés sur ce qui est vraiment
 -- arrivé (étude research/negoce/etude-chance de l'atelier, 26/12).
 -- ponytail: l'heure du Moment est l'heure locale du joueur (Paris pour Bourselourde) ; ailleurs, les tranches glissent.
-local MARCHANDISE, UNITE = { a = 1.9, b = 0.69, c = 3.2 }, { a = 3.2, b = 0.76, c = 2.6 }
-function Conseils.p(k, mu, f, rel, marchandise)
-  if not (mu * f > 0) then return 0 end
-  local x = marchandise and MARCHANDISE or UNITE
-  return 1 / (1 + x.a * (k / (mu * f)) ^ x.b * math.min(math.exp(1), math.max(1, rel or 1)) ^ x.c)
+local MARCHANDISE, UNITE = { a = 4.1, d = 1, c = 3.7 }, { a = 4.7, d = 2.2, c = 3.2 }
+function Conseils.p(devant, q, ventes, rel, marchandise)
+  if not (ventes > 0) then return 0 end
+  local k = marchandise and MARCHANDISE or UNITE
+  return ventes / (ventes + (k.a * q + k.d * devant) * math.min(math.exp(1), math.max(1, rel or 1)) ^ k.c)
 end
--- La chance que k unités soient parties d'ici `reste` heures, 48 au plus. b : la ligne du barème (sans mu : nil, un vieux barème).
-function Conseils.chance(k, b, moments, t0, reste, prix, marchandise)
+-- La chance que nos q unités, derrière `devant`, soient toutes parties d'ici `reste` heures, 48 au plus. b : la ligne du barème
+-- (sans mu : nil, un vieux barème).
+function Conseils.chance(devant, q, b, moments, t0, reste, prix, marchandise)
   if not (b and b.mu and moments and reste and reste > 0) then return end
   reste = math.min(reste, 48)
   local f = 0
   for i = 0, math.ceil(reste) - 1 do f = f + math.min(1, reste - i) * (moments[math.floor(date("*t", t0 + i * 3600).hour / 4) + 1] or 1) end
-  return Conseils.p(k, b.mu, f, prix and b.n72 and b.n72 > 0 and prix / b.n72 or 1, marchandise)
+  return Conseils.p(devant, q, b.mu * f, prix and b.n72 and b.n72 > 0 and prix / b.n72 or 1, marchandise)
 end
 
 -- Le conseil d'une annonce (Negoce#174, revu le 26/12) : « annuler » (pour reposer au prix du mode marchand) seulement quand
