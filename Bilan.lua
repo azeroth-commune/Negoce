@@ -75,41 +75,40 @@ function Bilan.points(maintenant)
 end
 
 function Bilan.construire(vue)
-  vue.phrase = vue:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  vue.phrase:SetPoint("TOPLEFT", 18, -38)
+  vue.phrase = lib.Texte(vue, "CarnetTexte")
+  vue.phrase:SetPoint("TOPLEFT", 18, -42)
   vue.phrase:SetPoint("RIGHT", -24, 0)
   vue.phrase:SetJustifyH("LEFT")
-  vue.latent = vue:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  vue.latent = lib.Texte(vue)
   vue.latent:SetPoint("TOPLEFT", vue.phrase, "BOTTOMLEFT", 0, -4)
   vue.latent:SetPoint("RIGHT", -24, 0)
   vue.latent:SetJustifyH("LEFT")
   vue.graphe = CreateFrame("Frame", nil, vue)
-  vue.graphe:SetPoint("TOPLEFT", 70, -98)
+  vue.graphe:SetPoint("TOPLEFT", 70, -106)
   vue.graphe:SetPoint("BOTTOMRIGHT", -24, 64)
   local fond = vue.graphe:CreateTexture(nil, "BACKGROUND")
   fond:SetAllPoints()
-  fond:SetColorTexture(0, 0, 0, 0.25)
+  fond:SetColorTexture(lib.Couleur("carte"))
   vue.legende = {}
   local x = 0
   for i, s in ipairs(SERIES) do
-    local l = vue:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local l = lib.Texte(vue, "CarnetEtiquette")
     l:SetPoint("BOTTOMLEFT", vue.graphe, "TOPLEFT", x, 6)
     l:SetText(s[2])
-    l:SetTextColor(s[3], s[4], s[5])
+    l:SetTextColor(lib.Encre(s[3], s[4], s[5]))
     x = x + l:GetStringWidth() + 16
     vue.legende[i] = l
   end
-  local gain = vue:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  local gain = lib.Texte(vue, "CarnetMentionPetite")
   gain:SetPoint("BOTTOMLEFT", vue.graphe, "TOPLEFT", x, 6)
   gain:SetText("Barres : gain réalisé de chaque session, de 17 h à 17 h")
-  gain:SetTextColor(0.6, 0.6, 0.6)
-  vue.vide = vue:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  vue.vide = lib.Texte(vue, "CarnetMention")
   vue.vide:SetPoint("CENTER", vue.graphe)
   vue.vide:SetText("Pas encore de point : la courbe commence à la dernière resynchronisation.")
   vue.lignes, vue.etiquettes, vue.barres = {}, {}, {}
   -- Le survol : un trait vertical sur le point le plus proche de la souris, et sa bulle (Bilan.bulle).
   vue.repere = vue.graphe:CreateTexture(nil, "OVERLAY")
-  vue.repere:SetColorTexture(1, 1, 1, 0.5)
+  vue.repere:SetColorTexture(lib.Couleur("prune", 0.5))
   vue.repere:SetWidth(1)
   vue.repere:Hide()
   vue.graphe:EnableMouse(true)
@@ -177,7 +176,7 @@ end
 local function barre(vue, k)
   local b = vue.barres[k]
   if not b then
-    b = { fond = vue.graphe:CreateTexture(nil, "BORDER"), gain = vue.graphe:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") }
+    b = { fond = vue.graphe:CreateTexture(nil, "BORDER"), gain = lib.Texte(vue.graphe) }
     vue.barres[k] = b
   end
   b.fond:ClearAllPoints()
@@ -196,7 +195,7 @@ local function barres(vue, X, Y0, parGain, w)
     local h, plus = math.max(1, math.abs(s.gain) * parGain), s.gain >= 0
     b.fond:SetPoint(plus and "BOTTOMLEFT" or "TOPLEFT", vue.graphe, "BOTTOMLEFT", x0 + 2, Y0)
     b.fond:SetSize(math.max(1, x1 - x0 - 4), h)
-    b.fond:SetColorTexture(plus and 0.35 or 0.9, plus and 0.8 or 0.3, plus and 0.45 or 0.3, k == #vue.sessions and 0.2 or 0.4)
+    b.fond:SetColorTexture(lib.Couleur(plus and "olive_clair" or "brique_clair", k == #vue.sessions and 0.5 or 1))
     b.gain:SetText(lib.ArgentSigne(math.floor(s.gain + 0.5)))
     local l = b.gain:GetStringWidth()
     local x = math.min(w - l, math.max(0, (x0 + x1 - l) / 2))
@@ -210,7 +209,7 @@ end
 local function etiquette(vue, n)
   local e = vue.etiquettes[n]
   if not e then
-    e = vue:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    e = lib.Texte(vue, "CarnetEtiquette")
     vue.etiquettes[n] = e
   end
   e:ClearAllPoints()
@@ -269,7 +268,7 @@ function Bilan.rafraichir(vue, maintenant)
     for i = 2, #pts do
       n = n + 1
       local l = ligne(vue, n, 2)
-      l:SetColorTexture(s[3], s[4], s[5], 1)
+      l:SetColorTexture(lib.Encre(s[3], s[4], s[5]))
       l:SetStartPoint("BOTTOMLEFT", vue.graphe, X(pts[i - 1].t), Y(pts[i - 1].compte[s[1]] or 0))
       l:SetEndPoint("BOTTOMLEFT", vue.graphe, X(pts[i].t), Y(pts[i].compte[s[1]] or 0))
     end
@@ -291,7 +290,7 @@ function Bilan.rafraichir(vue, maintenant)
     e:SetText(date("%d/%m", jour))
     n = n + 1
     local l = ligne(vue, n, 1)
-    l:SetColorTexture(1, 1, 1, 0.12)
+    l:SetColorTexture(lib.Couleur("trait"))
     l:SetStartPoint("BOTTOMLEFT", vue.graphe, X(jour), 0)
     l:SetEndPoint("BOTTOMLEFT", vue.graphe, X(jour), h)
     jour = jour + 86400

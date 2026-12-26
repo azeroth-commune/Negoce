@@ -583,7 +583,7 @@ local BY_ITEM = {
     fmt = lib.ArgentCourt, tip = "Encaissé en moyenne par unité vendue (part de l'HV déduite, dépôt rendu compris)." },
   { key = "deposits", title = "Dépôts", w = 56, align = "RIGHT", get = function(s) return s.deposits end, fmt = lib.ArgentCourt,
     tip = "Dépôts versés à la mise en vente (rendus si l'objet se vend)." },
-  { key = "onSale", title = "En vente", w = 50, align = "RIGHT", get = function(s) return s.onSale end, fmt = count,
+  { key = "onSale", title = "En vente", w = 60, align = "RIGHT", get = function(s) return s.onSale end, fmt = count,
     tip = "Estimation : mis en vente − revenus − vendus." },
   { key = "money", title = "Bilan", w = 70, align = "RIGHT", get = function(s) return s.money end, fmt = lib.ArgentSigne,
     tip = "Tout ce qui est entré moins tout ce qui est sorti pour cet objet." },
@@ -597,11 +597,11 @@ local OPS = {
   { key = "t", title = "Date", w = 74, get = function(e) return e.t end, fmt = date },
   { key = "who", title = "Perso", w = 90, asc = true, get = function(e) return ns.nomDuPerso(e.who) end,
     fmt = function(v) return v end },
-  { key = "kind", title = "Opération", w = 96, asc = true, get = function(e)
+  { key = "kind", title = "Opération", w = 102, asc = true, get = function(e)
       return (KIND[e.kind] or e.kind) .. (e.soi and " (pour soi)" or "") .. (e.kind == "constat" and (not e.id and " : or" or (e.qty or 0) > 0 and " : apparu" or " : sorti") or "")
     end,
     fmt = function(v, e) return (e.money or 0) >= 0 and v or ("|cffcccccc" .. v .. "|r") end },
-  { key = "item", title = "Objet", w = 170, asc = true, extensible = true, get = itemName, fmt = itemText,
+  { key = "item", title = "Objet", w = 164, asc = true, extensible = true, get = itemName, fmt = itemText,
     icon = itemIcon },
   { key = "qty", title = "Qté", w = 40, align = "RIGHT", get = function(e) return e.qty end },
   { key = "unit", title = "Prix/u", w = 60, align = "RIGHT",
@@ -645,9 +645,9 @@ local function build()
   frame = lib.Fenetre("NegoceLedgerFrame", "Journal", 600, 300) -- 300 : le tableau défile
   frame.period, frame.view = 2, 1
   -- La période : un menu déroulant, la période choisie écrite dessus (skill ui-addon).
-  local period = CreateFrame("DropdownButton", nil, frame, "WowStyle1DropdownTemplate")
+  local period = lib.Choix(frame)
   period:SetWidth(110)
-  period:SetPoint("TOPLEFT", 14, -38)
+  period:SetPoint("TOPLEFT", 14, -44)
   period:SetupMenu(function(_, root)
     for i, p in ipairs(PERIODS) do
       root:CreateRadio(p[2], function(k) return frame.period == k end, function(k) frame.period = k; refresh() end, i)
@@ -656,22 +656,13 @@ local function build()
   -- Les deux vues : des onglets en haut, après la période.
   frame.vues = CreateFrame("Frame", nil, frame)
   frame.vues:SetAllPoints()
-  frame.vues.Tabs = {}
-  for i, label in ipairs({ "Par objet", "Opérations" }) do
-    local t = CreateFrame("Button", nil, frame.vues, "PanelTopTabButtonTemplate")
-    t:SetID(i)
-    t:SetText(label)
-    t:SetScript("OnClick", function() frame.view = i; refresh() end)
-    frame.vues.Tabs[i] = t
-  end
-  frame.vues.Tabs[1]:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 140, -66)
-  PanelTemplates_SetNumTabs(frame.vues, 2) -- (accroche le 2e à droite du 1er)
+  lib.Onglets(frame.vues, { "Par objet", "Opérations" }, function(i) frame.view = i; refresh() end, { "BOTTOMLEFT", frame, "TOPLEFT", 140, -67 })
   local w1, w2
-  byItem, w1 = lib.Tableau(frame, BY_ITEM, { store = NegoceDB.sort, name = "journal_objets", sort = "money", top = 70,
+  byItem, w1 = lib.Tableau(frame, BY_ITEM, { store = NegoceDB.sort, name = "journal_objets", sort = "money", top = 76,
     onClick = function(s) frame.trace, frame.view = s.key, 3; refresh() end }) -- clic : le tracé de l'objet
-  ops, w2 = lib.Tableau(frame, OPS, { store = NegoceDB.sort, name = "journal_ops", sort = "t", top = 70 })
+  ops, w2 = lib.Tableau(frame, OPS, { store = NegoceDB.sort, name = "journal_ops", sort = "t", top = 76 })
   frame:SetWidth(math.max(w1, w2) + 50)
-  frame.status = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  frame.status = lib.Texte(frame, "CarnetMentionPetite")
   frame.status:SetPoint("BOTTOMLEFT", 14, 10)
   frame.status:SetPoint("BOTTOMRIGHT", -26, 10) -- pas sous la poignée
   frame.status:SetJustifyH("LEFT")

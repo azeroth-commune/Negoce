@@ -490,7 +490,7 @@ test("recherches une à une, puis le prix et l'état sur chaque bouton", functio
         assertEquals("Poser 1 / 2 à " .. P(80), vente(C), "un des 3 déjà en vente")
         assertEquals("Poser 1 / 3 à " .. P(79), vente(D))
         assertEquals("Poser 4 à " .. P(100), vente(E))
-        assertEquals(gris("pas dans les sacs"), texte(F))
+        assertEquals(gris("hors des sacs"), texte(F))
         assertEquals("Poser 4 à " .. P(150), vente(G), "ce qui est dans les sacs")
     end)
     finir()
@@ -676,7 +676,7 @@ test("onglet Annonces (#173) : recherches à l'ouverture, devant nous en jauge d
         local r = ligne(A)
         local devant = r.cells[4]:GetText()
         assertTrue(devant:find("3 devant · 1 h", 1, true) ~= nil, "3 moins chères, 2 par heure : " .. devant)
-        assertTrue(devant:find(":47:155:47|t", 1, true) ~= nil, "l'attente tient avant l'échéance : verte")
+        assertTrue(devant:find(":128:140:51|t", 1, true) ~= nil, "l'attente tient avant l'échéance : verte")
         assertTrue(r.cells[1]:GetText():find("Dépassée", 1, true) ~= nil, "un autre moins cher")
         assertEquals("0 min", r.cells[5]:GetText(), "l'âge de la donnée")
         assertEquals("–", ligne(B_).cells[4]:GetText(), "pas encore de recherche")
@@ -692,11 +692,11 @@ test("onglet Annonces (#173) : recherches à l'ouverture, devant nous en jauge d
         ecouler(16 * 60)
         FireEvent("BAG_UPDATE_DELAYED")
         devant = ligne(A).cells[4]:GetText()
-        assertTrue(devant:find(":107:107:107|t", 1, true) ~= nil and devant:find("|cff9d9d9d", 1, true) ~= nil, "grisée : " .. devant)
+        assertTrue(devant:find(":155:138:131|t", 1, true) ~= nil and devant:find("|cff9d9d9d", 1, true) ~= nil, "grisée : " .. devant)
         assertEquals("16 min", ligne(A).cells[5]:GetText())
         -- l'attente plus longue que le temps restant : rouge
         reponseMarchandise(A, { { 110, 30 }, { 120, 6, true } })
-        assertTrue(ligne(A).cells[4]:GetText():find(":176:48:48|t", 1, true) ~= nil, "15 h d'attente pour 5 h : rouge")
+        assertTrue(ligne(A).cells[4]:GetText():find(":194:83:76|t", 1, true) ~= nil, "15 h d'attente pour 5 h : rouge")
     end)
     finir()
     assertEquals("", ok and "" or tostring(err))
@@ -845,7 +845,8 @@ test("maintenance : la pose demande une confirmation, le clic suivant confirme (
         clic(A)
         FireEvent("AUCTION_HOUSE_POST_WARNING")
         assertEquals(1, #poses)
-        assertEquals("Confirmer (maintenance)", texte(A), "le bouton attend le clic de confirmation")
+        assertEquals("Confirmer", texte(A), "le bouton attend le clic de confirmation")
+        assertTrue(bulleLot(A):find("maintenance", 1, true) ~= nil, "la bulle dit pourquoi")
         assertEquals(0, #confirmations, "rien de confirmé sans clic")
         clic(A)
         assertEquals(1, #poses, "la confirmation ne repose pas")
@@ -900,7 +901,7 @@ test("pile verrouillée pendant la pose : pas dans les sacs ; libre, elle se pos
         FireEvent("AUCTION_HOUSE_AUCTION_CREATED", 1)
         pret()
         assertEquals(G, requetes[#requetes], "le lot recherché par son id")
-        assertEquals(gris("pas dans les sacs"), texte(G), "pile verrouillée : rien à poser")
+        assertEquals(gris("hors des sacs"), texte(G), "pile verrouillée : rien à poser")
         bouchon(C_Container, "GetContainerItemInfo", function(bag, slot) -- 5 de plus reçus (courrier), libres
             local it = info(bag, slot)
             if it and it.itemID == G then return { itemID = G, stackCount = 5 } end
@@ -1356,12 +1357,12 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         table.insert(NegoceDB.offre[A], 1, { t = time() - 3600, q = 40 })
         f.vendre:Refresh()
         assertEquals("20 |cff40ff40-50 %|r", lotsAffiches()[1].cells[8]:GetText(), "l'offre fond")
-        -- jauge (#108) : étiage 10, crue 50 ; maintenant 20 (barre 4, blanche), il y a 1 h 40 (barre 10, gris clair)
-        local F = { "2f6b2f", "2f6b2f", "2f6b2f", "2f6b2f", "6b6b2f", "6b6b2f", "6b6b2f", "6b6b2f", "6b2f2f", "6b2f2f", "6b2f2f", "6b2f2f" }
+        -- jauge (#108) : étiage 10, crue 50 ; maintenant 20 (barre 4, prune), il y a 1 h 40 (barre 10, taupe)
+        local F = { "c6cd9a", "c6cd9a", "c6cd9a", "c6cd9a", "e6c894", "e6c894", "e6c894", "e6c894", "e0aaa5", "e0aaa5", "e0aaa5", "e0aaa5" }
         local function jauge(pre, couleurs, post)
             local x = { pre }
             for k = 1, 12 do
-                local c, trait = couleurs[k] or F[k], couleurs[k] == "ffffff" or couleurs[k] == "b0b0b0"
+                local c, trait = couleurs[k] or F[k], couleurs[k] == "432d42" or couleurs[k] == "8f7f79"
                 x[#x + 1] = ("|TInterface\\Buttons\\WHITE8x8:%d:4:0:0:8:8:0:8:0:8:%d:%d:%d|t"):format(trait and 14 or 9,
                     tonumber(c:sub(1, 2), 16), tonumber(c:sub(3, 4), 16), tonumber(c:sub(5, 6), 16))
             end
@@ -1370,15 +1371,15 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         end
         NegoceDonnees = { etiage = { [A] = { e = 10, c = 50, h = 9 } } }
         f.vendre:Refresh()
-        assertEquals(jauge(" ", { [4] = "ffffff", [10] = "b0b0b0" }, " "), lotsAffiches()[1].cells[8]:GetText(), "jauge")
+        assertEquals(jauge(" ", { [4] = "432d42", [10] = "8f7f79" }, " "), lotsAffiches()[1].cells[8]:GetText(), "jauge")
         -- dont 10 à nous : hors les nôtres, 10 = l'étiage (barre 1) ; barres 2 et 3 en gris
         NegoceDB.offre[A][#NegoceDB.offre[A]].m = 10
         f.vendre:Refresh()
-        assertEquals(jauge(" ", { [2] = "808080", [3] = "808080", [4] = "ffffff", [10] = "b0b0b0" }, " "), lotsAffiches()[1].cells[8]:GetText(), "notre part")
+        assertEquals(jauge(" ", { [2] = "b9aca6", [3] = "b9aca6", [4] = "432d42", [10] = "8f7f79" }, " "), lotsAffiches()[1].cells[8]:GetText(), "notre part")
         -- sous l'étiage : la pointe verte, la barre du moment collée au bord
         NegoceDonnees.etiage[A] = { e = 30, c = 90, h = 9 }
         f.vendre:Refresh()
-        assertEquals(jauge("|cff40ff40<|r", { [1] = "ffffff", [3] = "b0b0b0" }, " "), lotsAffiches()[1].cells[8]:GetText(), "sous l'étiage")
+        assertEquals(jauge("|cff40ff40<|r", { [1] = "432d42", [3] = "8f7f79" }, " "), lotsAffiches()[1].cells[8]:GetText(), "sous l'étiage")
         -- la courbe des 24 h dans la bulle (#111)
         NegoceDonnees.courbe = { [A] = { t = time(), q = { 90, 60, 30 } } }
         local r1 = lotsAffiches()[1]
@@ -1404,7 +1405,7 @@ test("lots en cours : onglet d'ouverture, colonnes, tri, bouton qui pose au-dess
         assertEquals("Poser 10", texteBouton(r[2]))
         assertEquals(C, r[3].item.id)
         assertEquals("1/3", r[3].cells[2]:GetText(), "posé en partie : le reste hors de l'HV")
-        assertEquals(gris("pas dans les sacs"), texteBouton(r[3]))
+        assertEquals(gris("hors des sacs"), texteBouton(r[3]))
         r[3].cells[#r[3].cells]:Click()
         assertEquals(0, #poses, "rien à poser : le clic ne fait rien")
         r[1].cells[#r[1].cells]:Click()
@@ -1511,12 +1512,29 @@ test("lots en cours : patron, en vente à la fois selon le débit", function()
         reponseObjet(C, { { 80, 1, true }, { 90, 1 } }) -- le nôtre, le moins cher
         local r = lotsAffiches()
         assertEquals(1, #r)
-        assertTrue(texteBouton(r[1]):find("attend : 1 en vente", 1, true) ~= nil, texteBouton(r[1]))
+        assertEquals(gris("attend"), texteBouton(r[1]))
+        assertFalse(r[1].cells[#r[1].cells]:IsEnabled(), "grisé")
+        assertTrue(bulleLot(C):find("Attend : 1 en vente, pas plus", 1, true) ~= nil, bulleLot(C))
         r[1].cells[#r[1].cells]:Click()
         assertEquals(0, #poses, "déjà un en vente : rien à poser")
         NegoceDonnees.debit[C] = 15 -- 15 par jour : 15 à la fois, 1 déjà en vente
         FireEvent("BAG_UPDATE_DELAYED")
         assertEquals("Poser 1 / 3", texteBouton(lotsAffiches()[1]))
+        assertTrue(lotsAffiches()[1].cells[#r[1].cells]:IsEnabled())
+        -- Deux lots du même patron, un seul à la fois, aucun en vente : le second attend son tour derrière le premier.
+        table.insert(NegoceDB.ledger, { t = time() - 1800, who = moi, kind = "achat_hv", id = C, qty = 2, money = -100, revente = 50, seance = 2 })
+        NegoceDonnees.debit[C] = 1
+        monde({ { C, 6 } }, {})
+        reponseObjet(C, { { 90, 1 } })
+        FireEvent("BAG_UPDATE_DELAYED")
+        local textes, attend = {}, nil
+        for _, l in ipairs(lotsAffiches()) do textes[#textes + 1] = texteBouton(l); if texteBouton(l) == gris("attend") then attend = l end end
+        assertNotNil(attend, table.concat(textes, " ; "))
+        attend:GetScript("OnEnter")(attend)
+        local bulle = {}
+        for i = 1, GameTooltip:NumLines() do bulle[#bulle + 1] = _G["GameTooltipTextLeft" .. i]:GetText() or "" end
+        GameTooltip:Hide()
+        assertTrue(table.concat(bulle, "\n"):find("Attend son tour : un autre lot du même objet", 1, true) ~= nil, table.concat(bulle, "\n"))
     end)
     NegoceDB.ledger, NegoceDB.owned = journal, nil
     finir()
@@ -1534,7 +1552,7 @@ test("lots : rangé à la banque, le bouton le dit", function()
         hv(true)
         FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
         assertEquals(C, lotsAffiches()[1].item.id)
-        assertEquals("|cff9d9d9dà la banque : 2|r", texteBouton(lotsAffiches()[1]))
+        assertEquals("|cff9d9d9dbanque : 2|r", texteBouton(lotsAffiches()[1]))
     end)
     NegoceDB.ledger = journal
     finir()
@@ -1559,7 +1577,7 @@ test("lots : au courrier sur le bouton ; ⟳ relève le moins cher de chaque lot
         reponseObjet(C, { { 450, 1 } })
         local r = lotsAffiches()
         local lc = r[1].item.id == C and r[1] or r[2]
-        assertTrue(texteBouton(lc):find("au courrier : 3", 1, true) ~= nil, texteBouton(lc))
+        assertTrue(texteBouton(lc):find("courrier : 3", 1, true) ~= nil, texteBouton(lc))
         assertEquals(AzerothCommune.ArgentCourt(450), lc.cells[5]:GetText(), "le moins cher du lot hors des sacs")
         local avant = #requetes
         NegoceMarchandFrame.relever:Click()
@@ -1721,6 +1739,7 @@ local function menuChoisir(r, texte)
     function racine:CreateTitle() end
     function racine:CreateButton(t, fn) choix[t] = fn; return racine end
     function racine:CreateRadio() end
+    function racine:EnumerateElementDescriptions() return ipairs({}) end -- (le socle y met ses encres)
     gen(nil, racine)
     assertNotNil(choix[texte], texte)
     choix[texte]()
@@ -2200,7 +2219,8 @@ test("Boîte lue (#156, #157) : l'annonce finie est à lire, la boîte tranche e
         assertEquals(1, #ops("annonce_finie"), "marquée une fois")
         FireEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
         reponseMarchandise(A, { { 180, 20 } })
-        assertEquals(gris("6 à lire au courrier"), texte(A), "l'onglet Vendre ne propose pas de les vendre")
+        assertEquals(gris("6 à lire"), texte(A), "l'onglet Vendre ne propose pas de les vendre")
+        assertTrue(bulleLot(A):find("6 à lire au courrier", 1, true) ~= nil, bulleLot(A))
         hv(false)
         -- La boîte : une lettre porte 6 A (les 4 attendus + 2 revenus) ; les 2 B_ ne sont plus nulle part
         local plusTard
