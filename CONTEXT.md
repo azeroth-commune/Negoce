@@ -58,6 +58,10 @@ _Avoid_: stock (le stock, c'est le nôtre)
 **Creux** / **Pic**:
 Le prix au plus bas / au plus haut. Un creux : le prix le plus bas tombe nettement sous son niveau (≤ 85 % de la médiane des 72 h) ; le moment d'acheter, et jamais celui de couper un lot. Le pic tombe à l'étiage.
 
+**Carte des prix**:
+Le moins cher d'un objet heure par heure sur 7 jours, dessiné comme un agenda (un jour par colonne), coloré face à son habitude : la médiane de ces 7 jours. Elle répond à l'acheteur : acheter maintenant, ou attendre. C'est l'écart du prix à son habitude qui le dit, pas l'heure.
+_Avoid_: heatmap (à l'écrit)
+
 **Étiage** / **Crue**:
 L'offre d'un objet à son plus bas / à son plus haut de la journée. À l'étiage le prix est au pic : le moment de poser ; à la crue (le soir, quand l'offre s'empile), le moment d'acheter, pas de poser. L'étiage habituel : la médiane des minima quotidiens de l'offre sur 7 jours, avec l'heure où il tombe le plus souvent.
 _Avoid_: creux de l'offre, creux du stock (creux, c'est le prix)

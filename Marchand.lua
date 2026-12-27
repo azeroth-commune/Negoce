@@ -1090,7 +1090,11 @@ end
 local function bulleObjet(self)
   local o = self:GetParent().ordre
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-  if o.soi then bulleSurveillance(o.ligne, GameTooltip); return GameTooltip:Show() end
+  if o.soi then
+    bulleSurveillance(o.ligne, GameTooltip)
+    GameTooltip:AddLine("Clic : sa carte des prix sur 7 jours", 1, 0.82, 0)
+    return GameTooltip:Show()
+  end
   GameTooltip:SetItemByID(o.id)
   GameTooltip:AddLine(" ")
   GameTooltip:AddLine(("Ordre de la séance : %d à acheter, jamais au-dessus de %s"):format(o.reste, lib.Argent(o.prixMax)), 1, 0.82, 0, true)
@@ -1105,6 +1109,7 @@ local function bulleObjet(self)
     if o.u then notes[#notes + 1] = "se vend à l'unité" end
     if notes[1] then GameTooltip:AddLine(table.concat(notes, " ; "), 0.8, 0.8, 0.8, true) end
   end
+  GameTooltip:AddLine("Clic : sa carte des prix sur 7 jours", 1, 0.82, 0)
   GameTooltip:Show()
 end
 
@@ -1123,7 +1128,11 @@ local function nouvelleLigne()
   l.objet:SetScript("OnClick", function(self, bouton)
     local o = self:GetParent().ordre
     if HandleModifiedItemClick(lienObjet(o.id)) then return end
-    if bouton == "RightButton" and o.soi and not o.ligne.projet then menuSurveillance(o.ligne) end
+    if bouton == "RightButton" then
+      if o.soi and not o.ligne.projet then menuSurveillance(o.ligne) end
+    elseif not IsModifierKeyDown() and not ns.montrerCarte(o.id, basHV(o.id)) then
+      print(("Négoce : pas encore de carte des prix pour %s (absent du barème, ou moins de 48 heures relevées)."):format(ns.nomObjet(o.id)))
+    end
   end)
   l.objet:SetScript("OnEnter", bulleObjet)
   l.objet:SetScript("OnLeave", function() GameTooltip:Hide() end)
