@@ -1,5 +1,6 @@
 -- La carte des prix (28/12/2026) : lue du barème, ouverte d'un clic dans l'onglet Acheter ou par l'achat ouvert à l'HV.
-local ID, AUTRE = 2589, 2592
+-- Des objets que les autres tests n'utilisent pas : le Négoce garde en mémoire le prix lu à l'HV (ici, un faux).
+local ID, AUTRE = 3182, 4338
 local C = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 local function signes(prix)
     local n = prix and 1 + math.floor(math.log(prix) / 0.005 + 0.5) or 0
