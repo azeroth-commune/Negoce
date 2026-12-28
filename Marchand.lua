@@ -85,6 +85,12 @@ local function basHV(id)
   if m and not m.perime then return m.bas end
   return apercu[id] or m and m.bas
 end
+-- Le prix du moment pour la carte des prix : toute une pile, sinon le moins cher de la liste.
+local function prixCarte(id)
+  local m = marche[id]
+  if not (m and not m.perime and m.annonces) then return basHV(id) end
+  return ns.prixPile(id, function(k) local a = m.annonces[k] if a then return a.prix, a.q end end)
+end
 local function aNous(m) -- nos unités dans une réponse de recherche
   local n = 0
   for _, a in ipairs(m.annonces or {}) do n = n + (a.miens or (a.aMoi and a.q) or 0) end
@@ -1130,7 +1136,7 @@ local function nouvelleLigne()
     if HandleModifiedItemClick(lienObjet(o.id)) then return end
     if bouton == "RightButton" then
       if o.soi and not o.ligne.projet then menuSurveillance(o.ligne) end
-    elseif not IsModifierKeyDown() and not ns.montrerCarte(o.id, basHV(o.id)) then
+    elseif not IsModifierKeyDown() and not ns.montrerCarte(o.id, prixCarte(o.id)) then
       print(("Négoce : pas encore de carte des prix pour %s (absent du barème, ou moins de 48 heures relevées)."):format(ns.nomObjet(o.id)))
     end
   end)

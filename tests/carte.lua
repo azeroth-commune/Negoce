@@ -13,7 +13,7 @@ local function avec(dernier, fn, cor)
     NegoceDonnees = { bareme = { t = time(), regle = {}, [ID] = { cor = cor, carte = "00" .. signes(1000):rep(166) .. signes(dernier) } } }
     local ok, err = pcall(fn)
     NegoceDonnees, C_AuctionHouse.GetCommoditySearchResultInfo = avant, scan
-    if NegoceCarteFrame then NegoceCarteFrame:Hide() end
+    if NegoceCartePrixFrame then NegoceCartePrixFrame:Hide() end
     if not ok then error(err, 0) end
 end
 local function clic(id)
@@ -26,16 +26,16 @@ local function clic(id)
     end
     error("pas de ligne pour " .. id)
 end
-local function verdict() return NegoceCarteFrame.verdict:GetText() end
+local function verdict() return NegoceCartePrixFrame.verdict:GetText() end
 
 test("Carte des prix : un clic sur une ligne d'Acheter l'ouvre, avec le conseil du prix du moment", function()
     local surv = NegoceDB.surveillance
     for _, x in ipairs({ { 700, "Achète" }, { 1000, "Achète, rien à attendre" }, { 1200, "Attends, si rien ne presse" }, { 1500, "Attends demain" } }) do
         avec(x[1], function()
             clic(ID)
-            assertTrue(NegoceCarteFrame:IsShown(), "ouverte")
+            assertTrue(NegoceCartePrixFrame:IsShown(), "ouverte")
             assertEquals(x[2], verdict())
-            local f = NegoceCarteFrame
+            local f = NegoceCartePrixFrame
             assertEquals(nil, f.cases[1].prix, "sans relevé")
             assertTrue(math.abs(f.cases[2].prix - 1000) <= 3 and math.abs(f.cases[168].prix - x[1]) <= 4, "prix relus à 0,3 % près")
             assertEquals(1000, math.floor(f.habitude / 10 + 0.5) * 10)
@@ -46,7 +46,7 @@ test("Carte des prix : un clic sur une ligne d'Acheter l'ouvre, avec le conseil 
         end)
     end
     avec(1500, function() clic(ID); assertEquals("Prudence", verdict()) end, time() - 86400)
-    avec(1000, function() clic(AUTRE); assertFalse(NegoceCarteFrame:IsShown(), "pas de relevés : pas de carte") end)
+    avec(1000, function() clic(AUTRE); assertFalse(NegoceCartePrixFrame:IsShown(), "pas de relevés : pas de carte") end)
     NegoceDB.surveillance = surv
     FireEvent("AUCTION_HOUSE_CLOSED")
 end)
@@ -54,25 +54,30 @@ end)
 test("Carte des prix : suit l'achat d'Auctionator, pas les recherches du Négoce, et se ferme avec lui", function()
     avec(1000, function()
         local vrai = AuctionatorBuyCommodityFrame
+        local bouchonPile
         local a = CreateFrame("Frame", nil, UIParent)
         AuctionatorBuyCommodityFrame = a
         a:Show()
         a.expectedItemID = AUTRE
-        C_AuctionHouse.GetCommoditySearchResultInfo = function() return { unitPrice = 1500, quantity = 3 } end
+        C_AuctionHouse.GetCommoditySearchResultInfo = function(_, k)
+            return ({ { unitPrice = 700, quantity = 1 }, { unitPrice = 1500, quantity = 500 } })[k] -- une unité bradée, puis le vrai prix
+        end
+        bouchonPile = C_Item.GetItemMaxStackSizeByID
+        C_Item.GetItemMaxStackSizeByID = function() return 20 end
         FireEvent("COMMODITY_SEARCH_RESULTS_UPDATED", ID)
-        assertFalse(NegoceCarteFrame:IsShown(), "un autre objet que celui qu'on regarde")
+        assertFalse(NegoceCartePrixFrame:IsShown(), "un autre objet que celui qu'on regarde")
         a.expectedItemID = ID
         FireEvent("COMMODITY_SEARCH_RESULTS_UPDATED", ID)
-        assertTrue(NegoceCarteFrame:IsShown())
+        assertTrue(NegoceCartePrixFrame:IsShown())
         assertEquals("Attends demain", verdict(), "le prix de l'HV, pas le dernier relevé")
-        NegoceCarteFrame:Hide()
+        NegoceCartePrixFrame:Hide()
         FireEvent("COMMODITY_SEARCH_RESULTS_UPDATED", ID)
-        assertFalse(NegoceCarteFrame:IsShown(), "fermée à la main : elle le reste")
+        assertFalse(NegoceCartePrixFrame:IsShown(), "fermée à la main : elle le reste")
         a:Hide(); a:Show()
         FireEvent("COMMODITY_SEARCH_RESULTS_UPDATED", ID)
-        assertTrue(NegoceCarteFrame:IsShown(), "l'achat rouvert : la carte aussi")
+        assertTrue(NegoceCartePrixFrame:IsShown(), "l'achat rouvert : la carte aussi")
         a:Hide()
-        assertFalse(NegoceCarteFrame:IsShown(), "fermée avec l'achat")
-        AuctionatorBuyCommodityFrame = vrai
+        assertFalse(NegoceCartePrixFrame:IsShown(), "fermée avec l'achat")
+        AuctionatorBuyCommodityFrame, C_Item.GetItemMaxStackSizeByID = vrai, bouchonPile
     end)
 end)

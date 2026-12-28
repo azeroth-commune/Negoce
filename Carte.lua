@@ -35,16 +35,16 @@ end
 -- le prix 24 h plus tard ; l'heure de la journée, elle, ne compte que pour 1 à 2 %. Tranches fixées d'avance (la page « Quand poser »).
 -- { jusqu'à prix / habitude, mot, encre, feutre, ce qui s'est passé le lendemain }
 local AVIS = {
-  { 0.9, "Achète", "olive", "olive_clair", "À ce prix-là, il était moins cher le lendemain seulement 1 fois sur 3." },
-  { 1.1, "Achète, rien à attendre", "olive", "olive_pale", "À ce prix-là, le lendemain était aussi souvent plus cher que moins cher." },
-  { 1.25, "Attends, si rien ne presse", "ambre", "ambre_pale", "À ce prix-là, il était moins cher le lendemain 6 fois sur 10, d'environ 6 %." },
-  { math.huge, "Attends demain", "ambre", "ambre_clair", "À ce prix-là, il était moins cher le lendemain 8 fois sur 10, d'environ 27 %." },
+  { 0.9, "Achète", "olive", "olive_clair", "À ce prix, moins cher le lendemain seulement 1 fois sur 3." },
+  { 1.1, "Achète, rien à attendre", "olive", "olive_pale", "À ce prix, attendre le lendemain ne faisait rien gagner." },
+  { 1.25, "Attends, si rien ne presse", "ambre", "ambre_pale", "À ce prix, moins cher le lendemain 6 fois sur 10, d'environ 6 %." },
+  { math.huge, "Attends demain", "ambre", "ambre_clair", "À ce prix, moins cher le lendemain 8 fois sur 10, d'environ 27 %." },
 }
 local CORRECTIF = 7 * 86400
 -- Rend mot, encre, feutre, explication ; prudence après un correctif récent (l'habitude ne vaut plus rien).
 function ns.avisAchat(c, prix)
   if c.cor and time() - c.cor < CORRECTIF then
-    return "Prudence", "brique", "brique_pale", "Un correctif l'a touché il y a moins de 7 jours : son prix se cherche encore."
+    return "Prudence", "brique", "brique_pale", "Correctif de moins de 7 jours : son prix se cherche encore."
   end
   for _, a in ipairs(AVIS) do
     if prix / c.habitude <= a[1] then return a[2], a[3], a[4], a[5] end
@@ -73,7 +73,10 @@ local function bulle(self)
 end
 local function cacherBulle() GameTooltip:Hide() end
 local function construire()
-  f = lib.Fenetre("NegoceCarteFrame", "Carte des prix", GAUCHE + 8 * L + 16, HAUT + 24 * H + 34, { redimensionnable = false })
+  -- Sous l'HV, près de l'achat : sous la fenêtre du Négoce, agrandie, elle ne tenait pas et les deux se recouvraient (test en
+  -- jeu du 28/12). Déplacée par le joueur, elle garde sa place (socle).
+  f = lib.Fenetre("NegoceCartePrixFrame", "Carte des prix", GAUCHE + 8 * L + 16, HAUT + 24 * H + 34, { redimensionnable = false,
+    place = AuctionHouseFrame and { "TOPLEFT", AuctionHouseFrame, "BOTTOMLEFT", 0, -36 } or nil })
   f.verdict = lib.Texte(f, "CarnetTitre")
   f.verdict:SetPoint("TOPLEFT", 22, -42)
   f.texte = lib.Texte(f, "CarnetPetit")
@@ -120,6 +123,20 @@ local function construire()
   plus:SetText("+40 % face à son habitude")
 end
 
+-- Le prix où l'on aurait toute une pile : une unité bradée ne fait pas une affaire (test en jeu du 28/12 : une étoffe de laine à
+-- 1 pa 08, les suivantes à 1 pa 40). lire(k) rend le prix et la quantité de la k-ième annonce, de la moins chère à la plus
+-- chère ; moins d'une pile en vente : la dernière annonce. nil sans annonce.
+function ns.prixPile(id, lire)
+  local reste, prix = C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(id) or 1, nil
+  local k = 1
+  while reste > 0 do
+    local p, q = lire(k)
+    if not p then break end
+    prix, reste, k = p, reste - q, k + 1
+  end
+  return prix
+end
+
 -- Montre la carte de l'objet ; prix : le moins cher du moment (sinon le dernier relevé). Faux sans relevés pour lui.
 function ns.montrerCarte(id, prix)
   local c = ns.lireCarte(id)
@@ -150,9 +167,6 @@ function ns.montrerCarte(id, prix)
     if c.p[k] then case.fond:SetColorTexture(couleur(c.p[k] / c.habitude)) else case.fond:SetColorTexture(lib.Couleur("trait", 0.35)) end
   end
   for j = colonne + 1, 8 do f.jours[j]:SetText("") end
-  f:ClearAllPoints()
-  local m = NegoceMarchandFrame
-  if m and m:IsShown() then f:SetPoint("TOPLEFT", m, "BOTTOMLEFT", 0, -36) else f:SetPoint("CENTER") end
   f:Show()
   return true
 end
@@ -184,6 +198,9 @@ ev:SetScript("OnEvent", function(_, quoi, id)
     end)
   end
   montree = id
-  local r = C_AuctionHouse.GetCommoditySearchResultInfo(id, 1)
-  if not ns.montrerCarte(id, r and r.unitPrice) and f then f:Hide() end -- pas la carte d'un autre objet
+  local prix = ns.prixPile(id, function(k)
+    local r = C_AuctionHouse.GetCommoditySearchResultInfo(id, k)
+    if r then return r.unitPrice, r.quantity end
+  end)
+  if not ns.montrerCarte(id, prix) and f then f:Hide() end -- pas la carte d'un autre objet
 end)
